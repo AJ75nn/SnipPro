@@ -11,6 +11,7 @@ rm -rf "$out"
 mkdir -p "$app/Resources" "$out/SnipPro.iconset"
 
 dotnet publish SnipPro.Mac.csproj -c Release -r "osx-$arch" --self-contained -p:DebugType=none -p:Version="$version" -o "$app/MacOS"
+clang -O2 -Wall -Werror -arch "${arch/x64/x86_64}" -mmacosx-version-min=14.0 start.c -o "$app/MacOS/SnipPro"
 sed "s/VERSION/$version/" Info.plist > "$app/Info.plist"
 plutil -lint "$app/Info.plist"
 
@@ -22,7 +23,8 @@ cp ../docs/img/icon.png "$out/SnipPro.iconset/icon_256x256.png"
 iconutil -c icns "$out/SnipPro.iconset" -o "$app/Resources/SnipPro.icns"
 
 # Signed without an Apple account: Macs with Apple silicon start nothing unsigned, but the user still has to allow the app once.
-# The hardened runtime keeps other programs from loading their code into SnipPro, which may see the screen.
+# The hardened runtime makes macOS ignore the variables that load other libraries into a program. start.c does the same for those of .NET.
+# shortcut: libraries of others are still allowed, until there is an Apple account to sign with and the entitlement for them can go.
 codesign --force --deep --options runtime --entitlements SnipPro.entitlements --sign - "$out/SnipPro.app"
 codesign --verify --deep "$out/SnipPro.app"
 ditto -c -k --keepParent "$out/SnipPro.app" "../dist/SnipPro-mac-$arch.zip"
