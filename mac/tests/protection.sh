@@ -27,7 +27,8 @@ got_in() { if [ -e "$loaded" ]; then cat "$loaded"; rm "$loaded"; else return 1;
 
 # Runs SnipPro with some variables for a few seconds.
 try() {
-  env "$@" "$app/Contents/MacOS/SnipPro" &
+  # .NET would refuse to start with files that are not there, if it was told about them.
+  env "$@" "$app/Contents/MacOS/SnipPro" --depsfile /tmp/nothing.json --runtimeconfig /tmp/nothing.json --additionalprobingpath /tmp/nothing &
   local process=$!
   sleep 6
   kill -0 $process || fail "SnipPro does not run with $*"

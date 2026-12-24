@@ -15,7 +15,7 @@ static int is_for_dotnet(const char *variable) {
     return !strncmp(variable, "DOTNET_", 7) || !strncmp(variable, "CORECLR_", 8) || !strncasecmp(variable, "COMPlus_", 8);
 }
 
-int main(int argc, const char **argv) {
+int main(void) {
     for (char **at = environ; *at;) {
         if (!is_for_dotnet(*at)) { at++; continue; }
         char *name = strndup(*at, strcspn(*at, "="));
@@ -35,5 +35,6 @@ int main(int argc, const char **argv) {
     void *library = dlopen(host, RTLD_LAZY | RTLD_LOCAL);
     int (*run)(int, const char **, const char *, const char *, const char *) = library ? dlsym(library, "hostfxr_main_startupinfo") : NULL;
     if (!run) { fprintf(stderr, "%s\n", dlerror()); return 1; }
-    return run(argc, argv, self, folder, app);
+    // Without the arguments: some of them name libraries for .NET to load, and SnipPro has none of its own. Finder tells it about files in another way.
+    return run(1, (const char *[]){ self, NULL }, self, folder, app);
 }
