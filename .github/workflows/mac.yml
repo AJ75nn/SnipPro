@@ -10,6 +10,9 @@ jobs:
     name: Self-check on a Mac
     runs-on: macos-latest
     timeout-minutes: 15
+    env:
+      # A folder with nothing but .NET 10, as for Windows. The Macs of GitHub have newer ones.
+      DOTNET_INSTALL_DIR: ${{ github.workspace }}/.dotnet
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
@@ -30,6 +33,9 @@ jobs:
     name: Mac app
     runs-on: macos-latest
     timeout-minutes: 15
+    env:
+      # A folder with nothing but .NET 10, as for Windows. The Macs of GitHub have newer ones.
+      DOTNET_INSTALL_DIR: ${{ github.workspace }}/.dotnet
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
@@ -42,7 +48,7 @@ jobs:
           name: SnipPro-mac
           path: dist/SnipPro-mac-*.zip
       - name: Start the app, and try to get other code into it
-        run: bash mac/tests/protection.sh dist/mac-arm64/SnipPro.app
+        run: bash mac/tests/protection.sh arm64
       - name: The same for Macs with Intel
         if: always()
-        run: bash mac/tests/protection.sh dist/mac-x64/SnipPro.app
+        run: bash mac/tests/protection.sh x64
