@@ -497,9 +497,12 @@ sealed class Mark
     /// <param name="px">Size of one screen pixel.</param>
     public int HandleAt(Point p, double px)
     {
+        // The grips of a small mark cover all of it. Its middle stays free, or it could be sized but never moved.
+        bool body = !HasPointHandles && Hit(p, 0);
         p = Unturned(p);
-        foreach (var (index, at) in Handles())
-            if (Math.Abs(at.X - p.X) <= 7 * px && Math.Abs(at.Y - p.Y) <= 7 * px) return index;
+        if (body && Rect.Inflate(Frame, -Frame.Width / 4, -Frame.Height / 4).Contains(p)) return -1;
+        // The closest one, because those of a small mark overlap.
+        if (Handles().Where(h => Math.Abs(h.At.X - p.X) <= 7 * px && Math.Abs(h.At.Y - p.Y) <= 7 * px).OrderBy(h => (h.At - p).Length).Select(h => (int?)h.Index).FirstOrDefault() is { } grip) return grip;
         return HasKnob && Box.IsOnKnob(Frame, p, px) ? Box.Knob : -1;
     }
 
@@ -803,16 +806,21 @@ sealed class TextEntry
     readonly Action<Mark?> done;
     readonly Mark first;
     bool finished;
+    /// <summary>The strip around the box that moves it. Not a grip of <see cref="Box"/>.</summary>
+    public const int Edge = -1;
 
     public TextBox Input { get; }
     /// <summary>The text as it would be drawn right now.</summary>
     public Mark Mark { get; private set; }
 
-    /// <param name="mark">The text to start with, with its place and look. It can be empty.</param>
+    /// <param name="mark">The text to start with, with its place and look, or the dot whose label is typed. The text can be empty.</param>
     /// <param name="px">Size of one screen pixel.</param>
     /// <param name="done">Gets the finished text, or null when typing was cancelled or changed nothing.</param>
     public TextEntry(Canvas host, Mark mark, double px, Action<Mark?> done)
     {
+        // Only the label of a dot is typed here, so there is nothing to move, size or turn.
+        bool grips = mark.IsText;
+        mark = StartOf(mark);
         (this.host, this.done, first) = (host, done, mark);
         // Nobody can type upside down.
         Mark = mark.With(m => (m.Turns, m.Mirror) = (0, false));
@@ -825,8 +833,9 @@ sealed class TextEntry
             // The theme stretches the content of text boxes, which would justify wrapped lines.
             TextAlignment = TextAlignment.Left,
         };
+        if (grips) AddGrip(Edge, px);
         frame.Children.Add(Input);
-        foreach (int handle in new[] { 0, 2, 3, 4, 6, 7, Box.Knob }) AddGrip(handle, px);
+        if (grips) foreach (int handle in new[] { 0, 2, 3, 4, 6, 7, Box.Knob }) AddGrip(handle, px);
         Show();
         Input.TextChanged += (_, _) => Change(m => m.Text = Typed);
         host.Children.Add(frame);
@@ -843,7 +852,7 @@ sealed class TextEntry
     }
 
     /// <summary>What is typed when a mark is double-clicked: the text itself, or the label of a dot.</summary>
-    public static Mark StartOf(Mark mark) => mark.IsText ? mark : new Mark { Tool = Tool.Text, Text = mark.Text, Color = mark.Color, Font = new TextStyle("Segoe UI", Math.Max(12, mark.Bounds.Height * 0.58), Bold: true), Points = [mark.Bounds.TopLeft] };
+    static Mark StartOf(Mark mark) => mark.IsText ? mark : new Mark { Tool = Tool.Text, Text = mark.Text, Color = mark.Color, Font = new TextStyle("Segoe UI", Math.Max(12, mark.Bounds.Height * 0.58), Bold: true), Points = [mark.Bounds.TopLeft] };
 
     string Typed => Input.Text.Replace("\r\n", "\n");
 
@@ -854,7 +863,8 @@ sealed class TextEntry
         host.Children.Remove(frame);
         var text = Mark.Edited(m => m.Text = Typed.TrimEnd()).With(m => (m.Turns, m.Mirror) = (first.Turns, first.Mirror));
         static object LookOf(Mark m) => (m.Text, m.Color, m.Font, m.Wrap, m.Angle, m.Points[0]);
-        done(keep && !LookOf(text).Equals(LookOf(first)) ? text : null);
+        // A new text that stayed empty is nothing, also when its box was sized.
+        done(keep && (text.Text != "" || first.Text != "") && !LookOf(text).Equals(LookOf(first)) ? text : null);
     }
 
     /// <summary>Accepts what was typed and closes the box.</summary>
@@ -888,7 +898,8 @@ sealed class TextEntry
     void AddGrip(int handle, double px)
     {
         FrameworkElement grip;
-        if (handle == Box.Knob)
+        if (handle == Edge) grip = new Border { Background = Brushes.Transparent, Margin = new Thickness(-7 * px) };
+        else if (handle == Box.Knob)
         {
             var picture = new DrawingGroup();
             // A box of no size whose knob lies at 0,0.
@@ -905,7 +916,7 @@ sealed class TextEntry
                 VerticalAlignment = y == 0 ? VerticalAlignment.Top : y == 1 ? VerticalAlignment.Bottom : VerticalAlignment.Center,
             };
         }
-        grip.Cursor = Box.CursorFor(handle);
+        grip.Cursor = handle == Edge ? Cursors.SizeAll : Box.CursorFor(handle);
         Mark? start = null;
         var from = default(Point);
         // Handled, so that the picture below does not take it for a click beside the text, which would end typing.
@@ -940,7 +951,7 @@ sealed class TextEntry
     public void DragGrip(Mark start, int handle, Point from, Point to, ModifierKeys keys = ModifierKeys.None)
     {
         bool shift = keys.HasFlag(ModifierKeys.Shift);
-        Mark = handle == Box.Knob ? start.TurnedByKnob(from, to, shift, keys.HasFlag(ModifierKeys.Control)) : start.DragHandle(handle, to - from, shift);
+        Mark = handle == Edge ? start.Moved(to - from) : handle == Box.Knob ? start.TurnedByKnob(from, to, shift, keys.HasFlag(ModifierKeys.Control)) : start.DragHandle(handle, to - from, shift);
         Show();
     }
 

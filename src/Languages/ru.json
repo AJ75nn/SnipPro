@@ -296,5 +296,7 @@
   "Make redacted areas permanent": "Сделать скрытие областей постоянным",
   "Redacted areas can't be erased. Make them smaller or delete them.": "Скрытые области нельзя стереть ластиком. Уменьшите или удалите их.",
   "Last area": "Последняя область",
-  "Snip the last area": "Снимок последней области"
+  "Snip the last area": "Снимок последней области",
+  "Hue": "Оттенок",
+  "Saturation and brightness": "Насыщенность и яркость"
 }

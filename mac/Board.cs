@@ -124,13 +124,11 @@ sealed class Board : Decorator, ICustomHitTest
         from = p;
         if (Picked is { } mark && (handle = mark.HandleAt(p, Px)) >= 0) { drag = handle == Box.Knob ? Drag.Turn : Drag.Resize; return true; }
 
-        // Without a tool everything can be grabbed. Tools for text and dots grab their own kind, and shapes the picked one, so they can also be drawn over others.
-        int hit = Tool is ShapeKind ? Picked?.Hit(p, Reach) == true ? picked : -1
-            : LayerAt(m => Tool switch { null => m.Hit(p, Reach), SnipPro.Tool.Text => m.IsText && m.Hit(p, 0), SnipPro.Tool.Number => m.IsNumber && m.Hit(p, 0), _ => false });
+        int hit = GrabAt(p);
         if (hit >= 0)
         {
             Pick(hit);
-            if (doc.Layers[hit].Mark is { } found && (found.IsText && (clicks > 1 || Tool is SnipPro.Tool.Text) || found.IsNumber && clicks > 1)) Retype(hit);
+            if (doc.Layers[hit].Mark is { } found && clicks > 1 && (found.IsText || found.IsNumber)) Retype(hit);
             else drag = Drag.Move;
             return true;
         }
@@ -159,6 +157,10 @@ sealed class Board : Decorator, ICustomHitTest
         return true;
     }
 
+    /// <summary>The layer that a press takes hold of, or -1. Without a tool everything can be grabbed. Tools for text and dots grab their own kind, and shapes the picked one, so they can also be drawn over others.</summary>
+    int GrabAt(Point p) => Tool is ShapeKind ? Picked?.Hit(p, Reach) == true ? picked : -1
+        : LayerAt(m => Tool switch { null => m.Hit(p, Reach), SnipPro.Tool.Text => m.IsText && m.Hit(p, 0), SnipPro.Tool.Number => m.IsNumber && m.Hit(p, 0), _ => false });
+
     double PenSize(bool highlighter) => (highlighter ? Thickness * 4 + 6 : Thickness) * Density;
     TextStyle TextLook => new("Segoe UI", (12 + Thickness * 3) * Density);
 
@@ -186,12 +188,15 @@ sealed class Board : Decorator, ICustomHitTest
     /// <summary>Mouse button released.</summary>
     public void Release()
     {
+        var was = drag;
         drag = Drag.None;
         if (moving is { } moved)
         {
             moving = null;
             doc.Change(picked, moved.Settled());
         }
+        // The text tool drags a text, and a click without a drag types in it.
+        else if (was == Drag.Move && Tool is SnipPro.Tool.Text && picked >= 0) Retype(picked);
         if (drawing is { } drawn)
         {
             drawing = null;
@@ -207,8 +212,7 @@ sealed class Board : Decorator, ICustomHitTest
     public Cursor CursorAt(Point p)
     {
         if (Picked is { } mark && mark.HandleAt(p, Px) is >= 0 and var grip) return mark.HandleCursor(grip);
-        if (Tool is ShapeKind && Picked?.Hit(p, Reach) == true) return Cursors.SizeAll;
-        if (Tool != null) return Tool is SnipPro.Tool.Text ? Cursors.IBeam : Cursors.Cross;
+        if (Tool != null) return GrabAt(p) >= 0 ? Cursors.SizeAll : Tool is SnipPro.Tool.Text ? Cursors.IBeam : Cursors.Cross;
         return LayerAt(m => m.Hit(p, Reach)) >= 0 ? Cursors.Hand : Cursors.Arrow;
     }
 
@@ -233,11 +237,13 @@ sealed class Board : Decorator, ICustomHitTest
         Changed?.Invoke();
     }
 
-    /// <summary>False when nothing was picked.</summary>
+    /// <summary>False when nothing was picked. A key can do this while the mouse holds the element. The rest of that drag then does nothing.</summary>
     public bool Unpick()
     {
         bool was = picked >= 0;
         picked = -1;
+        moving = null;
+        if (drag is Drag.Move or Drag.Resize or Drag.Turn) drag = Drag.None;
         InvalidateVisual();
         return was;
     }
@@ -269,7 +275,7 @@ sealed class Board : Decorator, ICustomHitTest
     {
         if (picked < 0) return;
         doc.ActiveIndex = picked;
-        picked = -1;
+        Unpick();
         doc.DeleteLayer();
     }
 
@@ -278,7 +284,7 @@ sealed class Board : Decorator, ICustomHitTest
     void Step(Action step)
     {
         CommitText();
-        picked = -1;
+        Unpick();
         step();
     }
 
@@ -287,7 +293,7 @@ sealed class Board : Decorator, ICustomHitTest
     {
         CommitText();
         Tool = tool;
-        picked = -1;
+        Unpick();
         if (tool is SnipPro.Tool.Number) Numbers.Restart();
         InvalidateVisual();
         Changed?.Invoke();
@@ -364,7 +370,8 @@ sealed class TextEntry
         host.Children.Remove(Input);
         var text = Mark.Edited(m => m.Text = Typed.TrimEnd()).With(m => (m.Turns, m.Mirror) = (first.Turns, first.Mirror));
         static object LookOf(Mark m) => (m.Text, m.Color, m.Font, m.Wrap, m.Angle, m.Points[0]);
-        done(keep && !LookOf(text).Equals(LookOf(first)) ? text : null);
+        // A new text that stayed empty is nothing, also when its box was sized.
+        done(keep && (text.Text != "" || first.Text != "") && !LookOf(text).Equals(LookOf(first)) ? text : null);
     }
 
     /// <summary>Accepts what was typed and closes the box.</summary>

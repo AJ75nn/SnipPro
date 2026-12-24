@@ -296,5 +296,7 @@
   "Make redacted areas permanent": "Rendre les zones masquées définitives",
   "Redacted areas can't be erased. Make them smaller or delete them.": "Les zones masquées ne peuvent pas être gommées. Réduisez-les ou supprimez-les.",
   "Last area": "Dernière zone",
-  "Snip the last area": "Capturer la dernière zone"
+  "Snip the last area": "Capturer la dernière zone",
+  "Hue": "Teinte",
+  "Saturation and brightness": "Saturation et luminosité"
 }

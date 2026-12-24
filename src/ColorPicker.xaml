@@ -1,0 +1,68 @@
+<Window x:Class="SnipPro.ColorPicker" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:SnipPro"
+        Title="{local:T 'Color'}" SizeToContent="WidthAndHeight" ResizeMode="NoResize" UseLayoutRounding="True">
+  <StackPanel Margin="20" Width="300" FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}" Language="{Binding Script, Source={x:Static local:Lang.Current}}">
+    <!-- To the right the color gets stronger, upwards brighter. Colors are never mirrored. -->
+    <UserControl x:Name="Shades" Height="180" FlowDirection="LeftToRight" Focusable="True" IsTabStop="True" Cursor="Cross" FocusVisualStyle="{StaticResource FocusRing}" AutomationProperties.Name="{local:T 'Saturation and brightness'}"
+                 MouseLeftButtonDown="Area_Pressed" MouseMove="Area_Moved" MouseLeftButtonUp="Area_Released" KeyDown="Shades_KeyDown">
+      <Grid>
+        <Border x:Name="Pure" CornerRadius="6"/>
+        <Border CornerRadius="6">
+          <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0"><GradientStop Color="White"/><GradientStop Color="#00FFFFFF" Offset="1"/></LinearGradientBrush></Border.Background>
+        </Border>
+        <Border CornerRadius="6">
+          <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#00000000"/><GradientStop Color="Black" Offset="1"/></LinearGradientBrush></Border.Background>
+        </Border>
+        <Canvas IsHitTestVisible="False">
+          <Grid x:Name="Spot" Width="16" Height="16" Margin="-8">
+            <Ellipse Stroke="#80000000" StrokeThickness="4"/>
+            <Ellipse Stroke="White" StrokeThickness="2" Margin="1"/>
+          </Grid>
+        </Canvas>
+      </Grid>
+    </UserControl>
+    <Slider x:Name="HueBar" Maximum="360" SmallChange="1" LargeChange="30" Height="20" Margin="0,12" FlowDirection="LeftToRight" FocusVisualStyle="{StaticResource FocusRing}" AutomationProperties.Name="{local:T 'Hue'}"
+            ValueChanged="Hue_Changed" PreviewMouseLeftButtonDown="Area_Pressed" MouseMove="Area_Moved" PreviewMouseLeftButtonUp="Area_Released">
+      <Slider.Template>
+        <ControlTemplate TargetType="Slider">
+          <Grid Background="Transparent">
+            <Border Height="12" CornerRadius="6">
+              <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                  <GradientStop Color="Red"/><GradientStop Color="Yellow" Offset="0.1667"/><GradientStop Color="Lime" Offset="0.3333"/><GradientStop Color="Cyan" Offset="0.5"/>
+                  <GradientStop Color="Blue" Offset="0.6667"/><GradientStop Color="Magenta" Offset="0.8333"/><GradientStop Color="Red" Offset="1"/>
+                </LinearGradientBrush>
+              </Border.Background>
+            </Border>
+            <Track x:Name="PART_Track">
+              <Track.Thumb>
+                <Thumb Width="16" IsHitTestVisible="False" Focusable="False">
+                  <Thumb.Template>
+                    <ControlTemplate TargetType="Thumb">
+                      <Grid Height="16">
+                        <Ellipse Stroke="#80000000" StrokeThickness="4"/>
+                        <Ellipse Stroke="White" StrokeThickness="2" Margin="1"/>
+                      </Grid>
+                    </ControlTemplate>
+                  </Thumb.Template>
+                </Thumb>
+              </Track.Thumb>
+            </Track>
+          </Grid>
+        </ControlTemplate>
+      </Slider.Template>
+    </Slider>
+    <DockPanel>
+      <Border x:Name="Chip" Width="30" Height="30" CornerRadius="15" BorderThickness="2" BorderBrush="{DynamicResource ControlStrongStrokeColorDefaultBrush}" Margin="0,0,10,0"/>
+      <TextBox x:Name="CodeBox" FlowDirection="LeftToRight" AutomationProperties.Name="{local:T 'Color'}" TextChanged="Code_Changed"/>
+    </DockPanel>
+    <!-- The colors chosen last. -->
+    <UniformGrid x:Name="Recent" Columns="10" Margin="0,8,0,0"/>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+      <Button x:Name="OkButton" Content="{local:T 'OK'}" Style="{DynamicResource AccentButtonStyle}" IsDefault="True" Click="Ok_Click" MinWidth="90"/>
+      <Button Content="{local:T 'Cancel'}" IsCancel="True" Margin="8,0,0,0" MinWidth="90"/>
+    </StackPanel>
+  </StackPanel>
+</Window>

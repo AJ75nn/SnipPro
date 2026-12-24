@@ -72,7 +72,7 @@ static class ImageActions
         try { write(); return true; }
         catch (ExternalException)
         {
-            Message.Show(T("Another program is using the clipboard. Try again in a moment."), System.Windows.Forms.TaskDialogIcon.Warning);
+            Message.Show(T("Another program is using the clipboard. Try again in a moment."), MessageBoxImage.Warning);
             return false;
         }
     }
@@ -119,7 +119,7 @@ static class ImageActions
         var here = (path.ToUpperInvariant(), picture.CoverCount);
         bool keep = false;
         if (ProjectFile.Is(path) && picture.KeepsHidden != here && picture.HidesContent)
-            switch (Message.Ask(owner, T("This project still holds what lies under the redacted areas. Anyone who opens it can move them away."), System.Windows.Forms.TaskDialogIcon.Warning, T("Make permanent"), T("Keep editable"), T("Cancel")))
+            switch (Message.Ask(owner, T("This project still holds what lies under the redacted areas. Anyone who opens it can move them away."), MessageBoxImage.Warning, T("Make permanent"), T("Keep editable"), T("Cancel")))
             {
                 case 0: picture.MakePermanent(); break;
                 case 1: keep = true; break;
@@ -134,7 +134,7 @@ static class ImageActions
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or ExternalException)
         {
-            Message.Show($"{T("Could not save the picture.")}\n\n{e.Message}", System.Windows.Forms.TaskDialogIcon.Error);
+            Message.Show($"{T("Could not save the picture.")}\n\n{e.Message}", MessageBoxImage.Error);
             return false;
         }
     }
@@ -207,7 +207,7 @@ static class ImageActions
         if (string.IsNullOrWhiteSpace(text))
         {
             Message.Show(text == null ? T("Windows has no text-recognition language installed. Add one in Settings, Time & language, Language & region.")
-                : T("No text found in this picture."), System.Windows.Forms.TaskDialogIcon.Information, owner);
+                : T("No text found in this picture."), MessageBoxImage.Information, owner);
             return;
         }
         var box = new TextBox { Text = text, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalContentAlignment = VerticalAlignment.Top, FlowDirection = IsRightToLeft(text) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight };

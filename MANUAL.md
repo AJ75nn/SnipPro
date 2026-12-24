@@ -17,7 +17,7 @@ To use other keys and leave PrtScn to Windows, click the keys beside **New snip*
 | Record video | camera switch beside New, or button below a selected area | MP4 without sound |
 | Delay | stopwatch button beside New or on the overlay | 3, 5 or 10 seconds |
 
-Drawings on the overlay stay editable until you finish: click one to pick it (the arrow button or **V** puts the drawing tool away), then move, resize, turn, recolour or delete it. The selected area keeps its grips all the time. Enter or Ctrl+C copies, Ctrl+S saves, Ctrl+E opens the editor, Ctrl+L adds the snip to the picture that is already open, Ctrl+T reads the text, Esc closes.
+Drawings on the overlay stay editable until you finish: click one to pick it (the arrow button or **V** puts the drawing tool away), then move, resize, turn, recolour or delete it. The text tool and the tool for dots also drag their own kind; a click with the text tool types in a text. The selected area keeps its grips all the time. Enter or Ctrl+C copies, Ctrl+S saves, Ctrl+E opens the editor, Ctrl+L adds the snip to the picture that is already open, Ctrl+T reads the text, Esc closes.
 
 ## Cards
 
@@ -51,7 +51,7 @@ A pin keeps a snip on top of all windows while you work. Click the pin on a card
 Every stroke, shape, text, dot, fill and placed picture is its own layer. Pick it with the arrow tool (**V**) or in the layer list to move, resize, turn, restyle or delete it at any time. Double-click text or a dot to retype it.
 
 - **Turn:** drag the round grip above an element. It halts at every 45°, Shift turns in steps of 15°, Ctrl turns freely.
-- **Text box:** the grips work while you type. The side grips change the width and wrap the text again, the corner grips change its size.
+- **Text box:** the grips work while you type. The side grips change the width and wrap the text again, the corner grips change its size, and the rest of its edge moves it. Later the text tool drags a text, and a click types in it.
 - **Selected area:** drag inside it to move it, or use its grips to size or turn it. It is cut out of the picture as soon as you do; Esc puts it back.
 - **Canvas:** grips on every side and corner make the paper larger or smaller, the round grip turns the whole picture.
 - **Copy and paste** keeps the type: copied text stays text, a shape stays a shape. Other programs get a picture. Text copied elsewhere arrives as a text element.
@@ -95,7 +95,7 @@ The gear at the right end of the editor's toolbar, or **Settings** in the tray m
 
 ## Language
 
-English, Arabic, Chinese (simplified), French, German, Hindi, Italian, Japanese, Korean, Persian, Portuguese (Brazil), Russian, Spanish and Turkish. SnipPro starts in the language of Windows. Pick another one in the settings; open windows change at once. Arabic and Persian are laid out from right to left. The file, print and color dialogs belong to Windows and stay in its language.
+English, Arabic, Chinese (simplified), French, German, Hindi, Italian, Japanese, Korean, Persian, Portuguese (Brazil), Russian, Spanish and Turkish. SnipPro starts in the language of Windows. Pick another one in the settings; open windows change at once. Arabic and Persian are laid out from right to left. The file and print dialogs belong to Windows and stay in its language.
 
 The texts are in `src\Languages`, one file per language with the English text on the left. To add a language, add its file there and its name to the list in `Language.cs`. The self-check reports missing texts and labels that do not fit.
 

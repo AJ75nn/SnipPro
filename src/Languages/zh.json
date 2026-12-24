@@ -296,5 +296,7 @@
   "Make redacted areas permanent": "使遮盖区域永久生效",
   "Redacted areas can't be erased. Make them smaller or delete them.": "遮盖区域无法用橡皮擦擦除。请缩小或删除它们。",
   "Last area": "上次的区域",
-  "Snip the last area": "截取上次的区域"
+  "Snip the last area": "截取上次的区域",
+  "Hue": "色相",
+  "Saturation and brightness": "饱和度和亮度"
 }

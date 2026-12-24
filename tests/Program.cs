@@ -32,8 +32,8 @@ static partial class Tests
         {
             ("boxes", Boxes), ("toolbars", Toolbars), ("fill", Fill), ("eraser", Eraser), ("marks", Marks), ("shapes", AllShapes),
             ("undo", UndoRedo), ("picture", WholePicture), ("turning", Turning), ("layers", Layers), ("filling", Filling), ("canvas", CanvasPieces), ("elements", Elements),
-            ("together", Together), ("groups", Groups), ("order", Order), ("snapping", Snapping), ("guides", Guides), ("panel", Panel), ("snip bar", SnipBar), ("last area", LastArea), ("angles", Angles), ("breaks", LineBreaks), ("areas", Areas), ("edges", CanvasEdges), ("pasting", Pasting), ("instant", Instant), ("numbers", Numbers), ("collage", Collage), ("files", Files), ("projects", Projects), ("overlay", Overlay), ("overlay drawings", OverlayDrawings), ("pieces", Pieces), ("cards", Cards), ("handed out", HandedOut), ("settings", Settings), ("pins", Pins), ("redact", Redact),
-            ("stitching", Stitching), ("ocr", Ocr), ("recording", Recording), ("print key", PrintKey), ("shortcut", ChosenKeys), ("translations", Translations), ("every text", EveryText), ("languages", Languages), ("fonts", ReadableFonts), ("right to left", RightToLeft),
+            ("together", Together), ("groups", Groups), ("order", Order), ("snapping", Snapping), ("guides", Guides), ("panel", Panel), ("snip bar", SnipBar), ("last area", LastArea), ("angles", Angles), ("breaks", LineBreaks), ("areas", Areas), ("edges", CanvasEdges), ("pasting", Pasting), ("instant", Instant), ("handling", Handling), ("numbers", Numbers), ("collage", Collage), ("files", Files), ("projects", Projects), ("overlay", Overlay), ("overlay drawings", OverlayDrawings), ("pieces", Pieces), ("cards", Cards), ("handed out", HandedOut), ("settings", Settings), ("pins", Pins), ("redact", Redact),
+            ("stitching", Stitching), ("ocr", Ocr), ("recording", Recording), ("print key", PrintKey), ("shortcut", ChosenKeys), ("messages", Messages), ("colors", PickedColors), ("tray", Tray), ("translations", Translations), ("every text", EveryText), ("languages", Languages), ("fonts", ReadableFonts), ("right to left", RightToLeft),
         })
             try { if (only == null || only.Contains(name)) test(); }
             catch (Exception e) { failures++; Console.WriteLine($"FAILED: {name}: {e.GetType().Name} {e.Message}\n{string.Join("\n", (e.StackTrace ?? "").Split('\n').Where(l => l.Contains("SnipPro")))}"); }
@@ -578,11 +578,17 @@ static partial class Tests
         var typed = new TextEntry(paper, new Mark { Tool = Tool.Text, Text = "Some words to break", Font = new TextStyle("Segoe UI", 20), Points = [new(100, 100)] }, 1, m => done = m);
         LayOut(paper, new Size(900, 700));
         double wide = typed.Mark.Frame.Width, high = typed.Mark.Frame.Height;
+        System.Windows.Input.Cursor? At(double x, double y) => (VisualTreeHelper.HitTest(paper, new Point(x, y))?.VisualHit as FrameworkElement)?.Cursor;
+        Check(At(94, 106) == System.Windows.Input.Cursors.SizeAll && At(97 + 30, 99 + typed.Input.ActualHeight + 3) == System.Windows.Input.Cursors.SizeAll, "the edge between the grips is there to move it");
+        Check(At(97, 99) == Box.CursorFor(0) && At(130, 110) != System.Windows.Input.Cursors.SizeAll, "the grips and the text keep their places");
         typed.DragGrip(typed.Mark, 3, new Point(300, 100), new Point(210, 100));
         Check(typed.Mark.Wrap < wide && typed.Mark.Frame.Height > high && typed.Mark.Corner == new Point(100, 100), $"the right grip breaks the lines: {typed.Mark.Frame}");
         typed.DragGrip(typed.Mark, Box.Knob, new Point(150, 50), new Point(200, 60));
         Check(typed.Mark.Angle > 0, "the knob turns it");
         double angle = typed.Mark.Angle;
+        var stood = typed.Mark.Points[0];
+        typed.DragGrip(typed.Mark, TextEntry.Edge, new Point(98, 98), new Point(128, 88));
+        Same(typed.Mark.Points[0], stood + new Vector(30, -10), "its edge moves it");
         typed.Input.Text = "Other words that are longer";
         Same(typed.Mark.Text, "Other words that are longer", "typing goes on");
         typed.Commit();
@@ -786,6 +792,156 @@ static partial class Tests
         several.AddRequested += p => parts = p;
         Press((Button)several.FindName("DoneButton"));
         Same(string.Join(" ", parts!.Select(p => p.Mark!.Bounds)), "0,0,100,100 180,0,100,100", "several areas come without the paper around them");
+    }
+
+    /// <summary>Whatever can be drawn can be picked, moved, changed and deleted afterwards, on the overlay and in the editor.</summary>
+    static void Handling()
+    {
+        var by = new Vector(36, 24);
+        static Point Shifted(Mark mark, Vector by) => mark.Frame.TopLeft + by;
+        // On its line where it has no inside, and away from the grips.
+        static Point Grab(Mark mark) => mark is { Tool: Tool.Shape, Shape: ShapeKind.Rectangle } ? mark.Frame.TopLeft + new Vector(0, mark.Frame.Height / 4) : Mark.Middle(mark.Frame);
+
+        OverlayWindow overlay = null!;
+        void Drag(Point a, Point b) { overlay.Press(a); overlay.MoveTo(b); overlay.Release(); }
+        void Click(Point p, int clicks = 1) { overlay.Press(p, clicks); overlay.Release(); }
+        TextBox? Box() => Tree((DependencyObject)overlay.FindName("Surface")).OfType<TextBox>().SingleOrDefault();
+        void Write(Point at, string text) { overlay.SetTool(Tool.Text); Click(at); Box()!.Text = text; Click(new(40, 380)); }
+        void Open() { overlay = new OverlayWindow(Noise(600, 400), new Int32Rect(0, 0, 600, 400), [], SnipMode.Rectangle); overlay.Select(new Rect(20, 20, 560, 370)); }
+        foreach (object tool in new object[] { Tool.Brush, ShapeKind.Line, ShapeKind.Arrow, ShapeKind.Rectangle, Tool.Highlighter, Tool.Text, Tool.Number, Tool.Redact })
+        {
+            Open();
+            if (tool is Tool.Text) Write(new(200, 120), "Some words");
+            else { overlay.SetTool(tool); if (tool is Tool.Number) Click(new(200, 120)); else Drag(new(200, 120), new(360, 320)); }
+            overlay.SetTool(null);
+            var old = overlay.Marks.Single();
+            Drag(Grab(old), Grab(old) + by);
+            Same((overlay.Marks.Count, overlay.Marks[0].Frame.TopLeft), (1, Shifted(old, by)), $"overlay, {tool}: the pointer moves it");
+            Press((Button)((Panel)overlay.FindName("Swatches")).Children[5]);
+            Same(overlay.Marks[0].Color, OverlayWindow.QuickColors[5], $"overlay, {tool}: and it stays picked for another color");
+            Same(((UIElement)overlay.FindName("RedactOptions")).Visibility == Visibility.Visible, tool is Tool.Redact, $"overlay, {tool}: how it hides can be changed only for a redacted area");
+            if (tool is Tool.Text or Tool.Number)
+            {
+                Click(Grab(overlay.Marks[0]), clicks: 2);
+                Box()!.Text = "7";
+                Click(new(40, 380));
+                Same(overlay.Marks[0].Text, "7", $"overlay, {tool}: a double-click retypes it");
+            }
+            Click(Grab(overlay.Marks[0]));
+            overlay.DeletePicked();
+            Same(overlay.Marks.Count, 0, $"overlay, {tool}: deleted");
+        }
+
+        // Text and dots with their own tools.
+        Open();
+        Write(new(200, 120), "Some words");
+        var text = overlay.Marks.Single();
+        Drag(Grab(text), Grab(text) + by);
+        Same((overlay.Marks.Count, overlay.Marks[0].Points[0], Box()), (1, text.Points[0] + by, null), "overlay: the text tool drags a text");
+        Click(Grab(overlay.Marks[0]));
+        Same(Box()?.Text, "Some words", "overlay: and a click types in it");
+        Click(new(40, 380));
+        overlay.SetTool(Tool.Number);
+        Click(new(400, 300));
+        Drag(new(400, 300), new(420, 310));
+        Same((overlay.Marks.Count, Mark.Middle(overlay.Marks[1].Frame)), (2, new Point(420, 310)), "overlay: the tool for dots drags a dot");
+
+        // Emptying a text deletes that text and nothing else.
+        overlay.SetTool(Tool.Text);
+        Click(Grab(overlay.Marks[0]));
+        Box()!.Text = "";
+        Click(new(40, 380));
+        overlay.DeletePicked();
+        Same(string.Join(" ", overlay.Marks.Select(m => m.Text)), "1", "overlay: an emptied text is gone, and the next element is not picked instead");
+        overlay.SetTool(Tool.Text);
+        Drag(new(100, 200), new(220, 200));
+        Click(new(40, 380));
+        Same(overlay.Marks.Count, 1, "overlay: a text box without text leaves nothing");
+
+        // Partly outside the picked area it can still be brought back.
+        Open();
+        overlay.Select(new Rect(20, 20, 300, 300));
+        Write(new(200, 120), "Some long words");
+        overlay.SetTool(null);
+        text = overlay.Marks.Single();
+        Drag(Grab(text), Grab(text) + new Vector(100, 0));
+        var outside = Mark.Middle(overlay.Marks[0].Frame) + new Vector(25, 0);
+        Check(outside.X > 321, "beside the area");
+        Drag(outside, outside - new Vector(100, 0));
+        Same(overlay.Marks[0].Points[0], text.Points[0], "overlay: a picked text is grabbed beside the area too");
+
+        // A key takes the element away while the mouse holds it, before and after it has moved.
+        foreach (bool pulled in new[] { false, true })
+            foreach (object? tool in new object?[] { null, Tool.Text })
+                foreach (string key in new[] { "delete", "tool" })
+                {
+                    Open();
+                    Write(new(200, 120), "Some words");
+                    overlay.SetTool(tool);
+                    overlay.Press(Grab(text));
+                    if (pulled) overlay.MoveTo(Grab(text) + by);
+                    if (key == "delete") overlay.DeletePicked(); else overlay.SetTool(tool);
+                    overlay.MoveTo(Grab(text) + by * 2);
+                    overlay.Release();
+                    Same((overlay.Marks.Count, overlay.Marks.FirstOrDefault()?.Points[0], Box()), (key == "delete" ? 0 : 1, key == "delete" ? null : (Point?)new Point(200, 120), null), $"overlay, {tool ?? "pointer"}, {key} during a drag, moved {pulled}");
+                }
+
+        // Between the grips there is always something to hold a small one by.
+        foreach (double px in new[] { 1.0, 2 })
+            foreach (var small in new[] { new Mark { Tool = Tool.Text, Text = "A", Font = new TextStyle("Segoe UI", 15), Points = [new(50, 50)] }, Mark.Dot("1", new(50, 50), 24, Colors.Red, 1, 0), Mark.Picture(Noise(12, 12), new(50, 50)) })
+            {
+                Same(small.HandleAt(Mark.Middle(small.Frame), px), -1, $"{small.Describe()} at {px}: its middle is no grip");
+                Same(small.HandleAt(small.Frame.BottomRight, px), 4, $"{small.Describe()} at {px}: its corner is one");
+            }
+
+        // The editor, where a picked element also goes along with its own tool.
+        CanvasView paper = null!;
+        IEnumerable<TextBox> Boxes() => paper.Children.OfType<Grid>().SelectMany(g => g.Children.OfType<TextBox>());
+        List<Point> ends = [new(200, 120), new(360, 320)];
+        foreach (var element in new[] { Tool.Pencil, Tool.Brush, Tool.Calligraphy, Tool.Highlighter }.Select(t => new Mark { Tool = t, Size = 8, Points = ends })
+            .Concat(new[] { ShapeKind.Line, ShapeKind.Arrow, ShapeKind.Rectangle }.Select(s => new Mark { Tool = Tool.Shape, Shape = s, Size = 8, Points = ends }))
+            .Concat([Mark.Dot("1", new(200, 120), 40, Colors.Red, 1, 0), new Mark { Tool = Tool.Text, Text = "Some words", Points = [new(200, 120)] }, Mark.Redaction(Cover.Solid, ends[0]).With(m => m.Points = ends), Mark.Picture(Noise(90, 60), ends[0]), Mark.Picture(Noise(90, 60), ends[0], Tool.Airbrush)]))
+            foreach (var tool in element.Image == null ? new[] { Tool.Move, element.Tool } : [Tool.Move])
+            {
+                string what = $"editor, {element.Describe()} with {tool}";
+                paper = new CanvasView { Doc = PaintDocument.Blank(600, 400), Tool = Tool.Move };
+                paper.Doc.Add(element);
+                CanvasPick(Grab(element));
+                Check(paper.Element != null, $"{what}: picked");
+                paper.Tool = tool;
+                paper.Press(Grab(element)); paper.MoveTo(Grab(element) + by); paper.Release();
+                Same((paper.Doc.Layers.Count, paper.Doc.Layers[1].Mark!.Frame.TopLeft, Boxes().Count()), (2, Shifted(element, by), 0), $"{what}: moved");
+                paper.Delete();
+                Same(paper.Doc.Layers.Count, 1, $"{what}: deleted");
+            }
+        void CanvasPick(Point p) { paper.Press(p); paper.Release(); }
+
+        foreach (bool pulled in new[] { false, true })
+            foreach (var tool in new[] { Tool.Move, Tool.Text })
+                foreach (string key in new[] { "delete", "escape" })
+                {
+                    paper = new CanvasView { Doc = PaintDocument.Blank(600, 400), Tool = tool };
+                    paper.Doc.Add(text);
+                    paper.Press(Grab(text));
+                    if (pulled) paper.MoveTo(Grab(text) + by);
+                    if (key == "delete") paper.Delete(); else paper.Cancel();
+                    paper.MoveTo(Grab(text) + by * 2);
+                    paper.Release();
+                    Same((paper.Doc.Layers.Count, paper.Doc.Marks.FirstOrDefault()?.Points[0], Boxes().Count()), (key == "delete" ? 1 : 2, key == "delete" ? null : (Point?)text.Points[0], 0), $"editor, {tool}, {key} during a drag, moved {pulled}");
+                }
+
+        paper = new CanvasView { Doc = PaintDocument.Blank(600, 400), Tool = Tool.Text };
+        paper.Doc.Add(text);
+        paper.Doc.Add(Mark.Dot("1", new(400, 300), 40, Colors.Red, 1, 0));
+        CanvasPick(Grab(text));
+        Same(Boxes().SingleOrDefault()?.Text, text.Text, "editor: a click with the text tool types in it");
+        Boxes().Single().Text = "";
+        paper.Commit();
+        paper.Delete();
+        Same(string.Join(", ", paper.Doc.Layers.Select(l => l.Name)), "Background, Dot 1", "editor: an emptied text is gone, and the next element is not picked instead");
+        paper.Press(new(100, 200)); paper.MoveTo(new(220, 200)); paper.Release();
+        paper.Commit();
+        Same(paper.Doc.Layers.Count, 2, "editor: a text box without text leaves nothing");
     }
 
     static void Leave(TextBox box) => box.RaiseEvent(new System.Windows.Input.KeyboardFocusChangedEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, 0, box, null) { RoutedEvent = System.Windows.Input.Keyboard.LostKeyboardFocusEvent });
@@ -1290,6 +1446,73 @@ static partial class Tests
         Lang.Use("en");
     }
 
+    static MessageDialog LongestMessage() => new(Lang.T("This project still holds what lies under the redacted areas. Anyone who opens it can move them away."), MessageBoxImage.Warning, Lang.T("Make permanent"), Lang.T("Keep editable"), Lang.T("Cancel"));
+
+    static void Messages()
+    {
+        MessageDialog Ask() => new("Delete my_long_file.png?", MessageBoxImage.None, "Keep it", "Delete");
+        List<Button> Buttons(MessageDialog dialog) => [.. ((Panel)dialog.FindName("Buttons")).Children.OfType<Button>()];
+        for (int i = 0; i < 2; i++)
+        {
+            var dialog = Ask();
+            Press(Buttons(dialog)[i]);
+            Same(dialog.Pressed, i, "the pressed button is known");
+        }
+        var left = Ask();
+        Check(Buttons(left)[0].IsDefault && !Buttons(left).Any(b => b.IsCancel), "Enter takes the first button, and Esc none, because the last one may delete something");
+        Same(((TextBlock)left.FindName("Words")).Text, "Delete my_long_file.png?", "underscores stay");
+        left.Close();
+        Same(left.Pressed, -1, "closing it is no answer");
+    }
+
+    static void PickedColors()
+    {
+        // Every seventh step of each part, with both ends of the range.
+        var parts = Enumerable.Range(0, 37).Select(i => (byte)(i * 7)).Append((byte)255).ToList();
+        foreach (var color in from r in parts from g in parts from b in parts select Color.FromRgb(r, g, b))
+        {
+            var (hue, saturation, brightness) = ColorPicker.Split(color);
+            if (ColorPicker.Mix(hue, saturation, brightness) == color) continue;
+            Check(false, $"{color} became {ColorPicker.Mix(hue, saturation, brightness)}");
+            break;
+        }
+        Same(ColorPicker.Mix(360, 1, 1), Colors.Red, "the bar ends where it starts");
+        foreach (var code in new[] { "#1A2B3C", "1a2b3c", " #1A2B3C " }) Same(ColorPicker.Read(code), (Color?)Color.FromRgb(0x1A, 0x2B, 0x3C), $"\"{code}\" is a color");
+        foreach (var code in new[] { "", "#", "#12345", "#1234567", "red", "#12 456", "-12345" }) Same(ColorPicker.Read(code), null, $"\"{code}\" is none");
+
+        var picker = new ColorPicker(Color.FromArgb(90, 0x12, 0x34, 0x56));
+        LayOut((FrameworkElement)picker.Content, new Size(340, 420));
+        T Find<T>(string name) => (T)picker.FindName(name);
+        Same((picker.Color, Find<TextBox>("CodeBox").Text), (Color.FromRgb(0x12, 0x34, 0x56), "#123456"), "it starts with the color in use");
+        Find<TextBox>("CodeBox").Text = "#00FF0";
+        Check(!Find<Button>("OkButton").IsEnabled, "half a code can't be used");
+        Find<TextBox>("CodeBox").Text = "00ff00";
+        Same((picker.Color, Find<Slider>("HueBar").Value, Find<TextBox>("CodeBox").Text, Find<Button>("OkButton").IsEnabled), (Colors.Lime, 120.0, "00ff00", true), "a typed code moves the bar and stays as it was typed");
+        var shades = Find<FrameworkElement>("Shades");
+        picker.Follow(shades, new Point(-20, shades.ActualHeight / 2));
+        Same((picker.Color, Find<Slider>("HueBar").Value), (Color.FromRgb(128, 128, 128), 120.0), "beside the field it stays at the edge, and gray keeps the hue");
+        picker.Follow(shades, new Point(shades.ActualWidth, 0));
+        Same(picker.Color, Colors.Lime, "so the color comes back");
+        var bar = Find<Slider>("HueBar");
+        picker.Follow(bar, new Point(bar.ActualWidth / 2, 5));
+        Same((picker.Color, Find<TextBox>("CodeBox").Text), (Colors.Cyan, "#00FFFF"), "the bar changes the hue");
+    }
+
+    static void Tray()
+    {
+        string[] Shown(ContextMenu menu) => [.. menu.Items.OfType<MenuItem>().Where(i => i.Visibility == Visibility.Visible).Select(i => (string)i.Header)];
+        var pin = new PinWindow(new PaintDocument(Noise(200, 150)));
+        Check(Shown(App.MakeTrayMenu(true)).Contains("Close all pins") && !Shown(App.MakeTrayMenu(true)).Contains("Unlock the pins"), "with a pin it can be closed");
+        pin.Lock(true);
+        Check(Shown(App.MakeTrayMenu(true)).Contains("Unlock the pins"), "a locked one can be unlocked");
+        pin.Close();
+        foreach (var other in Application.Current.Windows.OfType<PinWindow>().ToList()) other.Close();
+        var menu = App.MakeTrayMenu(true);
+        Same(string.Join(", ", Shown(menu)), "New snip, Snip a window, Snip the full screen, Snip the last area, Open editor, Bring back the last card, Settings, Exit", "the menu without pins");
+        MenuItem Item(string text) => menu.Items.OfType<MenuItem>().Single(i => (string)i.Header == text);
+        Same((Item("New snip").FontWeight, Item("Snip the last area").IsEnabled, Item("Bring back the last card").IsEnabled), (FontWeights.SemiBold, App.LastArea != null, true), "what a click on the icon does stands out");
+    }
+
     static void Recording()
     {
         // A corner of the real screen, kept only for the length of this check.
@@ -1435,7 +1658,12 @@ static partial class Tests
         LayOut((FrameworkElement)settings.Content, new Size(settings.Width - 16, 620));
         var pin = new PinWindow(new PaintDocument(Noise(300, 200)));
         LayOut((FrameworkElement)pin.Content, new Size(340, 240));
-        return (editor, overlay, [dialog, keys, cards, settings, pin, Snipping(Tool.Redact)]);
+        var message = LongestMessage();
+        LayOut((FrameworkElement)message.Content, new Size(700, 400));
+        var colors = new ColorPicker(Colors.Teal);
+        LayOut((FrameworkElement)colors.Content, new Size(340, 420));
+        var tray = new Window { Content = new Grid { ContextMenu = App.MakeTrayMenu(true) } };
+        return (editor, overlay, [dialog, keys, cards, settings, pin, message, colors, tray, Snipping(Tool.Redact)]);
     }
 
     /// <summary>With a made-up language that puts brackets around all it knows, any text without brackets was forgotten.</summary>
@@ -2082,6 +2310,17 @@ static partial class Tests
         var keys = new ShortcutDialog(theme == "light" ? Shortcut.PrintScreen : Shortcut.Parse("Ctrl+Shift+S"), _ => false);
         if (theme != "light") Press((Button)keys.FindName("SaveButton"));
         Shot((FrameworkElement)keys.Content, new Size(380, 330), $"{folder}/shortcut-{theme}.png", (Brush)keys.FindResource("SolidBackgroundFillColorBaseBrush"));
+
+        var message = LongestMessage();
+        Shot((FrameworkElement)message.Content, new Size(520, 170), $"{folder}/message-{theme}.png", (Brush)message.FindResource("SolidBackgroundFillColorBaseBrush"));
+        foreach (var (icon, name) in new[] { (MessageBoxImage.None, "save"), (MessageBoxImage.Error, "error"), (MessageBoxImage.Information, "info") })
+        {
+            var box = icon == MessageBoxImage.None ? new MessageDialog(Lang.T("Save this picture first?"), icon, Lang.T("Save"), Lang.T("Don't save"), Lang.T("Cancel")) : new MessageDialog(Lang.T(icon == MessageBoxImage.Error ? "Could not save the picture." : "No text found in this picture."), icon, Lang.T("OK"));
+            Shot((FrameworkElement)box.Content, new Size(400, 130), $"{folder}/message-{name}-{theme}.png", (Brush)box.FindResource("SolidBackgroundFillColorBaseBrush"));
+        }
+        var colors = new ColorPicker(Colors.SeaGreen);
+        Shot((FrameworkElement)colors.Content, new Size(340, 380), $"{folder}/colors-{theme}.png", (Brush)colors.FindResource("SolidBackgroundFillColorBaseBrush"));
+        Shot(App.MakeTrayMenu(true), new Size(260, 340), $"{folder}/tray-{theme}.png", Brushes.SteelBlue);
 
         var settings = new SettingsWindow();
         Shot((FrameworkElement)settings.Content, new Size(444, 560), $"{folder}/settings-{theme}.png", (Brush)settings.FindResource("SolidBackgroundFillColorBaseBrush"));

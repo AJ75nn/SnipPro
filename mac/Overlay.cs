@@ -206,7 +206,8 @@ sealed class Overlay : Window
         {
             handle = lasso == null ? Box.HandleAt(selection, p, 7 * scale) : -1;
             if (handle >= 0) { drag = Drag.Resize; return; }
-            if (!selection.Contains(p))
+            // The picked element shows its frame beside the selection too, so it can be grabbed there.
+            if (!selection.Contains(p) && board.Picked?.Hit(p, 0) != true)
             {
                 // Clicking beside the selection starts over, unless that would throw away drawings.
                 if (board.Doc.Marks.Any()) board.Unpick();
@@ -260,7 +261,7 @@ sealed class Overlay : Window
         if (!board.IsOnGrip(p))
         {
             if (lasso == null && Box.HandleAt(selection, p, 7 * scale) is >= 0 and var grip) return Box.CursorFor(grip);
-            if (!selection.Contains(p)) return board.Doc.Marks.Any() ? Cursors.Arrow : Cursors.Cross;
+            if (!selection.Contains(p) && board.Picked?.Hit(p, 0) != true) return board.Doc.Marks.Any() ? Cursors.Arrow : Cursors.Cross;
         }
         var cursor = board.CursorAt(p);
         return cursor == Cursors.Arrow && lasso == null ? Cursors.SizeAll : cursor;

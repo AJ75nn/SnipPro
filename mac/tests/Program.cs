@@ -259,6 +259,17 @@ static partial class Tests
         overlay.KeyTextInput("Bye");
         Press(overlay, PhysicalKey.Enter, RawInputModifiers.Meta);
         Same(board.Doc.Marks.Single().Text, "Bye", "Command+Enter keeps it");
+        var at = board.Doc.Marks.Single().Points[0];
+        Drag(overlay, new(320, 215), new(360, 245));
+        Same((board.IsTyping, board.Doc.Marks.Single().Points[0]), (false, at + new Vector(80, 60)), "the text tool drags a text, two pixels for each point");
+        Drag(overlay, new(300, 400), new(420, 400));
+        Click(overlay, new(700, 500));
+        Same(board.Doc.Marks.Count(), 1, "a text box without text leaves nothing");
+        overlay.MouseDown(new(360, 245), MouseButton.Left);
+        Press(overlay, PhysicalKey.Escape);
+        overlay.MouseUp(new(360, 245), MouseButton.Left);
+        Settle();
+        Same((board.IsTyping, overlay.IsVisible, board.Doc.Marks.Count()), (false, true, 1), "Escape while the mouse holds a text lets go of it");
         overlay.Close();
     }
 

@@ -296,5 +296,7 @@
   "Make redacted areas permanent": "Karartılan alanları kalıcı yap",
   "Redacted areas can't be erased. Make them smaller or delete them.": "Karartılan alanlar silgiyle silinemez. Küçültün veya silin.",
   "Last area": "Son alan",
-  "Snip the last area": "Son alanın alıntısını al"
+  "Snip the last area": "Son alanın alıntısını al",
+  "Hue": "Ton",
+  "Saturation and brightness": "Doygunluk ve parlaklık"
 }

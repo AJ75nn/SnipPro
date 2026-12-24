@@ -1,0 +1,16 @@
+<Window x:Class="SnipPro.MessageDialog" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:SnipPro"
+        Title="SnipPro" SizeToContent="WidthAndHeight" ResizeMode="NoResize" UseLayoutRounding="True" PreviewKeyDown="Key_Down">
+  <StackPanel Margin="20" MinWidth="300" TextElement.Foreground="{DynamicResource TextFillColorPrimaryBrush}" FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}" Language="{Binding Script, Source={x:Static local:Lang.Current}}">
+    <DockPanel>
+      <TextBlock x:Name="Sign" DockPanel.Dock="Left" FontFamily="{StaticResource Icons}" FontSize="24" Margin="0,0,14,0" Visibility="Collapsed"/>
+      <!-- The reason Windows gives for an error can be long. The space below is for Persian letters, which reach lower than their line. -->
+      <ScrollViewer MaxHeight="360" VerticalScrollBarVisibility="Auto" Focusable="False" VerticalAlignment="Center">
+        <TextBlock x:Name="Words" TextWrapping="Wrap" MaxWidth="380" HorizontalAlignment="Left" Padding="0,0,0,6"/>
+      </ScrollViewer>
+    </DockPanel>
+    <StackPanel x:Name="Buttons" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0"/>
+  </StackPanel>
+</Window>
