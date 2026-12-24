@@ -2140,6 +2140,22 @@ static class Tests
                     if (w * 200 == h * 300 && what.IsText) Check(doc.Layers[1].Mark!.IsText, "with the same proportions a text stays a text");
                 }
             }
+        // Beside the paper, and on a long page where rounding alone is a lot.
+        doc = PaintDocument.Blank(300, 200);
+        doc.Add(Words(-110, 90));
+        doc.Add(Area(Cover.Solid, -112, 88, -8, 115));
+        doc.Scale(30, 200);
+        Check(Imaging.Pixels(doc.Flatten()).All(p => (p & 255) > 200) && doc.HidesContent, "stretching brings nothing back from beside the paper");
+        doc = PaintDocument.Blank(3000, 60);
+        doc.Add(Words(20, 20).With(m => m.Text = string.Concat(Enumerable.Repeat("Confidential ", 32))));
+        var line = Imaging.Trim(doc.PixelsOf(1))!.Value;
+        doc.Add(Area(Cover.Solid, line.At.X - 1, line.At.Y - 1, line.At.X + line.Image.PixelWidth + 1, line.At.Y + line.Image.PixelHeight + 1));
+        foreach (var (w, h) in new[] { (1525, 30), (1475, 30), (1485, 30) })
+        {
+            doc.Scale(w, h);
+            Same(Imaging.Pixels(doc.Flatten()).Count(p => (p >> 16 & 255) - (p & 255) > 60), 0, $"nothing sticks out of a long line at {w} x {h}");
+            doc.Undo();
+        }
         using (var file = new MemoryStream())
         {
             using (var zip = new System.IO.Compression.ZipArchive(file, System.IO.Compression.ZipArchiveMode.Create, true))

@@ -360,10 +360,20 @@ sealed class PaintDocument
     {
         double x = (double)width / Width, y = (double)height / Height;
         // Text and turned elements keep their proportions, so stretching would push them out from under a redacted area. Pixels follow it exactly.
+        // Drawn in their own box, because one beside the paper could be pushed onto it.
+        double even = Math.Sqrt(x * y);
         var pixels = new Dictionary<Mark, Mark?>(ReferenceEqualityComparer.Instance);
-        if (Math.Abs(height - Height * x) > 1 && Math.Abs(width - Width * y) > 1)
-            for (int i = 0; i < now.Layers.Length; i++)
-                if (now.Layers[i].Mark is { IsCover: false } mark && Covers.Any(c => c > i && now.Layers[c].Mark!.Extent.IntersectsWith(mark.Extent))) pixels[mark] = Piece(PixelsOf(i), mark.IsPicture);
+        for (int i = 0; i < now.Layers.Length; i++)
+            if (now.Layers[i].Mark is { IsCover: false, Extent: var box } mark && Math.Max(Math.Abs(even - x) * box.Width, Math.Abs(even - y) * box.Height) > .5
+                && Covers.Any(c => c > i && now.Layers[c].Mark!.Extent.IntersectsWith(box)))
+            {
+                var corner = new Point(Math.Floor(box.X), Math.Floor(box.Y));
+                pixels[mark] = Piece(Imaging.Render((int)Math.Ceiling(box.Right - corner.X), (int)Math.Ceiling(box.Bottom - corner.Y), dc =>
+                {
+                    dc.PushTransform(new TranslateTransform(-corner.X, -corner.Y));
+                    mark.Draw(dc);
+                }), mark.IsPicture)?.Moved((Vector)corner);
+            }
         Reshape(width, height, l => Imaging.Scale(l.Image!, width, height), m => (pixels.GetValueOrDefault(m) ?? m).Scaled(x, y), g => g with { At = Math.Round(g.At * (g.Vertical ? x : y)) });
     }
 
