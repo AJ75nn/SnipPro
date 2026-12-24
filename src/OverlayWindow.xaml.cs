@@ -402,7 +402,8 @@ sealed partial class OverlayWindow : Window
         if (Picked is { } mark && (dragHandle = mark.HandleAt(p, Reach(p) / 7)) >= 0) { drag = dragHandle == Box.Knob ? Drag.TurnMark : Drag.ResizeMark; return; }
         dragHandle = lasso == null ? Box.HandleAt(selection, p, Reach(p)) : -1;
         if (dragHandle >= 0) { drag = Drag.Resize; return; }
-        if (!selection.Contains(p))
+        // The picked mark shows its frame beside the selection too, so it can be grabbed there.
+        if (!selection.Contains(p) && Picked?.Hit(p, 0) != true)
         {
             // Clicking beside the selection starts over, unless that would throw away drawings.
             if (marks.Count == 0) { Clear(); BeginSelect(p); }
@@ -410,12 +411,11 @@ sealed partial class OverlayWindow : Window
             return;
         }
 
-        // Without a tool everything can be grabbed. Tools for text and dots grab their own kind, and shapes the picked one, so they can also be drawn over others.
-        int hit = tool is ShapeKind or Tool.Redact ? Picked?.Hit(p, Reach(p) / 2) == true ? picked : -1 : marks.FindLastIndex(m => tool switch { null => m.Hit(p, Reach(p) / 2), Tool.Text => m.IsText && m.Hit(p, 0), Tool.Number => m.IsNumber && m.Hit(p, 0), _ => false });
+        int hit = GrabAt(p);
         if (hit >= 0)
         {
             Pick(hit);
-            if (marks[hit].IsText && (clicks > 1 || tool is Tool.Text) || marks[hit].IsNumber && clicks > 1) Retype(hit);
+            if (clicks > 1 && (marks[hit].IsText || marks[hit].IsNumber)) Retype(hit);
             else drag = Drag.MoveMark;
             return;
         }
@@ -452,6 +452,10 @@ sealed partial class OverlayWindow : Window
         }
     }
 
+    /// <summary>The mark that a press takes hold of, or -1. Without a tool everything can be grabbed. Tools for text and dots grab their own kind, and shapes the picked one, so they can also be drawn over others.</summary>
+    int GrabAt(Point p) => tool is ShapeKind or Tool.Redact ? Picked?.Hit(p, Reach(p) / 2) == true ? picked : -1
+        : marks.FindLastIndex(m => tool switch { null => m.Hit(p, Reach(p) / 2), Tool.Text => m.IsText && m.Hit(p, 0), Tool.Number => m.IsNumber && m.Hit(p, 0), _ => false });
+
     static TextStyle TextLook => new("Segoe UI", 12 + size * 3);
 
     void BeginSelect(Point p)
@@ -485,7 +489,7 @@ sealed partial class OverlayWindow : Window
                 break;
             case Drag.MoveMark:
                 // A shaky click must not shift anything.
-                if (moving != null || (p - dragStart).Length >= 3) moving = marks[picked].Moved(p - dragStart);
+                if (moving != null || (p - dragStart).Length >= 3 * MonitorAt(p).Scale) moving = marks[picked].Moved(p - dragStart);
                 break;
             case Drag.ResizeMark:
                 moving = marks[picked].DragHandle(dragHandle, p - dragStart, shift);
@@ -529,6 +533,8 @@ sealed partial class OverlayWindow : Window
             moving = null;
             Change([.. marks.Select((m, i) => i == picked ? moved.Settled() : m)]);
         }
+        // The text tool drags a text, and a click without a drag types in it.
+        else if (was == Drag.MoveMark && tool is Tool.Text && picked >= 0) Retype(picked);
         if (drawing is { } drawn)
         {
             drawing = null;
@@ -551,9 +557,8 @@ sealed partial class OverlayWindow : Window
         if (Picked is { } mark && mark.HandleAt(p, Reach(p) / 7) is >= 0 and var grip) return mark.HandleCursor(grip);
         int handle = lasso == null ? Box.HandleAt(selection, p, Reach(p)) : -1;
         if (handle >= 0) return Box.CursorFor(handle);
-        if (!selection.Contains(p)) return marks.Count == 0 ? Cursors.Cross : Cursors.Arrow;
-        if (tool is ShapeKind or Tool.Redact && Picked?.Hit(p, Reach(p) / 2) == true) return Cursors.SizeAll;
-        if (tool != null) return tool is Tool.Text ? Cursors.IBeam : Cursors.Cross;
+        if (!selection.Contains(p) && Picked?.Hit(p, 0) != true) return marks.Count == 0 ? Cursors.Cross : Cursors.Arrow;
+        if (tool != null) return GrabAt(p) >= 0 ? Cursors.SizeAll : tool is Tool.Text ? Cursors.IBeam : Cursors.Cross;
         return marks.Exists(m => m.Hit(p, Reach(p) / 2)) ? Cursors.Hand : lasso == null ? Cursors.SizeAll : Cursors.Arrow;
     }
 
@@ -588,15 +593,23 @@ sealed partial class OverlayWindow : Window
         syncing = false;
     }
 
+    /// <summary>A key can do this while the mouse holds the mark. The rest of that drag then does nothing.</summary>
+    void Unpick()
+    {
+        picked = -1;
+        moving = null;
+        if (drag is Drag.MoveMark or Drag.ResizeMark or Drag.TurnMark) drag = Drag.None;
+    }
+
     void Retype(int index)
     {
         var mark = marks[index];
         retyping = index;
-        entry = new TextEntry(Surface, TextEntry.StartOf(mark), MonitorAt(mark.Bounds.TopLeft).Scale, typed =>
+        entry = new TextEntry(Surface, mark, MonitorAt(mark.Bounds.TopLeft).Scale, typed =>
         {
             entry = null;
             retyping = -1;
-            if (typed is { Text: "" }) { if (mark.IsText) Change([.. marks.Where((_, i) => i != index)]); }
+            if (typed is { Text: "" }) { if (mark.IsText) DeletePicked(); }
             else if (typed != null) Change([.. marks.Select((m, i) => i != index ? m : mark.IsText ? typed : m.With(x => x.Text = typed.Text.Trim()))]);
             Surface.InvalidateVisual();
             Surface.Focus();
@@ -604,12 +617,13 @@ sealed partial class OverlayWindow : Window
         Surface.InvalidateVisual();
     }
 
-    void DeletePicked()
+    public void DeletePicked()
     {
         if (picked < 0) return;
         int index = picked;
-        picked = -1;
+        Unpick();
         Change([.. marks.Where((_, i) => i != index)]);
+        ShowBars();
     }
 
     void CommitText()
@@ -625,9 +639,9 @@ sealed partial class OverlayWindow : Window
         if (!from.TryPop(out var state)) return;
         to.Push(marks);
         marks = state;
-        picked = -1;
+        Unpick();
         ShowNext();
-        Surface.InvalidateVisual();
+        ShowBars();
     }
 
     // ---- Toolbars ----------------------------------------------------------------------------------------------
@@ -647,6 +661,10 @@ sealed partial class OverlayWindow : Window
         ModeBar.Visibility = (selection.IsEmpty || mode == SnipMode.Several) && drag == Drag.None ? Visibility.Visible : Visibility.Collapsed;
         DoneButton.Visibility = pieces.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         DoneButton.Content = $"{T(adding ? "Add pieces: {0}" : "Open pieces: {0}", pieces.Count)} ({Keys("Enter")})";
+        // How a redacted area hides can be changed whenever it is picked, and it has no thickness.
+        bool covers = tool is Tool.Redact || Picked is { IsCover: true };
+        RedactOptions.Visibility = covers ? Visibility.Visible : Visibility.Collapsed;
+        SizeText.Visibility = SizeSlider.Visibility = covers ? Visibility.Collapsed : Visibility.Visible;
         bool show = !selection.IsEmpty && mode != SnipMode.Several && drag is not (Drag.Select or Drag.Move or Drag.Resize);
         var actionBar = record ? RecordBar : ActionBar;
         actionBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
@@ -697,7 +715,7 @@ sealed partial class OverlayWindow : Window
     {
         CommitText();
         tool = value;
-        picked = -1;
+        Unpick();
         // The pointer has no tag, so it is lit when there is no tool.
         foreach (var b in Tools.Children.OfType<ToggleButton>()) b.IsChecked = Equals(value, b.Tag);
         if (tool is Tool.Number)
@@ -709,8 +727,6 @@ sealed partial class OverlayWindow : Window
         // The kind can be changed there too.
         if (tool is Tool.Redact) Palette.Visibility = Visibility.Visible;
         NumberOptions.Visibility = tool is Tool.Number ? Visibility.Visible : Visibility.Collapsed;
-        RedactOptions.Visibility = tool is Tool.Redact ? Visibility.Visible : Visibility.Collapsed;
-        SizeText.Visibility = SizeSlider.Visibility = tool is Tool.Redact ? Visibility.Collapsed : Visibility.Visible;
         ShowCover();
         ShowNext();
         ShowBars();
@@ -911,7 +927,7 @@ sealed partial class OverlayWindow : Window
         e.Handled = true;
         switch (e.Key)
         {
-            case Key.Escape when picked >= 0: picked = -1; Surface.InvalidateVisual(); break;
+            case Key.Escape when picked >= 0: Unpick(); ShowBars(); break;
             case Key.Escape: Close(); break;
             case Key.Delete or Key.Back: DeletePicked(); break;
             case Key.Enter when mode == SnipMode.Several && e.OriginalSource == Surface: Done_Click(this, e); break;
