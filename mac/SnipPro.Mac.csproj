@@ -11,6 +11,8 @@
     <Product>SnipPro</Product>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <!-- Other programs could use a startup hook to run their code in this one, which may see the screen. -->
+    <StartupHookSupport>false</StartupHookSupport>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />

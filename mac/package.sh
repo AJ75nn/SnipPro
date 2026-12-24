@@ -22,6 +22,7 @@ cp ../docs/img/icon.png "$out/SnipPro.iconset/icon_256x256.png"
 iconutil -c icns "$out/SnipPro.iconset" -o "$app/Resources/SnipPro.icns"
 
 # Signed without an Apple account: Macs with Apple silicon start nothing unsigned, but the user still has to allow the app once.
-codesign --force --deep --sign - "$out/SnipPro.app"
+# The hardened runtime keeps other programs from loading their code into SnipPro, which may see the screen.
+codesign --force --deep --options runtime --entitlements SnipPro.entitlements --sign - "$out/SnipPro.app"
 codesign --verify --deep "$out/SnipPro.app"
 ditto -c -k --keepParent "$out/SnipPro.app" "../dist/SnipPro-mac-$arch.zip"

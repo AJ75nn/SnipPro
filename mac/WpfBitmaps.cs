@@ -24,8 +24,10 @@ namespace System.Windows.Media.Imaging
         readonly Lazy<AvImaging.Bitmap> native;
         long pressure;
 
+        /// <exception cref="FileFormatException">The size can't be counted in 32 bits. Skia trusts the size it is told, so it would write past the end of a buffer.</exception>
         internal BitmapSource(int width, int height, Func<AvImaging.Bitmap> make)
         {
+            if (width <= 0 || height <= 0 || width > int.MaxValue / 4 || (long)width * height > Array.MaxLength) throw new FileFormatException($"{width} × {height}");
             (PixelWidth, PixelHeight) = (width, height);
             native = new(() =>
             {

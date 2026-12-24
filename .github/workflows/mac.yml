@@ -41,9 +41,24 @@ jobs:
         with:
           name: SnipPro-mac
           path: dist/SnipPro-mac-*.zip
-      - name: Start the app once
+      - name: Start each app once, and try to load other code into it
         run: |
-          open dist/mac-arm64/SnipPro.app
-          sleep 8
-          pgrep -x SnipPro
-          pkill -x SnipPro
+          echo '#include <stdio.h>
+          __attribute__((constructor)) static void in(void) { FILE *f = fopen("/tmp/loaded", "a"); if (f) fclose(f); }' > /tmp/other.c
+          clang -dynamiclib -arch arm64 -arch x86_64 /tmp/other.c -o /tmp/other.dylib
+          # It does get into a program without protection.
+          echo 'int main(void) { return 0; }' > /tmp/plain.c
+          clang /tmp/plain.c -o /tmp/plain
+          DYLD_INSERT_LIBRARIES=/tmp/other.dylib /tmp/plain
+          rm /tmp/loaded
+          for arch in arm64 x64; do
+            app=dist/mac-$arch/SnipPro.app
+            codesign -dv "$app" 2>&1 | grep 'flags=.*runtime'
+            # With a hook that is not there, .NET would refuse to start if it looked for it.
+            DYLD_INSERT_LIBRARIES=/tmp/other.dylib DOTNET_STARTUP_HOOKS=/tmp/nothing.dll "$app/Contents/MacOS/SnipPro" &
+            sleep 8
+            pgrep -x SnipPro
+            pkill -x SnipPro
+            sleep 1
+            test ! -e /tmp/loaded
+          done

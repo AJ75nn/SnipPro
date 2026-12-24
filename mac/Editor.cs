@@ -109,8 +109,11 @@ sealed class Editor : Window
     public static PaintDocument Read(string file)
     {
         if (ProjectFile.Is(file)) return ProjectFile.Load(file);
-        var image = Imaging.Load(file);
-        return image.PixelWidth <= PaintDocument.MaxSide && image.PixelHeight <= PaintDocument.MaxSide ? new PaintDocument(image) : throw new InvalidDataException($"{image.PixelWidth} × {image.PixelHeight}");
+        // The size is looked at before the pixels are, because a few bytes in a file can stand for gigabytes of them.
+        using (var stream = File.OpenRead(file))
+            if (BitmapFrame.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None) is var size && (size.PixelWidth > PaintDocument.MaxSide || size.PixelHeight > PaintDocument.MaxSide))
+                throw new InvalidDataException($"{size.PixelWidth} × {size.PixelHeight}");
+        return new PaintDocument(Imaging.Load(file));
     }
 
     async void Copy()

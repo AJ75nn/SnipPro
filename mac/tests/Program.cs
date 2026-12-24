@@ -110,6 +110,14 @@ static partial class Tests
             try { Imaging.Save(image, folder + "/a.gif"); Check(false, "GIF is not offered"); } catch (NotSupportedException) { Same(File.ReadAllText(folder + "/a.gif"), "old", "a kind that can't be written leaves the old file alone"); }
             File.WriteAllText(folder + "/b.png", "not a picture");
             try { Editor.Read(folder + "/b.png"); Check(false, "not a picture"); } catch (FormatException) { Check(true, "not a picture"); }
+            // 65536 × 65536 is 0 when it is counted in 32 bits, and the pixels would land in memory that belongs to something else.
+            foreach (int side in new[] { 65_536, 40_000, 16_001 })
+            {
+                File.WriteAllBytes(folder + "/c.png", PngOfSize(side));
+                try { Editor.Read(folder + "/c.png"); Check(false, $"a picture that claims {side} × {side} is refused"); } catch (Exception e) when (e is InvalidDataException or FormatException) { Check(true, "refused"); }
+            }
+            foreach (var (w, h) in new[] { (65_536, 65_536), (65_536, 65_537), (int.MaxValue, 1), (0, 5), (-5, -5) })
+                try { _ = new BitmapSource(w, h, () => throw new Exception("made")); Check(false, $"no bitmap of {w} × {h}"); } catch (FileFormatException) { Check(true, "refused"); }
         }
         finally { Directory.Delete(folder, true); }
     }
