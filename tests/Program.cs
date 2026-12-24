@@ -47,7 +47,7 @@ static class Tests
         {
             ("boxes", Boxes), ("toolbars", Toolbars), ("fill", Fill), ("eraser", Eraser), ("marks", Marks), ("shapes", AllShapes),
             ("undo", UndoRedo), ("picture", WholePicture), ("turning", Turning), ("layers", Layers), ("filling", Filling), ("canvas", CanvasPieces), ("elements", Elements),
-            ("together", Together), ("groups", Groups), ("order", Order), ("snapping", Snapping), ("guides", Guides), ("panel", Panel), ("snip bar", SnipBar), ("angles", Angles), ("breaks", LineBreaks), ("areas", Areas), ("edges", CanvasEdges), ("pasting", Pasting), ("instant", Instant), ("numbers", Numbers), ("collage", Collage), ("files", Files), ("projects", Projects), ("overlay", Overlay), ("overlay drawings", OverlayDrawings), ("pieces", Pieces), ("cards", Cards), ("handed out", HandedOut), ("settings", Settings), ("pins", Pins), ("redact", Redact),
+            ("together", Together), ("groups", Groups), ("order", Order), ("snapping", Snapping), ("guides", Guides), ("panel", Panel), ("snip bar", SnipBar), ("last area", LastArea), ("angles", Angles), ("breaks", LineBreaks), ("areas", Areas), ("edges", CanvasEdges), ("pasting", Pasting), ("instant", Instant), ("numbers", Numbers), ("collage", Collage), ("files", Files), ("projects", Projects), ("overlay", Overlay), ("overlay drawings", OverlayDrawings), ("pieces", Pieces), ("cards", Cards), ("handed out", HandedOut), ("settings", Settings), ("pins", Pins), ("redact", Redact),
             ("stitching", Stitching), ("ocr", Ocr), ("recording", Recording), ("print key", PrintKey), ("shortcut", ChosenKeys), ("translations", Translations), ("every text", EveryText), ("languages", Languages), ("fonts", ReadableFonts), ("right to left", RightToLeft),
         })
             try { if (only == null || only.Contains(name)) test(); }
@@ -1206,18 +1206,18 @@ static class Tests
         MenuItem Item(string button, string tag) => ((Button)editor.FindName(button)).ContextMenu.Items.OfType<MenuItem>().First(i => (string)i.Tag == tag);
         string Shown() => string.Join(" ", ((Button)editor.FindName("ModeButton")).ContextMenu.Items.OfType<MenuItem>().Where(i => i.Visibility == Visibility.Visible).Where(i => i.Tag != null).Select(i => i.Tag + (i.IsChecked ? "*" : "")));
         string icon = ((TextBlock)editor.FindName("ModeIcon")).Text;
-        Same(Shown(), "Rectangle* Window Screen Freeform Several", "what can be snipped");
+        Same(Shown(), "Rectangle* Window Screen Freeform Several Last", "what can be snipped");
         Press(Item("ModeButton", "Freeform"));
-        Same(Shown(), "Rectangle Window Screen Freeform* Several", "freeform");
+        Same(Shown(), "Rectangle Window Screen Freeform* Several Last", "freeform");
         Check(((TextBlock)editor.FindName("ModeIcon")).Text != icon, "the button shows the choice");
         Press((ButtonBase)editor.FindName("VideoButton"));
-        Same(Shown(), "Rectangle* Window Screen", "videos are always rectangles");
+        Same(Shown(), "Rectangle* Window Screen Last", "videos are always rectangles");
         Press(Item("DelayButton", "5"));
         Same((((TextBlock)editor.FindName("DelayText")).Text, ((UIElement)editor.FindName("NoDelay")).Visibility), ("5 s", Visibility.Collapsed), "the button shows the delay");
         Check(((RadioButton)new EditorWindow().FindName("VideoButton")).IsChecked == true, "another window starts with the same choices");
         Press((ButtonBase)editor.FindName("PhotoButton"));
         Press(Item("DelayButton", "0"));
-        Same((Shown(), ((TextBlock)editor.FindName("DelayText")).Visibility), ("Rectangle* Window Screen Freeform Several", Visibility.Collapsed), "back to pictures at once");
+        Same((Shown(), ((TextBlock)editor.FindName("DelayText")).Visibility), ("Rectangle* Window Screen Freeform Several Last", Visibility.Collapsed), "back to pictures at once");
 
         var overlay = new OverlayWindow(Noise(600, 400), new Int32Rect(0, 0, 600, 400), [], SnipMode.Rectangle, canAdd: true, record: true);
         LayOut((FrameworkElement)overlay.Content, new Size(600, 400));
@@ -1234,6 +1234,49 @@ static class Tests
         overlay.RecordRequested += a => area = a;
         Press(start);
         Same(area, new Int32Rect(50, 60, 300, 200), "the picked area is recorded");
+    }
+
+    static void LastArea()
+    {
+        // Two monitors, the right one lower. The bottom left and top right corners of the desktop belong to none.
+        Rect full = new(0, 0, 3840, 1400), left = new(0, 0, 1920, 1080), right = new(1920, 320, 1920, 1080);
+        Rect Again(double x, double y, double w, double h, params Rect[] monitors) => OverlayWindow.Again(new Rect(x, y, w, h), monitors.Aggregate(Rect.Union), monitors);
+        Same(Again(100, 200, 300, 150, left, right), new Rect(100, 200, 300, 150), "the same place");
+        Same(Again(1800, 500, 300, 150, left, right), new Rect(1800, 500, 300, 150), "also across two monitors");
+        Same(Again(0, 0, 3840, 1400, left, right), full, "and all of them");
+        Same(Again(2500, 700, 300, 150, left), new Rect(1620, 700, 300, 150), "without its monitor it moves to the one that is left, with its size");
+        Same(Again(-900, 100, 300, 150, left), new Rect(0, 100, 300, 150), "from the left side too");
+        Same(Again(2500, 700, 2500, 1300, left), left, "and shrinks only when there is no room");
+        Same(Again(100, 1200, 300, 150, left, right), new Rect(100, 930, 300, 150), "out of a corner that no monitor shows");
+        Check(OverlayWindow.Again(new Rect(9000, 9000, 50, 50), new Rect(0, 0, 600, 400), []) == new Rect(550, 350, 50, 50), "or into the desktop when no monitor is known");
+
+        // On the overlay, on a desktop that begins left of the first monitor.
+        var desktop = new Int32Rect(-200, -100, 600, 400);
+        OverlayWindow Open(Int32Rect? last, bool record = false) => new(Noise(600, 400), desktop, [], SnipMode.Rectangle, canAdd: true, record: record, last: last);
+        RadioButton Button(OverlayWindow window) => ((StackPanel)window.FindName("Modes")).Children.OfType<RadioButton>().Single(b => (SnipMode)b.Tag == SnipMode.Last);
+        Same((Button(Open(null)).Visibility, Button(Open(new Int32Rect(1, 2, 30, 40))).Visibility, Button(Open(new Int32Rect(1, 2, 30, 40), record: true)).Visibility), (Visibility.Collapsed, Visibility.Visible, Visibility.Visible), "the button is there once there is an area, also for videos");
+        var first = Open(null);
+        first.Press(new Point(250, 150)); first.MoveTo(new Point(349, 209)); first.Release();
+        Check(first.Taken == null, "a picked area alone is not remembered");
+        IReadOnlyList<Layer>? parts = null;
+        first.AddRequested += p => parts = p;
+        Press((Button)first.FindName("AddButton"));
+        Same(first.Taken, new Int32Rect(50, 50, 100, 60), "a taken one is, where it was on the screen");
+        var second = Open(first.Taken);
+        Button(second).IsChecked = true;
+        var picture = second.Compose();
+        Same((picture.Width, picture.Height), (100, 60), "one click picks it again");
+        Check(Imaging.Pixels(picture.Flatten()).SequenceEqual(Imaging.Pixels(Imaging.Crop(Noise(600, 400), new Int32Rect(250, 150, 100, 60)))), "the very same pixels");
+        Check(((RadioButton)((StackPanel)second.FindName("Modes")).Children[0]).IsChecked == true && Button(second).IsChecked == false, "and goes on as a rectangle, so it can be picked again");
+        second.Press(new Point(300, 180)); second.MoveTo(new Point(310, 185)); second.Release();
+        Press((Button)second.FindName("AddButton"));
+        Same(second.Taken, new Int32Rect(60, 55, 100, 60), "moved, the new place counts");
+
+        var free = new OverlayWindow(Noise(600, 400), desktop, [], SnipMode.Rectangle, canAdd: true);
+        ((RadioButton)((StackPanel)free.FindName("Modes")).Children[3]).IsChecked = true;
+        free.Press(new Point(50, 50)); free.MoveTo(new Point(150, 50)); free.MoveTo(new Point(100, 150)); free.Release();
+        Press((Button)free.FindName("AddButton"));
+        Check(parts != null && free.Taken == null, "a freeform snip has no rectangle to repeat");
     }
 
     static void Numbers()
@@ -2257,6 +2300,17 @@ static class Tests
             Check(!App.LeavesCards && closed && Kept("Cards") is 0, "switched off, also the open cards go");
             Click(Find<CheckBox>("CardsBox"));
             Check(App.LeavesCards, "and on again");
+
+            Check(App.LastArea == null, "no last area at first");
+            App.LastArea = new Int32Rect(-1920, 40, 800, 600);
+            Same((App.LastArea, Kept("LastArea")), (new Int32Rect(-1920, 40, 800, 600), (object)"-1920,40,800,600"), "the last area is kept");
+            App.LastArea = null;
+            Check(App.LastArea != null, "a cancelled snip leaves it as it is");
+            foreach (var broken in new object[] { "", "1,2,3", "1,2,0,5", "1,2,-3,5", "a,b,c,d", "1,2,3,4,5", "1,2,99999999999,4", 7 })
+            {
+                Microsoft.Win32.Registry.SetValue(Lang.SettingsKey, "LastArea", broken);
+                Check(App.LastArea == null, $"no area: {broken}");
+            }
 
             var boxes = Find<StackPanel>("ViewBoxes").Children.OfType<CheckBox>().ToList();
             Check(boxes.All(b => b.IsChecked == true) && boxes.Count == 5, "every helper has its box");

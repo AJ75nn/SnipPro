@@ -9,7 +9,7 @@ using Forms = System.Windows.Forms;
 
 namespace SnipPro;
 
-enum SnipMode { Rectangle, Window, Screen, Freeform, Several }
+enum SnipMode { Rectangle, Window, Screen, Freeform, Several, Last }
 
 /// <summary>Canvas whose background is painted by its owner; children such as the text box sit on top.</summary>
 sealed class Surface : Canvas
@@ -50,6 +50,8 @@ sealed partial class OverlayWindow : Window
     readonly BitmapSource screen;
     readonly Int32Rect desktop;
     readonly Rect full;
+    /// <summary>The area of the snip before, on the screen.</summary>
+    readonly Int32Rect? last;
     readonly IReadOnlyList<WindowInfo> windows;
     readonly List<Piece> pieces = [];
     readonly Numbering numbers = new();
@@ -97,9 +99,12 @@ sealed partial class OverlayWindow : Window
     /// <summary>Set when what follows needs the desktop exactly as it was, so hidden editors must not come back yet.</summary>
     public bool KeepDesktop { get; private set; }
 
-    public OverlayWindow(BitmapSource screen, Int32Rect desktop, IReadOnlyList<WindowInfo> windows, SnipMode mode, bool canAdd = false, bool record = false, bool adding = false)
+    /// <summary>The area that was snipped, or null when there was none or it is no rectangle.</summary>
+    public Int32Rect? Taken { get; private set; }
+
+    public OverlayWindow(BitmapSource screen, Int32Rect desktop, IReadOnlyList<WindowInfo> windows, SnipMode mode, bool canAdd = false, bool record = false, bool adding = false, Int32Rect? last = null)
     {
-        (this.record, this.adding) = (record, adding);
+        (this.record, this.adding, this.last) = (record, adding, last);
         this.screen = screen;
         this.desktop = desktop;
         this.windows = windows;
@@ -118,7 +123,7 @@ sealed partial class OverlayWindow : Window
             swatch.Click += (_, _) => SetPen(c, size);
             Swatches.Children.Add(swatch);
         }
-        if (record) foreach (RadioButton b in Modes.Children) b.Visibility = CanRecord((SnipMode)b.Tag) ? Visibility.Visible : Visibility.Collapsed;
+        foreach (RadioButton b in Modes.Children) b.Visibility = Offers((SnipMode)b.Tag) ? Visibility.Visible : Visibility.Collapsed;
         SetPen(color, size);
         SourceInitialized += (_, _) => Fit();
         DpiChanged += (_, _) => Dispatcher.BeginInvoke(Fit);
@@ -126,7 +131,9 @@ sealed partial class OverlayWindow : Window
     }
 
     /// <summary>Videos are always rectangles.</summary>
-    public static bool CanRecord(SnipMode mode) => mode is SnipMode.Rectangle or SnipMode.Window or SnipMode.Screen;
+    public static bool CanRecord(SnipMode mode) => mode is SnipMode.Rectangle or SnipMode.Window or SnipMode.Screen or SnipMode.Last;
+
+    bool Offers(SnipMode mode) => (!record || CanRecord(mode)) && (mode != SnipMode.Last || last != null);
 
     /// <summary>Covers the desktop exactly and cancels the scaling WPF applies for the window's monitor.</summary>
     void Fit()
@@ -242,11 +249,27 @@ sealed partial class OverlayWindow : Window
 
     void SetMode(SnipMode value)
     {
+        if (value == SnipMode.Last)
+        {
+            // Only a way to get there: from then on it is like a rectangle that was just drawn.
+            SetMode(SnipMode.Rectangle);
+            if (last is { } area) Select(Again(new Rect((double)area.X - desktop.X, (double)area.Y - desktop.Y, area.Width, area.Height), full, Forms.Screen.AllScreens.Select(s => ToLocal(new Int32Rect(s.Bounds.X, s.Bounds.Y, s.Bounds.Width, s.Bounds.Height)))));
+            return;
+        }
         mode = value;
         foreach (RadioButton b in Modes.Children) b.IsChecked = (SnipMode)b.Tag == mode;
         Clear();
         if (mode == SnipMode.Screen) Select(MonitorAt(CursorPoint()).Area);
         else UpdateHover(CursorPoint());
+    }
+
+    /// <summary>Where an area can be taken again. When its monitor is gone it moves to the nearest one, and only shrinks when that is too small.</summary>
+    public static Rect Again(Rect area, Rect full, IEnumerable<Rect> monitors)
+    {
+        double Shared(Rect monitor) => Rect.Intersect(area, monitor) is { IsEmpty: false } both ? both.Width * both.Height : 0;
+        var there = monitors.Where(m => !m.IsEmpty).DefaultIfEmpty(full).OrderByDescending(Shared).ThenBy(m => (Mark.Middle(m) - Mark.Middle(area)).Length).First();
+        if (full.Contains(area) && Shared(there) > 0) return area;
+        return Box.MoveInside(new Rect(area.X, area.Y, Math.Min(area.Width, there.Width), Math.Min(area.Height, there.Height)), default, there);
     }
 
     void Clear()
@@ -779,12 +802,19 @@ sealed partial class OverlayWindow : Window
 
     void Close_Click(object sender, RoutedEventArgs e) => Close();
 
+    /// <summary>Closes the overlay after a snip, whose area can be taken again then. A freeform one has none.</summary>
+    void CloseTaken()
+    {
+        if (lasso == null) Taken = ToScreen(selection);
+        Close();
+    }
+
     /// <summary>Closes the overlay and hands the finished snip on.</summary>
     void Finish(Action<PaintDocument> use)
     {
         if (selection.IsEmpty) return;
         var picture = Compose();
-        Close();
+        CloseTaken();
         use(picture);
     }
 
@@ -794,7 +824,7 @@ sealed partial class OverlayWindow : Window
     {
         if (selection.IsEmpty) return;
         var parts = Parts();
-        Close();
+        CloseTaken();
         AddRequested?.Invoke(parts);
     }
 
@@ -818,7 +848,7 @@ sealed partial class OverlayWindow : Window
         if (selection.IsEmpty) return;
         var picture = Compose();
         if (!ImageActions.Copy(picture.Flatten())) return;
-        Close();
+        CloseTaken();
         Finished?.Invoke(picture);
     }
 
@@ -829,7 +859,7 @@ sealed partial class OverlayWindow : Window
         // The overlay spans all monitors, so a dialog centred on it could end up across two of them.
         Hide();
         if (ImageActions.SaveAs(picture) == null) { Show(); Activate(); return; }
-        Close();
+        CloseTaken();
         Finished?.Invoke(picture);
     }
 
@@ -837,7 +867,7 @@ sealed partial class OverlayWindow : Window
     {
         var area = ToScreen(selection);
         KeepDesktop = true;
-        Close();
+        CloseTaken();
         RecordRequested?.Invoke(area);
     }
 
@@ -845,7 +875,7 @@ sealed partial class OverlayWindow : Window
     {
         var area = ToScreen(selection);
         KeepDesktop = true;
-        Close();
+        CloseTaken();
         ScrollRequested?.Invoke(area);
     }
 
@@ -898,7 +928,7 @@ sealed partial class OverlayWindow : Window
             case Key.Z when ctrl: Step(undo, redo); break;
             case Key.Y when ctrl: Step(redo, undo); break;
             case Key.A when ctrl: SetMode(SnipMode.Rectangle); Select(full); break;
-            case >= Key.D1 and <= Key.D5 when selection.IsEmpty && (!record || CanRecord((SnipMode)(e.Key - Key.D1))): SetMode((SnipMode)(e.Key - Key.D1)); break;
+            case >= Key.D1 and <= Key.D6 when selection.IsEmpty && Offers((SnipMode)(e.Key - Key.D1)): SetMode((SnipMode)(e.Key - Key.D1)); break;
             default: e.Handled = false; break;
         }
     }

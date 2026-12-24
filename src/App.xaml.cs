@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
@@ -129,6 +130,17 @@ public partial class App : Application
         }
     }
 
+    /// <summary>The area of the last snip, in pixels of the whole desktop. Kept for the next start.</summary>
+    internal static Int32Rect? LastArea
+    {
+        get
+        {
+            var parts = (Registry.GetValue(Lang.SettingsKey, "LastArea", null) as string)?.Split(',').Select(p => int.TryParse(p, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) ? n : 0).ToArray();
+            return parts is [var x, var y, > 0 and var width, > 0 and var height] ? new Int32Rect(x, y, width, height) : null;
+        }
+        set { if (value is { } area) Registry.SetValue(Lang.SettingsKey, "LastArea", area.ToString(CultureInfo.InvariantCulture)); }
+    }
+
     internal void ChangeShortcut(Window owner)
     {
         var dialog = new ShortcutDialog(hotkey, UseKeys) { Owner = owner };
@@ -157,12 +169,14 @@ public partial class App : Application
         menu.Items.Add(T("New snip"), null, (_, _) => Capture(SnipMode.Rectangle)).Font = new System.Drawing.Font(menu.Font, System.Drawing.FontStyle.Bold);
         menu.Items.Add(T("Snip a window"), null, (_, _) => Capture(SnipMode.Window));
         menu.Items.Add(T("Snip the full screen"), null, (_, _) => Capture(SnipMode.Screen));
+        var again = menu.Items.Add(T("Snip the last area"), null, (_, _) => Capture(SnipMode.Last));
         menu.Items.Add(T("Open editor"), null, (_, _) => OpenEditor());
         var back = menu.Items.Add(T("Bring back the last card"), null, (_, _) => cards!.BringBack());
         var unlock = menu.Items.Add(T("Unlock the pins"), null, (_, _) => { foreach (var pin in Windows.OfType<PinWindow>()) pin.Lock(false); });
         var close = menu.Items.Add(T("Close all pins"), null, (_, _) => { foreach (var pin in Windows.OfType<PinWindow>()) pin.Leave(); });
         menu.Opening += (_, _) =>
         {
+            again.Enabled = LastArea != null;
             back.Enabled = cards?.CanBringBack == true;
             back.Visible = LeavesCards || back.Enabled;
             unlock.Visible = Windows.OfType<PinWindow>().Any(p => p.Locked);
@@ -262,7 +276,7 @@ public partial class App : Application
                 await Task.Delay(250);
             }
             var desktop = Native.VirtualScreen;
-            overlay = new OverlayWindow(Native.GrabScreen(desktop), desktop, Native.OpenWindows(), mode, canAdd: OpenPicture != null, record, adding: addTo != null);
+            overlay = new OverlayWindow(Native.GrabScreen(desktop), desktop, Native.OpenWindows(), mode, canAdd: OpenPicture != null, record, adding: addTo != null, LastArea);
         }
         finally
         {
@@ -273,6 +287,7 @@ public partial class App : Application
         overlay.Closed += (_, _) =>
         {
             overlay = null;
+            LastArea = closing.Taken;
             if (!closing.KeepDesktop) ShowAgain();
         };
         // One of them may have been closed meanwhile, such as the settings when they were opened anew.

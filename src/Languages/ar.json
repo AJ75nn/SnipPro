@@ -292,5 +292,7 @@
   "Make permanent": "حجب نهائي",
   "Keep editable": "إبقاء قابلية التعديل",
   "Make redacted areas permanent": "جعل المناطق المحجوبة نهائية",
-  "Redacted areas can't be erased. Make them smaller or delete them.": "لا يمكن محو المناطق المحجوبة. صغّرها أو احذفها."
+  "Redacted areas can't be erased. Make them smaller or delete them.": "لا يمكن محو المناطق المحجوبة. صغّرها أو احذفها.",
+  "Last area": "آخر منطقة",
+  "Snip the last area": "التقاط آخر منطقة"
 }

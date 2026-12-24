@@ -12,6 +12,7 @@ To use other keys and leave PrtScn to Windows, click the keys beside **New snip*
 |---|---|---|
 | Rectangle, window, full screen, freeform | 1 to 4 | Ctrl+A takes all monitors |
 | Several windows or areas | 5 | Click windows, drag areas, then Enter. Each one becomes a layer |
+| Last area | 6, or **Snip the last area** in the tray menu | Picks the area of your last snip again, also after a restart. If its monitor is gone, it moves to the nearest one. Freeform snips and several at once are not remembered |
 | Scroll capture | button below a selected area | Scrolls down and joins one long picture. Move the mouse to stop |
 | Record video | camera switch beside New, or button below a selected area | MP4 without sound |
 | Delay | stopwatch button beside New or on the overlay | 3, 5 or 10 seconds |

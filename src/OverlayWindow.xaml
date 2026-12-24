@@ -29,6 +29,7 @@
           <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:SnipMode.Screen}" Content="&#xE7F4;" ToolTip="{local:T 'Full screen', Keys='3'}"/>
           <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:SnipMode.Freeform}" Content="&#xF408;" ToolTip="{local:T 'Freeform', Keys='4'}"/>
           <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:SnipMode.Several}" Content="&#xE7C4;" ToolTip="{local:T 'Several windows or areas, each as its own layer', Keys='5'}"/>
+          <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:SnipMode.Last}" Content="&#xE8EE;" ToolTip="{local:T 'Last area', Keys='6'}"/>
         </StackPanel>
         <Button x:Name="DoneButton" Style="{DynamicResource AccentButtonStyle}" Click="Done_Click" Margin="8,0,2,0" Visibility="Collapsed"/>
         <Border Style="{StaticResource Divider}"/>

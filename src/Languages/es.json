@@ -292,5 +292,7 @@
   "Make permanent": "Hacer permanente",
   "Keep editable": "Mantener editable",
   "Make redacted areas permanent": "Hacer permanentes las zonas censuradas",
-  "Redacted areas can't be erased. Make them smaller or delete them.": "Las zonas censuradas no se pueden borrar con la goma. Redúcelas o elimínalas."
+  "Redacted areas can't be erased. Make them smaller or delete them.": "Las zonas censuradas no se pueden borrar con la goma. Redúcelas o elimínalas.",
+  "Last area": "Última área",
+  "Snip the last area": "Recortar la última área"
 }

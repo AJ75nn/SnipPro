@@ -292,5 +292,7 @@
   "Make permanent": "完全に消す",
   "Keep editable": "編集可能なまま保存",
   "Make redacted areas permanent": "墨消しした部分を完全に消す",
-  "Redacted areas can't be erased. Make them smaller or delete them.": "墨消しした部分は消しゴムで消せません。小さくするか削除してください。"
+  "Redacted areas can't be erased. Make them smaller or delete them.": "墨消しした部分は消しゴムで消せません。小さくするか削除してください。",
+  "Last area": "前回の領域",
+  "Snip the last area": "前回の領域をキャプチャ"
 }

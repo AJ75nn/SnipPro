@@ -292,5 +292,7 @@
   "Make permanent": "Tornar permanente",
   "Keep editable": "Manter editável",
   "Make redacted areas permanent": "Tornar permanentes as áreas ocultadas",
-  "Redacted areas can't be erased. Make them smaller or delete them.": "As áreas ocultadas não podem ser apagadas com a borracha. Diminua-as ou exclua-as."
+  "Redacted areas can't be erased. Make them smaller or delete them.": "As áreas ocultadas não podem ser apagadas com a borracha. Diminua-as ou exclua-as.",
+  "Last area": "Última área",
+  "Snip the last area": "Capturar a última área"
 }

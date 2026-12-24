@@ -22,7 +22,7 @@ Snip, annotate and paint in one free Windows app: the quick overlay of Lightshot
 
 | | |
 |---|---|
-| **Snips** | Rectangle, window, full screen, freeform, or several windows at once, each as its own layer. With a delay if you like |
+| **Snips** | Rectangle, window, full screen, freeform, or several windows at once, each as its own layer. With a delay if you like, and the same area again with one key |
 | **Scrolls** | Joins a page that is longer than the screen into one picture |
 | **Records** | Any area as MP4, without sound |
 | **Annotates** | Arrows, 24 shapes, text, numbered dots, brushes, highlighter, eraser and fill, on the frozen screen or in the editor |

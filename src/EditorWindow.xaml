@@ -102,6 +102,7 @@
               <MenuItem Header="{local:T 'Full screen'}" Tag="Screen" IsCheckable="True"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xE7F4;"/></MenuItem.Icon></MenuItem>
               <MenuItem Header="{local:T 'Freeform'}" Tag="Freeform" IsCheckable="True"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xF408;"/></MenuItem.Icon></MenuItem>
               <MenuItem Header="{local:T 'Several windows or areas'}" Tag="Several" IsCheckable="True"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xE7C4;"/></MenuItem.Icon></MenuItem>
+              <MenuItem Header="{local:T 'Last area'}" Tag="Last" IsCheckable="True"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xE8EE;"/></MenuItem.Icon></MenuItem>
             </ContextMenu>
           </Button.ContextMenu>
           <StackPanel Orientation="Horizontal"><TextBlock x:Name="ModeIcon" Style="{StaticResource Symbol}"/><TextBlock Style="{StaticResource Chevron}"/></StackPanel>

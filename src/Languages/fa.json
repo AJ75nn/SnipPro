@@ -292,5 +292,7 @@
   "Make permanent": "همیشگی کردن",
   "Keep editable": "قابل ویرایش بماند",
   "Make redacted areas permanent": "همیشگی کردن بخش‌های پوشانده",
-  "Redacted areas can't be erased. Make them smaller or delete them.": "بخش‌های پوشانده را نمی‌توان با پاک‌کن پاک کرد. آن‌ها را کوچک‌تر یا حذف کنید."
+  "Redacted areas can't be erased. Make them smaller or delete them.": "بخش‌های پوشانده را نمی‌توان با پاک‌کن پاک کرد. آن‌ها را کوچک‌تر یا حذف کنید.",
+  "Last area": "آخرین ناحیه",
+  "Snip the last area": "عکس گرفتن از آخرین ناحیه"
 }

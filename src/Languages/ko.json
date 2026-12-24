@@ -292,5 +292,7 @@
   "Make permanent": "영구 적용",
   "Keep editable": "편집 가능하게 유지",
   "Make redacted areas permanent": "가린 부분 영구 적용",
-  "Redacted areas can't be erased. Make them smaller or delete them.": "가린 부분은 지우개로 지울 수 없습니다. 크기를 줄이거나 삭제하세요."
+  "Redacted areas can't be erased. Make them smaller or delete them.": "가린 부분은 지우개로 지울 수 없습니다. 크기를 줄이거나 삭제하세요.",
+  "Last area": "마지막 영역",
+  "Snip the last area": "마지막 영역 캡처"
 }

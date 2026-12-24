@@ -292,5 +292,7 @@
   "Make permanent": "Kalıcı yap",
   "Keep editable": "Düzenlenebilir bırak",
   "Make redacted areas permanent": "Karartılan alanları kalıcı yap",
-  "Redacted areas can't be erased. Make them smaller or delete them.": "Karartılan alanlar silgiyle silinemez. Küçültün veya silin."
+  "Redacted areas can't be erased. Make them smaller or delete them.": "Karartılan alanlar silgiyle silinemez. Küçültün veya silin.",
+  "Last area": "Son alan",
+  "Snip the last area": "Son alanın alıntısını al"
 }
