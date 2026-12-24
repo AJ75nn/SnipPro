@@ -17,15 +17,23 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: dotnet run --project tests -c Release
-      - name: Build SnipPro.exe with the version of the tag
-        run: dotnet publish src -c Release -o out --no-self-contained -p:PublishSingleFile=true -p:DebugType=none "-p:Version=$($env:GITHUB_REF_NAME.TrimStart('v'))"
-      - name: Start it once
+      - name: Build with the version of the tag, once with .NET inside and once without
         run: |
-          $app = Start-Process out\SnipPro.exe -PassThru
-          Start-Sleep 10
-          if ($app.HasExited) { throw "SnipPro ended at once with code $($app.ExitCode)" }
-          Stop-Process $app
-      # The name of the file stays the same, so links to releases/latest/download/SnipPro.exe keep working.
-      - run: gh release create $env:GITHUB_REF_NAME out\SnipPro.exe --title "SnipPro $($env:GITHUB_REF_NAME.TrimStart('v'))" --generate-notes --notes-file .github/release-notes.md
+          $options = '-c', 'Release', '-p:PublishSingleFile=true', '-p:DebugType=none', "-p:Version=$($env:GITHUB_REF_NAME.TrimStart('v'))"
+          dotnet publish src @options -o out\small --no-self-contained
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet publish src @options -o out -r win-x64 --self-contained -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Move-Item out\small\SnipPro.exe out\SnipPro-small.exe
+      - name: Start each once
+        run: |
+          foreach ($file in 'SnipPro.exe', 'SnipPro-small.exe') {
+            $app = Start-Process out\$file -PassThru
+            Start-Sleep 10
+            if ($app.HasExited) { throw "$file ended at once with code $($app.ExitCode)" }
+            Stop-Process $app -PassThru | Wait-Process
+          }
+      # The names of the files stay the same, so links to releases/latest/download/SnipPro.exe keep working.
+      - run: gh release create $env:GITHUB_REF_NAME out\SnipPro.exe out\SnipPro-small.exe --title "SnipPro $($env:GITHUB_REF_NAME.TrimStart('v'))" --generate-notes --notes-file .github/release-notes.md
         env:
           GH_TOKEN: ${{ github.token }}

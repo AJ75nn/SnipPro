@@ -2,7 +2,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <!-- The Windows SDK version in the TFM gives access to the built-in OCR, share and media APIs. -->
-    <TargetFramework>net9.0-windows10.0.19041.0</TargetFramework>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <RollForward>Major</RollForward>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -13,7 +13,7 @@
     <Version>1.0.0</Version>
     <Product>SnipPro</Product>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
-    <!-- WPF0001: Application.ThemeMode (Fluent theme) is still flagged experimental in .NET 9. -->
+    <!-- WPF0001: Application.ThemeMode (Fluent theme) is still flagged experimental in .NET 10. -->
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
   </PropertyGroup>
   <ItemGroup>
