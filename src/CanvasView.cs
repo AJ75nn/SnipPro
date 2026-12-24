@@ -346,7 +346,7 @@ sealed class CanvasView : Canvas
             if (undo) doc.Undo();
             if (area is { } cut) (picked, selection, lasso) = (false, cut.Selection, cut.Lasso);
         }
-        else if (picked) picked = false;
+        else if (picked) { picked = false; LetGo(); }
         else if (HasArea) Deselect();
         else return false;
         Redraw();
@@ -374,6 +374,15 @@ sealed class CanvasView : Canvas
         turning = 0;
         guide = null;
         guideIndex = -1;
+    }
+
+    /// <summary>A key took away what the mouse holds, so the rest of that drag does nothing.</summary>
+    void LetGo()
+    {
+        if (drag is not (Drag.MoveElement or Drag.ResizeElement or Drag.Rotate)) return;
+        EndDrag();
+        gesture = null;
+        drag = Drag.None;
     }
 
     /// <summary>Applies the current colours, thickness and font to the picked elements and to text being typed.</summary>
@@ -414,11 +423,11 @@ sealed class CanvasView : Canvas
         Pick(index);
         var mark = doc.Active.Mark!;
         retyping = index;
-        entry = new TextEntry(this, TextEntry.StartOf(mark), Px, typed =>
+        entry = new TextEntry(this, mark, Px, typed =>
         {
             entry = null;
             retyping = -1;
-            if (typed is { Text: "" }) { if (mark.IsText) doc.DeleteLayer(); }
+            if (typed is { Text: "" }) { if (mark.IsText) DeleteLayers(); }
             else if (typed != null)
             {
                 doc.Change(index, mark.IsText ? typed : mark.With(m => m.Text = typed.Text.Trim()));
@@ -522,6 +531,7 @@ sealed class CanvasView : Canvas
     {
         if (doc.Selection.All(i => doc.Layers[i].Locked)) { Hint?.Invoke(Locked(doc.ActiveIndex)); return; }
         picked = false;
+        LetGo();
         if (doc.Layers.Count > 1) doc.DeleteLayer();
         else Hint?.Invoke(T("The last layer can't be deleted."));
     }
@@ -795,19 +805,11 @@ sealed class CanvasView : Canvas
         if ((guideIndex = GuideAt(p)) >= 0) { guide = doc.Guides[guideIndex]; drag = Drag.Guide; return; }
         if ((dragHandle = EdgeAt(p)) >= 0) { drag = dragHandle == Box.Knob ? Drag.RotateCanvas : Drag.ResizeCanvas; newCanvas = doc.Area; return; }
 
-        // Drawing tools grab only the picked element, so they can also draw over others. The move tool grabs anything.
-        int hit = tool switch
-        {
-            Tool.Move => doc.ElementAt(p, 5 * Px),
-            Tool.Text => doc.ElementAt(p, 0) is >= 0 and var t && doc.Layers[t].Mark!.IsText ? t : -1,
-            Tool.Number => doc.ElementAt(p, 0) is >= 0 and var n && doc.Layers[n].Mark!.IsNumber ? n : -1,
-            Tool.Shape or Tool.Redact or Tool.Select or Tool.Lasso => Element?.Hit(p, 3 * Px) == true ? doc.ActiveIndex : -1,
-            _ => -1,
-        };
+        int hit = GrabAt(p);
         if (hit >= 0)
         {
             var element = doc.Layers[hit].Mark!;
-            if ((clicks > 1 && (element.IsText || element.IsNumber)) || (tool == Tool.Text && element.IsText)) Retype(hit);
+            if (clicks > 1 && (element.IsText || element.IsNumber)) Retype(hit);
             else
             {
                 if (tool == Tool.Move) PickAt(hit, (keys & (ModifierKeys.Shift | ModifierKeys.Control)) != 0); else Pick(hit);
@@ -895,6 +897,17 @@ sealed class CanvasView : Canvas
                 break;
         }
     }
+
+    /// <summary>The layer whose element a press takes hold of, or -1. Drawing tools grab only the picked element, so they can also draw over others. The move tool grabs anything.</summary>
+    int GrabAt(Point p) => tool switch
+    {
+        Tool.Move => doc.ElementAt(p, 5 * Px),
+        Tool.Text => doc.ElementAt(p, 0) is >= 0 and var t && doc.Layers[t].Mark!.IsText ? t : -1,
+        Tool.Number => doc.ElementAt(p, 0) is >= 0 and var n && doc.Layers[n].Mark!.IsNumber ? n : -1,
+        // These work on what lies under them, picked or not.
+        Tool.Airbrush or Tool.Eraser or Tool.Fill or Tool.Picker or Tool.Zoom => -1,
+        _ => Element?.Hit(p, 3 * Px) == true ? doc.ActiveIndex : -1,
+    };
 
     /// <summary>A click with the move tool. A member of a group picks the whole group first, and on a second click itself.</summary>
     void PickAt(int hit, bool add)
@@ -1106,6 +1119,8 @@ sealed class CanvasView : Canvas
                     var unit = doc.UnitOf(narrowing);
                     if (doc.Selection.SequenceEqual(unit)) Pick(narrowing); else Pick(unit, narrowing);
                 }
+                // The text tool drags a text, and a click without a drag types in it.
+                else if (was == Drag.MoveElement && tool == Tool.Text && picked) Retype(doc.ActiveIndex);
                 gesture = null;
                 break;
             case Drag.Band when !band.IsEmpty:
@@ -1165,13 +1180,13 @@ sealed class CanvasView : Canvas
     {
         if (GripAt(p) is >= 0 and var grip) return Element?.HandleCursor(grip) ?? Box.CursorFor(grip);
         if (GuideAt(p) is >= 0 and var line) return doc.Guides[line].Vertical ? Cursors.SizeWE : Cursors.SizeNS;
-        if (tool != Tool.Text && Elements.Any(e => e.Mark.Hit(p, 3 * Px))) return Cursors.SizeAll;
+        if (GrabAt(p) >= 0) return Cursors.SizeAll;
         if (HasArea && selection.Contains(p)) return Cursors.SizeAll;
         int edge = EdgeAt(p);
         if (edge >= 0) return Box.CursorFor(edge);
         return tool switch
         {
-            Tool.Move => doc.ElementAt(p, 5 * Px) >= 0 ? Cursors.SizeAll : Cursors.Arrow,
+            Tool.Move => Cursors.Arrow,
             Tool.Text => Cursors.IBeam,
             Tool.Picker or Tool.Fill or Tool.Zoom => Cursors.Hand,
             _ => Cursors.Cross,
