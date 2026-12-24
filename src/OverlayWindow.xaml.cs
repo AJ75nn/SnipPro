@@ -933,20 +933,3 @@ sealed partial class OverlayWindow : Window
         }
     }
 }
-
-/// <summary>The Windows colour dialog.</summary>
-static class ColorPicker
-{
-    static int[] custom = [];
-
-    public static Color? Ask(Window owner, Color current)
-    {
-        using var dialog = new Forms.ColorDialog { FullOpen = true, Color = System.Drawing.Color.FromArgb(current.R, current.G, current.B), CustomColors = custom };
-        var handle = new Forms.NativeWindow();
-        handle.AssignHandle(new System.Windows.Interop.WindowInteropHelper(owner).Handle);
-        try { if (dialog.ShowDialog(handle) != Forms.DialogResult.OK) return null; }
-        finally { handle.ReleaseHandle(); }
-        custom = dialog.CustomColors;
-        return Color.FromRgb(dialog.Color.R, dialog.Color.G, dialog.Color.B);
-    }
-}

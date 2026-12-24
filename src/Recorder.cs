@@ -193,7 +193,7 @@ sealed class RecordingWindow : Window
         {
             Hide();
             frame.Hide();
-            Message.Show($"{T("The recording failed.")}\n\n{e.Message}", Forms.TaskDialogIcon.Error);
+            Message.Show($"{T("The recording failed.")}\n\n{e.Message}", MessageBoxImage.Error);
         }
         finally
         {
@@ -219,10 +219,10 @@ sealed class RecordingWindow : Window
                 try { File.Move(temp, dialog.FileName, overwrite: true); return; }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
-                    Message.Show($"{T("Could not save the recording there.")}\n\n{e.Message}", Forms.TaskDialogIcon.Error);
+                    Message.Show($"{T("Could not save the recording there.")}\n\n{e.Message}", MessageBoxImage.Error);
                 }
             }
-            else if (Message.Ask(null, T("Delete this recording?"), null, T("Keep it"), T("Delete")) == 1) return;
+            else if (Message.Ask(null, T("Delete this recording?"), MessageBoxImage.None, T("Keep it"), T("Delete")) == 1) return;
         }
     }
 

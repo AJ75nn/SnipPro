@@ -112,7 +112,7 @@ sealed partial class EditorWindow : Window
         Paper.StatusChanged += ShowStatus;
         Paper.Picked += ShowStyleOf;
         Paper.Hint += text => HintStatus.Text = text;
-        Paper.ColorPicked += (color, second) => { PickColor(color, second); HintStatus.Text = T("Picked {0}", Ltr(Hex(color))); };
+        Paper.ColorPicked += (color, second) => { PickColor(color, second); HintStatus.Text = T("Picked {0}", Ltr(ColorPicker.Hex(color))); };
         Paper.ZoomClicked += (at, zoomIn) => ZoomAt(Paper.TranslatePoint(at, Scroller), zoom * (zoomIn ? 2 : 0.5));
         // Clicking the paper must not scroll it into view and make it jump.
         Paper.RequestBringIntoView += (_, e) => e.Handled = e.OriginalSource == Paper;
@@ -146,8 +146,6 @@ sealed partial class EditorWindow : Window
     public void ShowShortcut() => HintStatus.Text = HotkeyHint;
 
     static string HotkeyHint => App.HotkeyName == null ? T("Click the tray icon to snip.") : T("Press {0} anywhere to snip", Keys(App.HotkeyName));
-
-    static string Hex(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
 
     // ---- Files -------------------------------------------------------------------------------------------------
 
@@ -185,7 +183,7 @@ sealed partial class EditorWindow : Window
         Paper.Commit();
         if (!Doc.Dirty && kept) return true;
         string question = path == null ? T("Save this picture first?") : T("Save “{0}” first?", Path.GetFileName(path));
-        return Message.Ask(this, question, null, T("Save"), T("Don't save"), T("Cancel")) switch
+        return Message.Ask(this, question, MessageBoxImage.None, T("Save"), T("Don't save"), T("Cancel")) switch
         {
             0 => Save(false),
             1 => true,
@@ -210,7 +208,7 @@ sealed partial class EditorWindow : Window
         try { picture = ProjectFile.Is(dialog.FileName) ? ProjectFile.Load(dialog.FileName) : new PaintDocument(Imaging.Load(dialog.FileName)); }
         catch (Exception x) when (x is IOException or UnauthorizedAccessException or NotSupportedException or FileFormatException or InvalidDataException or ArgumentException or OverflowException or System.Runtime.InteropServices.COMException)
         {
-            Message.Show($"{T("Could not open this file as a picture.")}\n\n{x.Message}", System.Windows.Forms.TaskDialogIcon.Error, this);
+            Message.Show($"{T("Could not open this file as a picture.")}\n\n{x.Message}", MessageBoxImage.Error, this);
             return;
         }
         // Formats that can be read but not written, such as .ico, are saved under a new name.
@@ -400,7 +398,7 @@ sealed partial class EditorWindow : Window
     {
         if (second) Paper.Color2 = color; else Paper.Color1 = color;
         (second ? Chip2 : Chip1).Background = new SolidColorBrush(color);
-        (second ? Swatch2 : Swatch1).ToolTip = $"{T(second ? "Color 2: right mouse button, shape fill and paper" : "Color 1: left mouse button")}\n{Ltr(Hex(color))}";
+        (second ? Swatch2 : Swatch1).ToolTip = $"{T(second ? "Color 2: right mouse button, shape fill and paper" : "Color 1: left mouse button")}\n{Ltr(ColorPicker.Hex(color))}";
         if (syncing) return;
         if (second) Paper.ApplyStyle(m => m.Fill = color, "fill", m => m.Fill != null);
         else Paper.ApplyStyle(m => m.Color = color, "color");

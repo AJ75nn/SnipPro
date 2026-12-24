@@ -73,7 +73,8 @@ Self-check (opens no windows): `dotnet run --project tests`
 | `Shortcut.cs`, `ShortcutDialog` | The keys that start a snip |
 | `KeyCatcher.cs` | Gets PrtScn before Windows does |
 | `PaintDocument` | Layers, groups, guides, undo, whole-picture changes |
-| `Language.cs`, `Languages` | Translations, message boxes |
+| `Language.cs`, `Languages` | Translations |
+| `MessageDialog`, `ColorPicker` | Messages and questions; choosing any color |
 | `Styles.xaml`, `Glyph.cs` | Icon buttons |
 | `Drawing.cs` | Elements, shapes, dots, handles, text entry |
 | `ScrollCapture.cs`, `Recorder.cs` | Long pages, video |

@@ -294,5 +294,7 @@
   "Make redacted areas permanent": "Hacer permanentes las zonas censuradas",
   "Redacted areas can't be erased. Make them smaller or delete them.": "Las zonas censuradas no se pueden borrar con la goma. Redúcelas o elimínalas.",
   "Last area": "Última área",
-  "Snip the last area": "Recortar la última área"
+  "Snip the last area": "Recortar la última área",
+  "Hue": "Tono",
+  "Saturation and brightness": "Saturación y brillo"
 }

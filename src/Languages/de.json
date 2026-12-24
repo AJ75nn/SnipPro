@@ -294,5 +294,7 @@
   "Make redacted areas permanent": "Geschwärzte Stellen endgültig machen",
   "Redacted areas can't be erased. Make them smaller or delete them.": "Geschwärzte Stellen lassen sich nicht radieren. Verkleinern oder löschen Sie sie.",
   "Last area": "Letzter Bereich",
-  "Snip the last area": "Letzten Bereich aufnehmen"
+  "Snip the last area": "Letzten Bereich aufnehmen",
+  "Hue": "Farbton",
+  "Saturation and brightness": "Sättigung und Helligkeit"
 }

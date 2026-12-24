@@ -48,7 +48,7 @@ static class Tests
             ("boxes", Boxes), ("toolbars", Toolbars), ("fill", Fill), ("eraser", Eraser), ("marks", Marks), ("shapes", AllShapes),
             ("undo", UndoRedo), ("picture", WholePicture), ("turning", Turning), ("layers", Layers), ("filling", Filling), ("canvas", CanvasPieces), ("elements", Elements),
             ("together", Together), ("groups", Groups), ("order", Order), ("snapping", Snapping), ("guides", Guides), ("panel", Panel), ("snip bar", SnipBar), ("last area", LastArea), ("angles", Angles), ("breaks", LineBreaks), ("areas", Areas), ("edges", CanvasEdges), ("pasting", Pasting), ("instant", Instant), ("numbers", Numbers), ("collage", Collage), ("files", Files), ("projects", Projects), ("overlay", Overlay), ("overlay drawings", OverlayDrawings), ("pieces", Pieces), ("cards", Cards), ("handed out", HandedOut), ("settings", Settings), ("pins", Pins), ("redact", Redact),
-            ("stitching", Stitching), ("ocr", Ocr), ("recording", Recording), ("print key", PrintKey), ("shortcut", ChosenKeys), ("translations", Translations), ("every text", EveryText), ("languages", Languages), ("fonts", ReadableFonts), ("right to left", RightToLeft),
+            ("stitching", Stitching), ("ocr", Ocr), ("recording", Recording), ("print key", PrintKey), ("shortcut", ChosenKeys), ("messages", Messages), ("colors", PickedColors), ("tray", Tray), ("translations", Translations), ("every text", EveryText), ("languages", Languages), ("fonts", ReadableFonts), ("right to left", RightToLeft),
         })
             try { if (only == null || only.Contains(name)) test(); }
             catch (Exception e) { failures++; Console.WriteLine($"FAILED: {name}: {e.GetType().Name} {e.Message}\n{string.Join("\n", (e.StackTrace ?? "").Split('\n').Where(l => l.Contains("SnipPro")))}"); }
@@ -1626,6 +1626,73 @@ static class Tests
         Lang.Use("en");
     }
 
+    static MessageDialog LongestMessage() => new(Lang.T("This project still holds what lies under the redacted areas. Anyone who opens it can move them away."), MessageBoxImage.Warning, Lang.T("Make permanent"), Lang.T("Keep editable"), Lang.T("Cancel"));
+
+    static void Messages()
+    {
+        MessageDialog Ask() => new("Delete my_long_file.png?", MessageBoxImage.None, "Keep it", "Delete");
+        List<Button> Buttons(MessageDialog dialog) => [.. ((Panel)dialog.FindName("Buttons")).Children.OfType<Button>()];
+        for (int i = 0; i < 2; i++)
+        {
+            var dialog = Ask();
+            Press(Buttons(dialog)[i]);
+            Same(dialog.Pressed, i, "the pressed button is known");
+        }
+        var left = Ask();
+        Check(Buttons(left)[0].IsDefault && !Buttons(left).Any(b => b.IsCancel), "Enter takes the first button, and Esc none, because the last one may delete something");
+        Same(((TextBlock)left.FindName("Words")).Text, "Delete my_long_file.png?", "underscores stay");
+        left.Close();
+        Same(left.Pressed, -1, "closing it is no answer");
+    }
+
+    static void PickedColors()
+    {
+        // Every seventh step of each part, with both ends of the range.
+        var parts = Enumerable.Range(0, 37).Select(i => (byte)(i * 7)).Append((byte)255).ToList();
+        foreach (var color in from r in parts from g in parts from b in parts select Color.FromRgb(r, g, b))
+        {
+            var (hue, saturation, brightness) = ColorPicker.Split(color);
+            if (ColorPicker.Mix(hue, saturation, brightness) == color) continue;
+            Check(false, $"{color} became {ColorPicker.Mix(hue, saturation, brightness)}");
+            break;
+        }
+        Same(ColorPicker.Mix(360, 1, 1), Colors.Red, "the bar ends where it starts");
+        foreach (var code in new[] { "#1A2B3C", "1a2b3c", " #1A2B3C " }) Same(ColorPicker.Read(code), (Color?)Color.FromRgb(0x1A, 0x2B, 0x3C), $"\"{code}\" is a color");
+        foreach (var code in new[] { "", "#", "#12345", "#1234567", "red", "#12 456", "-12345" }) Same(ColorPicker.Read(code), null, $"\"{code}\" is none");
+
+        var picker = new ColorPicker(Color.FromArgb(90, 0x12, 0x34, 0x56));
+        LayOut((FrameworkElement)picker.Content, new Size(340, 420));
+        T Find<T>(string name) => (T)picker.FindName(name);
+        Same((picker.Color, Find<TextBox>("CodeBox").Text), (Color.FromRgb(0x12, 0x34, 0x56), "#123456"), "it starts with the color in use");
+        Find<TextBox>("CodeBox").Text = "#00FF0";
+        Check(!Find<Button>("OkButton").IsEnabled, "half a code can't be used");
+        Find<TextBox>("CodeBox").Text = "00ff00";
+        Same((picker.Color, Find<Slider>("HueBar").Value, Find<TextBox>("CodeBox").Text, Find<Button>("OkButton").IsEnabled), (Colors.Lime, 120.0, "00ff00", true), "a typed code moves the bar and stays as it was typed");
+        var shades = Find<FrameworkElement>("Shades");
+        picker.Follow(shades, new Point(-20, shades.ActualHeight / 2));
+        Same((picker.Color, Find<Slider>("HueBar").Value), (Color.FromRgb(128, 128, 128), 120.0), "beside the field it stays at the edge, and gray keeps the hue");
+        picker.Follow(shades, new Point(shades.ActualWidth, 0));
+        Same(picker.Color, Colors.Lime, "so the color comes back");
+        var bar = Find<Slider>("HueBar");
+        picker.Follow(bar, new Point(bar.ActualWidth / 2, 5));
+        Same((picker.Color, Find<TextBox>("CodeBox").Text), (Colors.Cyan, "#00FFFF"), "the bar changes the hue");
+    }
+
+    static void Tray()
+    {
+        string[] Shown(ContextMenu menu) => [.. menu.Items.OfType<MenuItem>().Where(i => i.Visibility == Visibility.Visible).Select(i => (string)i.Header)];
+        var pin = new PinWindow(new PaintDocument(Noise(200, 150)));
+        Check(Shown(App.MakeTrayMenu(true)).Contains("Close all pins") && !Shown(App.MakeTrayMenu(true)).Contains("Unlock the pins"), "with a pin it can be closed");
+        pin.Lock(true);
+        Check(Shown(App.MakeTrayMenu(true)).Contains("Unlock the pins"), "a locked one can be unlocked");
+        pin.Close();
+        foreach (var other in Application.Current.Windows.OfType<PinWindow>().ToList()) other.Close();
+        var menu = App.MakeTrayMenu(true);
+        Same(string.Join(", ", Shown(menu)), "New snip, Snip a window, Snip the full screen, Snip the last area, Open editor, Bring back the last card, Settings, Exit", "the menu without pins");
+        MenuItem Item(string text) => menu.Items.OfType<MenuItem>().Single(i => (string)i.Header == text);
+        Same((Item("New snip").FontWeight, Item("Snip the last area").IsEnabled, Item("Bring back the last card").IsEnabled), (FontWeights.SemiBold, App.LastArea != null, true), "what a click on the icon does stands out");
+    }
+
     static void Recording()
     {
         // A corner of the real screen, kept only for the length of this check.
@@ -1771,7 +1838,12 @@ static class Tests
         LayOut((FrameworkElement)settings.Content, new Size(settings.Width - 16, 620));
         var pin = new PinWindow(new PaintDocument(Noise(300, 200)));
         LayOut((FrameworkElement)pin.Content, new Size(340, 240));
-        return (editor, overlay, [dialog, keys, cards, settings, pin, Snipping(Tool.Redact)]);
+        var message = LongestMessage();
+        LayOut((FrameworkElement)message.Content, new Size(700, 400));
+        var colors = new ColorPicker(Colors.Teal);
+        LayOut((FrameworkElement)colors.Content, new Size(340, 420));
+        var tray = new Window { Content = new Grid { ContextMenu = App.MakeTrayMenu(true) } };
+        return (editor, overlay, [dialog, keys, cards, settings, pin, message, colors, tray, Snipping(Tool.Redact)]);
     }
 
     /// <summary>With a made-up language that puts brackets around all it knows, any text without brackets was forgotten.</summary>
@@ -2418,6 +2490,17 @@ static class Tests
         var keys = new ShortcutDialog(theme == "light" ? Shortcut.PrintScreen : Shortcut.Parse("Ctrl+Shift+S"), _ => false);
         if (theme != "light") Press((Button)keys.FindName("SaveButton"));
         Shot((FrameworkElement)keys.Content, new Size(380, 330), $"{folder}/shortcut-{theme}.png", (Brush)keys.FindResource("SolidBackgroundFillColorBaseBrush"));
+
+        var message = LongestMessage();
+        Shot((FrameworkElement)message.Content, new Size(520, 170), $"{folder}/message-{theme}.png", (Brush)message.FindResource("SolidBackgroundFillColorBaseBrush"));
+        foreach (var (icon, name) in new[] { (MessageBoxImage.None, "save"), (MessageBoxImage.Error, "error"), (MessageBoxImage.Information, "info") })
+        {
+            var box = icon == MessageBoxImage.None ? new MessageDialog(Lang.T("Save this picture first?"), icon, Lang.T("Save"), Lang.T("Don't save"), Lang.T("Cancel")) : new MessageDialog(Lang.T(icon == MessageBoxImage.Error ? "Could not save the picture." : "No text found in this picture."), icon, Lang.T("OK"));
+            Shot((FrameworkElement)box.Content, new Size(400, 130), $"{folder}/message-{name}-{theme}.png", (Brush)box.FindResource("SolidBackgroundFillColorBaseBrush"));
+        }
+        var colors = new ColorPicker(Colors.SeaGreen);
+        Shot((FrameworkElement)colors.Content, new Size(340, 380), $"{folder}/colors-{theme}.png", (Brush)colors.FindResource("SolidBackgroundFillColorBaseBrush"));
+        Shot(App.MakeTrayMenu(true), new Size(260, 340), $"{folder}/tray-{theme}.png", Brushes.SteelBlue);
 
         var settings = new SettingsWindow();
         Shot((FrameworkElement)settings.Content, new Size(444, 560), $"{folder}/settings-{theme}.png", (Brush)settings.FindResource("SolidBackgroundFillColorBaseBrush"));

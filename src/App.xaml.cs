@@ -18,6 +18,7 @@ public partial class App : Application
     Mutex? running;
     EventWaitHandle? wake;
     Forms.NotifyIcon? tray;
+    HwndSource? front;
     OverlayWindow? overlay;
     KeyCatcher? keys;
     CardWindow? cards;
@@ -53,7 +54,7 @@ public partial class App : Application
             x.Handled = true;
             busy = false;
             foreach (var w in Windows.OfType<OverlayWindow>().ToList()) w.Close();
-            Message.Show(T("Something went wrong: {0}", x.Exception.Message), Forms.TaskDialogIcon.Error);
+            Message.Show(T("Something went wrong: {0}", x.Exception.Message), MessageBoxImage.Error);
         };
 
         // Not in App.xaml: there the application's own resources would replace the theme's.
@@ -148,7 +149,7 @@ public partial class App : Application
         if (dialog.ShowDialog() == true)
         {
             Registry.SetValue(Lang.SettingsKey, "Shortcut", HotkeyName!);
-            FillTray();
+            NameTray();
             foreach (var editor in Windows.OfType<EditorWindow>()) editor.ShowShortcut();
         }
         CatchPrintScreen();
@@ -158,35 +159,48 @@ public partial class App : Application
     {
         using var icon = GetResourceStream(new Uri("pack://application:,,,/SnipPro;component/app.ico")).Stream;
         tray = new Forms.NotifyIcon { Icon = new System.Drawing.Icon(icon, Forms.SystemInformation.SmallIconSize), Visible = true };
-        tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) Capture(SnipMode.Rectangle); };
-        FillTray();
-        Lang.Changed += FillTray;
+        tray.MouseClick += (_, e) =>
+        {
+            if (e.Button == Forms.MouseButtons.Left) Capture(SnipMode.Rectangle);
+            else if (e.Button == Forms.MouseButtons.Right) OpenTrayMenu();
+        };
+        NameTray();
+        Lang.Changed += NameTray;
     }
 
-    void FillTray()
+    void NameTray() => tray!.Text = HotkeyName == null ? "SnipPro" : $"SnipPro\n{T("Press {0} anywhere to snip", Keys(HotkeyName))}";
+
+    void OpenTrayMenu()
     {
-        var menu = new Forms.ContextMenuStrip { RightToLeft = Lang.Current.RightToLeft ? Forms.RightToLeft.Yes : Forms.RightToLeft.No };
-        menu.Items.Add(T("New snip"), null, (_, _) => Capture(SnipMode.Rectangle)).Font = new System.Drawing.Font(menu.Font, System.Drawing.FontStyle.Bold);
-        menu.Items.Add(T("Snip a window"), null, (_, _) => Capture(SnipMode.Window));
-        menu.Items.Add(T("Snip the full screen"), null, (_, _) => Capture(SnipMode.Screen));
-        var again = menu.Items.Add(T("Snip the last area"), null, (_, _) => Capture(SnipMode.Last));
-        menu.Items.Add(T("Open editor"), null, (_, _) => OpenEditor());
-        var back = menu.Items.Add(T("Bring back the last card"), null, (_, _) => cards!.BringBack());
-        var unlock = menu.Items.Add(T("Unlock the pins"), null, (_, _) => { foreach (var pin in Windows.OfType<PinWindow>()) pin.Lock(false); });
-        var close = menu.Items.Add(T("Close all pins"), null, (_, _) => { foreach (var pin in Windows.OfType<PinWindow>()) pin.Leave(); });
-        menu.Opening += (_, _) =>
-        {
-            again.Enabled = LastArea != null;
-            back.Enabled = cards?.CanBringBack == true;
-            back.Visible = LeavesCards || back.Enabled;
-            unlock.Visible = Windows.OfType<PinWindow>().Any(p => p.Locked);
-            close.Visible = Windows.OfType<PinWindow>().Any();
-        };
-        menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add(T("Settings"), null, (_, _) => ShowSettings());
-        menu.Items.Add(T("Exit"), null, (_, _) => Exit_Click());
-        tray!.ContextMenuStrip = menu;
-        tray.Text = HotkeyName == null ? "SnipPro" : $"SnipPro\n{T("Press {0} anywhere to snip", Keys(HotkeyName))}";
+        // The menu only gets keys, and closes on a click into another program, while SnipPro is in front.
+        // A window that is never seen goes there first, because the menu closes when its own window does.
+        const int popup = unchecked((int)0x80000000);
+        front ??= new HwndSource(new HwndSourceParameters("SnipPro", 0, 0) { WindowStyle = popup });
+        Native.SetForegroundWindow(front.Handle);
+        MakeTrayMenu(cards?.CanBringBack == true).IsOpen = true;
+    }
+
+    /// <summary>The menu of the tray icon, made anew each time with what is possible right then.</summary>
+    internal static ContextMenu MakeTrayMenu(bool canBringBack)
+    {
+        // The menu needs a moment to fade out, or it is still in the shot.
+        static async void Snip(SnipMode mode) { await Task.Delay(250); Current.Capture(mode); }
+        var pins = Application.Current.Windows.OfType<PinWindow>().ToList();
+        var menu = SnipCard.MakeMenu(
+            ("New snip", "", () => Snip(SnipMode.Rectangle)), ("Snip a window", "", () => Snip(SnipMode.Window)), ("Snip the full screen", "", () => Snip(SnipMode.Screen)), ("Snip the last area", "", () => Snip(SnipMode.Last)),
+            ("Open editor", "", () => Current.OpenEditor()), ("Bring back the last card", "", () => Current.cards?.BringBack()),
+            ("Unlock the pins", "", () => pins.ForEach(p => p.Lock(false))), ("Close all pins", "", () => pins.ForEach(p => p.Leave())),
+            null,
+            ("Settings", "", () => Current.ShowSettings()), ("Exit", "", () => Current.Exit_Click()));
+        MenuItem Item(int at) => (MenuItem)menu.Items[at];
+        var (first, again, back, unlock, close) = (Item(0), Item(3), Item(5), Item(6), Item(7));
+        first.FontWeight = FontWeights.SemiBold;
+        again.IsEnabled = LastArea != null;
+        back.IsEnabled = canBringBack;
+        back.Visibility = LeavesCards || canBringBack ? Visibility.Visible : Visibility.Collapsed;
+        unlock.Visibility = pins.Any(p => p.Locked) ? Visibility.Visible : Visibility.Collapsed;
+        close.Visibility = pins.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        return menu;
     }
 
     void Exit_Click()
