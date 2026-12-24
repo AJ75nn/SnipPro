@@ -159,7 +159,15 @@ public partial class App : Application
         menu.Items.Add(T("Snip the full screen"), null, (_, _) => Capture(SnipMode.Screen));
         menu.Items.Add(T("Open editor"), null, (_, _) => OpenEditor());
         var back = menu.Items.Add(T("Bring back the last card"), null, (_, _) => cards!.BringBack());
-        menu.Opening += (_, _) => (back.Visible, back.Enabled) = (LeavesCards, cards?.CanBringBack == true);
+        var unlock = menu.Items.Add(T("Unlock the pins"), null, (_, _) => { foreach (var pin in Windows.OfType<PinWindow>()) pin.Lock(false); });
+        var close = menu.Items.Add(T("Close all pins"), null, (_, _) => { foreach (var pin in Windows.OfType<PinWindow>()) pin.Leave(); });
+        menu.Opening += (_, _) =>
+        {
+            back.Enabled = cards?.CanBringBack == true;
+            back.Visible = LeavesCards || back.Enabled;
+            unlock.Visible = Windows.OfType<PinWindow>().Any(p => p.Locked);
+            close.Visible = Windows.OfType<PinWindow>().Any();
+        };
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add(T("Settings"), null, (_, _) => ShowSettings());
         menu.Items.Add(T("Exit"), null, (_, _) => Exit_Click());
@@ -211,14 +219,26 @@ public partial class App : Application
 
     void ShowCard(PaintDocument picture)
     {
-        if (!LeavesCards) return;
-        if (cards == null)
-        {
-            cards = new CardWindow();
-            // Alt+F4 closes it for good.
-            cards.Closed += (_, _) => cards = null;
-        }
-        cards.Add(picture);
+        if (LeavesCards) Stack().Add(picture);
+    }
+
+    CardWindow Stack()
+    {
+        if (cards != null) return cards;
+        cards = new CardWindow();
+        // Alt+F4 closes it for good.
+        cards.Closed += (_, _) => cards = null;
+        return cards;
+    }
+
+    /// <summary>Keeps a picture on top of all other windows.</summary>
+    /// <param name="place">Where it was on the screen, or null for the middle.</param>
+    internal void Pin(PaintDocument picture, Int32Rect? place = null)
+    {
+        var pin = new PinWindow(picture, place, Windows.OfType<PinWindow>().Count());
+        // It may be the only copy, so after closing it by mistake it comes back as a card.
+        pin.Closed += (_, _) => Stack().Last = picture;
+        pin.Open();
     }
 
     /// <summary>The editor that new snips can be added to: the last one with something in it.</summary>
@@ -259,6 +279,7 @@ public partial class App : Application
         void ShowAgain() { foreach (var w in hidden.Where(w => Windows.OfType<Window>().Contains(w))) w.Show(); }
         overlay.EditRequested += picture => OpenEditor(picture);
         overlay.Finished += ShowCard;
+        overlay.PinRequested += (picture, place) => Pin(picture, place);
         overlay.AddRequested += Add;
         void Add(IReadOnlyList<Layer> parts)
         {
@@ -274,8 +295,13 @@ public partial class App : Application
             BitmapSource page;
             try
             {
-                // A card above the page would get the wheel.
+                // A card or a pin above the page would get the wheel, and a pin would be in the picture.
                 cards?.StepAside(true);
+                foreach (var pin in Windows.OfType<PinWindow>().Where(p => p.IsVisible).ToList())
+                {
+                    pin.Hide();
+                    hidden.Add(pin);
+                }
                 await Task.Delay(200);
                 page = await ScrollCapture.Run(area);
             }

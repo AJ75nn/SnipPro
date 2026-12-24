@@ -13,23 +13,10 @@ using Forms = System.Windows.Forms;
 
 namespace SnipPro;
 
-/// <summary>
-/// The cards in the corner of the screen, one for each finished snip, the newest on top. The snip is already copied or saved then,
-/// so a card can go at any time without a loss. The window is see-through, and clicking it leaves the focus with the program the user works in.
-/// </summary>
-sealed class CardWindow : Window
+/// <summary>A window without a frame that stays on top of all others, see-through where nothing is drawn. It comes up without taking the focus.</summary>
+class FloatingWindow : Window
 {
-    /// <summary>Space to the edges of the screen, between cards, and beside them for the shadow.</summary>
-    const double Edge = 24, Gap = 11, Shade = 40, Whole = Edge + SnipCard.Wide + Shade;
-
-    readonly StackPanel stack = new() { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(Edge, 0, 0, Edge - Gap) };
-    readonly TranslateTransform shift = new();
-    readonly Button tab;
-    bool hidden;
-    int wheel;
-    PaintDocument? last;
-
-    public CardWindow()
+    public FloatingWindow()
     {
         Title = "SnipPro";
         WindowStyle = WindowStyle.None;
@@ -39,6 +26,27 @@ sealed class CardWindow : Window
         Topmost = true;
         ShowInTaskbar = false;
         ShowActivated = false;
+        SourceInitialized += (_, _) => Native.HideFromSwitcher(new WindowInteropHelper(this).Handle);
+    }
+}
+
+/// <summary>
+/// The cards in the corner of the screen, one for each finished snip, the newest on top. The snip is already copied or saved then,
+/// so a card can go at any time without a loss. The window is see-through, and clicking it leaves the focus with the program the user works in.
+/// </summary>
+sealed class CardWindow : FloatingWindow
+{
+    /// <summary>Space to the edges of the screen, between cards, and beside them for the shadow.</summary>
+    const double Edge = 24, Gap = 11, Shade = 40, Whole = Edge + SnipCard.Wide + Shade;
+
+    readonly StackPanel stack = new() { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(Edge, 0, 0, Edge - Gap) };
+    readonly TranslateTransform shift = new();
+    readonly Button tab;
+    bool hidden;
+    int wheel;
+
+    public CardWindow()
+    {
         Width = Whole;
         stack.RenderTransform = shift;
         tab = new Button { Style = (Style)Application.Current.FindResource("CardTab"), Content = "\uE70E", Width = SnipCard.Wide, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(Edge, 0, 0, 0), Visibility = Visibility.Collapsed, RenderTransform = new TranslateTransform() };
@@ -61,7 +69,6 @@ sealed class CardWindow : Window
             var handle = new WindowInteropHelper(this).Handle;
             // Cards must not get into the next snip.
             Native.SetWindowDisplayAffinity(handle, Native.ExcludeFromCapture);
-            Native.HideFromSwitcher(handle);
             HwndSource.FromHwnd(handle).AddHook(LeaveFocus);
         };
         PreviewKeyDown += (_, e) => e.Handled = Keyboard.FocusedElement is SnipCard card && card.Press(e.Key, Keyboard.Modifiers);
@@ -69,8 +76,10 @@ sealed class CardWindow : Window
 
     internal IEnumerable<SnipCard> Cards => stack.Children.OfType<SnipCard>().Where(c => !c.Leaving);
     internal bool AreHidden => hidden;
+    /// <summary>What was closed last, a card or a pin.</summary>
+    internal PaintDocument? Last { get; set; }
     /// <summary>There is a card to look at: a hidden one, or the one that was closed last.</summary>
-    public bool CanBringBack => hidden || last != null || stack.Children.Count > 0;
+    public bool CanBringBack => hidden || Last != null || stack.Children.Count > 0;
 
     /// <summary>A click on a card must not take the focus, so that the user can paste at once. A right click may, because its menu needs that to close again.</summary>
     nint LeaveFocus(nint window, int message, nint w, nint l, ref bool handled)
@@ -94,9 +103,9 @@ sealed class CardWindow : Window
     /// <summary>Brings hidden cards back, or else the one that was closed last. The keyboard then works on them.</summary>
     public void BringBack()
     {
-        if (!hidden && last is { } picture)
+        if (!hidden && Last is { } picture)
         {
-            last = null;
+            Last = null;
             Add(picture);
         }
         else ShowAgain();
@@ -134,7 +143,7 @@ sealed class CardWindow : Window
     {
         int at = stack.Children.IndexOf(card);
         if (at < 0) return;
-        last = card.Picture;
+        Last = card.Picture;
         bool focused = card.IsKeyboardFocused;
         stack.Children.RemoveAt(at);
         foreach (var above in stack.Children.OfType<SnipCard>().Take(at)) above.MoveDown(SnipCard.High + Gap);
@@ -245,12 +254,17 @@ sealed class SnipCard : Grid
         words.Children.Add(Word("Save", () => Save(Native.CtrlHeld)));
         tools.Children.Add(words);
         tools.Children.Add(Round("\uE711", "Close", HorizontalAlignment.Left, VerticalAlignment.Top, Leave));
+        tools.Children.Add(Round("\uE718", "Pin to the screen", HorizontalAlignment.Right, VerticalAlignment.Top, () => Pin(Native.CtrlHeld)));
         tools.Children.Add(Round("\uE70F", "Open in editor", HorizontalAlignment.Left, VerticalAlignment.Bottom, Edit));
         tools.Children.Add(Round("\uE72D", "Share", HorizontalAlignment.Right, VerticalAlignment.Bottom, Share));
 
         Children.Add(new Border { CornerRadius = new CornerRadius(Corner), Background = new SolidColorBrush(Color.FromRgb(0x24, 0x24, 0x26)), Effect = new DropShadowEffect { BlurRadius = 26, ShadowDepth = 8, Direction = 270, Opacity = 0.4 } });
         foreach (var part in new UIElement[] { body, message, tools, ring }) Children.Add(part);
-        ContextMenu = MakeMenu();
+        ContextMenu = MakeMenu(
+            ("Copy", "Ctrl+C", () => Copy(false)), ("Save", "Ctrl+S", () => Save(false)), ("Pin to the screen", "P", () => Pin(false)), ("Open in editor", "Ctrl+E", Edit),
+            ("Get text from picture", "Ctrl+T", ReadText), ("Share", "", Share),
+            null,
+            ("Hide the cards", "Esc", window.HideCards), ("Close", "Del", Leave));
 
         MouseEnter += (_, _) => Refresh();
         MouseLeave += (_, _) => Refresh();
@@ -284,34 +298,30 @@ sealed class SnipCard : Grid
         return button;
     }
 
-    Button Round(string icon, string name, HorizontalAlignment x, VerticalAlignment y, Action click)
+    /// <summary>A round button in a corner of a card or a pin.</summary>
+    internal static Button Round(object icon, string name, HorizontalAlignment x, VerticalAlignment y, Action click)
     {
-        var button = new Button { Style = (Style)FindResource("CardIcon"), Content = icon, HorizontalAlignment = x, VerticalAlignment = y };
+        var button = new Button { Style = (Style)Application.Current.FindResource("CardIcon"), Content = icon, HorizontalAlignment = x, VerticalAlignment = y };
         button.SetBinding(ToolTipProperty, Bind(name));
         button.Click += (_, _) => click();
         return button;
     }
 
-    ContextMenu MakeMenu()
+    /// <summary>The right-click menu of a card or a pin.</summary>
+    /// <param name="items">Text, shortcut and what it does. Null draws a line.</param>
+    internal static ContextMenu MakeMenu(params (string Text, string Keys, Action Click)?[] items)
     {
         var menu = new ContextMenu();
         menu.SetBinding(FlowDirectionProperty, new System.Windows.Data.Binding(nameof(Lang.Flow)) { Source = Lang.Current });
-        void Item(string text, string keys, Action click)
+        foreach (var entry in items)
         {
+            if (entry is not { } known) { menu.Items.Add(new Separator()); continue; }
             var item = new MenuItem();
-            item.SetBinding(HeaderedItemsControl.HeaderProperty, Bind(text));
-            if (keys != "") item.SetBinding(MenuItem.InputGestureTextProperty, Bind("", keys));
-            item.Click += (_, _) => click();
+            item.SetBinding(HeaderedItemsControl.HeaderProperty, Bind(known.Text));
+            if (known.Keys != "") item.SetBinding(MenuItem.InputGestureTextProperty, Bind("", known.Keys));
+            item.Click += (_, _) => known.Click();
             menu.Items.Add(item);
         }
-        Item("Copy", "Ctrl+C", () => Copy(false));
-        Item("Save", "Ctrl+S", () => Save(false));
-        Item("Open in editor", "Ctrl+E", Edit);
-        Item("Get text from picture", "Ctrl+T", ReadText);
-        Item("Share", "", Share);
-        menu.Items.Add(new Separator());
-        Item("Hide the cards", "Esc", window.HideCards);
-        Item("Close", "Del", Leave);
         return menu;
     }
 
@@ -324,6 +334,7 @@ sealed class SnipCard : Grid
             (ModifierKeys.Control, Key.S) => () => Save(false),
             (ModifierKeys.Control, Key.E) or (ModifierKeys.None, Key.Enter) => Edit,
             (ModifierKeys.Control, Key.T) => ReadText,
+            (ModifierKeys.None, Key.P) => () => Pin(false),
             (ModifierKeys.None, Key.Delete) => Leave,
             (ModifierKeys.None, Key.Escape) => window.HideCards,
             _ => null,
@@ -396,6 +407,12 @@ sealed class SnipCard : Grid
         if (ImageActions.SaveAs(Picture, window) != null) Say(T("Saved"), keep);
     }
 
+    void Pin(bool keep)
+    {
+        App.Current.Pin(Picture);
+        if (!keep) Leave();
+    }
+
     void Edit()
     {
         if (editor == null)
@@ -454,47 +471,27 @@ sealed class SnipCard : Grid
 
     void DragOut()
     {
-        var data = Data();
-        bool keep = false;
-        var shown = new DragPicture(Small(image));
         dragging = true;
         Refresh();
-        // Windows asks this again and again while the mouse moves.
-        void Follow(object sender, QueryContinueDragEventArgs e)
-        {
-            keep = Native.CtrlHeld;
-            shown.Follow();
-        }
-        QueryContinueDrag += Follow;
-        DragDropEffects taken;
-        try { taken = DragDrop.DoDragDrop(this, data, DragDropEffects.Copy); }
+        bool taken, keep;
+        try { taken = DragPicture.Carry(this, Small(image), Data(), out keep); }
         finally
         {
-            QueryContinueDrag -= Follow;
-            shown.Close();
             dragging = false;
             Refresh();
         }
-        if (taken != DragDropEffects.None && !keep) Leave();
+        if (taken && !keep) Leave();
     }
 }
 
 /// <summary>The picture beside the pointer during a drag, which WPF does not show by itself.</summary>
-sealed class DragPicture : Window
+sealed class DragPicture : FloatingWindow
 {
     const double Wide = SnipCard.Wide * 0.6, High = SnipCard.High * 0.6;
 
     public DragPicture(BitmapSource image)
     {
         (Width, Height) = (Wide, High);
-        Title = "SnipPro";
-        WindowStyle = WindowStyle.None;
-        ResizeMode = ResizeMode.NoResize;
-        AllowsTransparency = true;
-        Background = null;
-        Topmost = true;
-        ShowInTaskbar = false;
-        ShowActivated = false;
         Opacity = 0.85;
         Content = new Image { Source = image, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
         // The window below the pointer has to be the one that gets the picture.
@@ -502,6 +499,28 @@ sealed class DragPicture : Window
         new WindowInteropHelper(this).EnsureHandle();
         Follow();
         Show();
+    }
+
+    /// <summary>Drags a picture out of SnipPro. True when a program took it.</summary>
+    /// <param name="keep">Ctrl was held when it was dropped.</param>
+    public static bool Carry(UIElement from, BitmapSource image, DataObject data, out bool keep)
+    {
+        bool held = false;
+        var shown = new DragPicture(image);
+        // Windows asks this again and again while the mouse moves.
+        void Follow(object sender, QueryContinueDragEventArgs e)
+        {
+            held = Native.CtrlHeld;
+            shown.Follow();
+        }
+        from.QueryContinueDrag += Follow;
+        try { return DragDrop.DoDragDrop(from, data, DragDropEffects.Copy) != DragDropEffects.None; }
+        finally
+        {
+            from.QueryContinueDrag -= Follow;
+            shown.Close();
+            keep = held;
+        }
     }
 
     public void Follow()

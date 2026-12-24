@@ -47,7 +47,7 @@ static class Tests
         {
             ("boxes", Boxes), ("toolbars", Toolbars), ("fill", Fill), ("eraser", Eraser), ("marks", Marks), ("shapes", AllShapes),
             ("undo", UndoRedo), ("picture", WholePicture), ("turning", Turning), ("layers", Layers), ("filling", Filling), ("canvas", CanvasPieces), ("elements", Elements),
-            ("together", Together), ("groups", Groups), ("order", Order), ("snapping", Snapping), ("guides", Guides), ("panel", Panel), ("snip bar", SnipBar), ("angles", Angles), ("breaks", LineBreaks), ("areas", Areas), ("edges", CanvasEdges), ("pasting", Pasting), ("instant", Instant), ("numbers", Numbers), ("collage", Collage), ("files", Files), ("projects", Projects), ("overlay", Overlay), ("overlay drawings", OverlayDrawings), ("pieces", Pieces), ("cards", Cards), ("handed out", HandedOut), ("settings", Settings),
+            ("together", Together), ("groups", Groups), ("order", Order), ("snapping", Snapping), ("guides", Guides), ("panel", Panel), ("snip bar", SnipBar), ("angles", Angles), ("breaks", LineBreaks), ("areas", Areas), ("edges", CanvasEdges), ("pasting", Pasting), ("instant", Instant), ("numbers", Numbers), ("collage", Collage), ("files", Files), ("projects", Projects), ("overlay", Overlay), ("overlay drawings", OverlayDrawings), ("pieces", Pieces), ("cards", Cards), ("handed out", HandedOut), ("settings", Settings), ("pins", Pins),
             ("stitching", Stitching), ("ocr", Ocr), ("recording", Recording), ("print key", PrintKey), ("shortcut", ChosenKeys), ("translations", Translations), ("every text", EveryText), ("languages", Languages), ("fonts", ReadableFonts), ("right to left", RightToLeft),
         })
             try { if (only == null || only.Contains(name)) test(); }
@@ -1720,7 +1720,9 @@ static class Tests
         LayOut((FrameworkElement)cards.Content, new Size(cards.Width, 600));
         var settings = new SettingsWindow();
         LayOut((FrameworkElement)settings.Content, new Size(settings.Width - 16, 620));
-        return (editor, overlay, [dialog, keys, cards, settings]);
+        var pin = new PinWindow(new PaintDocument(Noise(300, 200)));
+        LayOut((FrameworkElement)pin.Content, new Size(340, 240));
+        return (editor, overlay, [dialog, keys, cards, settings, pin]);
     }
 
     /// <summary>With a made-up language that puts brackets around all it knows, any text without brackets was forgotten.</summary>
@@ -1938,6 +1940,64 @@ static class Tests
         Check(!cards.AreHidden && stack.Visibility == Visibility.Visible && stack.RenderTransform.Value.IsIdentity, "the next one is in sight");
     }
 
+    static void Pins()
+    {
+        // Places and sizes, without a window.
+        var work = new Rect(1920, 0, 1920, 1032);
+        Same(PinWindow.First(400, 300, work, 0), new Rect(2680, 366, 400, 300), "a pin starts in the middle at its real size");
+        Same(PinWindow.First(400, 300, work, 2).TopLeft, new Point(2728, 414), "the next ones beside it");
+        foreach (var (w, h) in new[] { (1920, 1080), (1200, 16000), (16000, 20), (3840, 2160) })
+            Check(work.Contains(PinWindow.First(w, h, work, 4)), $"{w} x {h} fits on the screen: {PinWindow.First(w, h, work, 4)}");
+        var spot = PinWindow.Around(new Rect(100, 100, 200, 100), 2, new Point(150, 125));
+        Same(spot, new Rect(50, 75, 400, 200), "the point below the mouse stays");
+        foreach (var (w, h) in new[] { (300, 200), (1, 1), (4, 16000), (16000, 16000), (1200, 16000) })
+        {
+            double least = PinWindow.Limit(0, w, h), most = PinWindow.Limit(99, w, h);
+            Check(least > 0 && least <= most && most <= 5 && Math.Max(w, h) * most <= 30000 && w * most * h * most <= 16.1e6, $"{w} x {h} goes from {least} to {most}");
+        }
+
+        // Pulling an edge or a corner. The pin keeps its proportions, and the other side its place.
+        var square = new Rect(100, 100, 200, 100);
+        Same(PinWindow.Pulled(square, new Vector(1, 0), new Point(300, 150), new Point(400, 900)), (1.5, new Point(100, 150)), "the right side follows the mouse to the right only");
+        Same(PinWindow.Pulled(square, new Vector(-1, -1), new Point(100, 100), new Point(200, 150)), (0.5, new Point(300, 200)), "a corner halfway in halves it");
+        Same(PinWindow.Pulled(square, new Vector(0, 1), new Point(200, 200), new Point(0, 300)), (2.0, new Point(200, 100)), "the lower side twice as far doubles it");
+        Check(PinWindow.Pulled(square, new Vector(1, 1), new Point(300, 200), new Point(0, 0)).Times < 0, "past the other side it would turn over, which the limit prevents");
+
+        var pin = new PinWindow(new PaintDocument(Noise(300, 200)), new Int32Rect(40, 50, 300, 200));
+        Same(pin.Spot, new Rect(40, 50, 300, 200), "a pin from the overlay lies where the snip was");
+        Check(new PinWindow(new PaintDocument(Noise(300, 200)), new Int32Rect(40, 50, 310, 200)).Spot.Location != new Point(40, 50), "but not with another size");
+        LayOut((FrameworkElement)pin.Content, new Size(340, 240));
+        var body = (Panel)pin.Content;
+        // The border reaches 6 out of the picture, which starts at 20.
+        Same((pin.SideAt(new Point(3, 100)), pin.SideAt(new Point(309, 209)), pin.SideAt(new Point(150, 2))), (new Vector(-1, 0), new Vector(1, 1), new Vector(0, -1)), "sides and corners of the border");
+        // As if the pointer were on it.
+        body.Children[1].IsHitTestVisible = true;
+        string Under(double x, double y) => VisualTreeHelper.HitTest(body, new Point(x, y))?.VisualHit is { } hit ? (hit == body.Children[2] ? "edge" : Tree(body.Children[1]).Contains(hit) ? "button" : "picture") : "nothing";
+        Same(string.Join(" ", Under(3, 100), Under(-4, -4), Under(21, 21), Under(279, 21), Under(150, 100), Under(150, 198)), "edge edge button button picture edge", "the border does not cover the buttons");
+        bool Key(System.Windows.Input.Key key, System.Windows.Input.ModifierKeys held = 0) => pin.Press(key, held);
+        Key(System.Windows.Input.Key.Right);
+        Key(System.Windows.Input.Key.Up, System.Windows.Input.ModifierKeys.Shift);
+        Same(pin.Spot.Location, new Point(41, 40), "arrow keys move it");
+        Check(!Key(System.Windows.Input.Key.Left, System.Windows.Input.ModifierKeys.Alt), "not with other keys held");
+        pin.ZoomTo(1.05);
+        pin.ZoomTo(0.95);
+        Same((pin.Zoom, pin.Spot), (1.0, new Rect(41, 40, 300, 200)), "it stops at the actual size on the way, in the same place");
+        foreach (double start in Enumerable.Range(3, 60).Select(i => i / 70.0))
+        {
+            pin.ZoomTo(start);
+            pin.ZoomTo(1);
+            pin.ZoomTo(1.1);
+            if (Math.Abs(pin.Zoom - 1.1) > 1e-9) { Check(false, $"stuck at the actual size after {start}: {pin.Zoom:R}"); break; }
+            pin.ZoomTo(1);
+        }
+        pin.Lock(true);
+        Check(pin.Locked && !Key(System.Windows.Input.Key.Delete), "a locked pin takes no keys");
+        pin.Lock(false);
+        bool closed = false;
+        pin.Closed += (_, _) => closed = true;
+        Check(Key(System.Windows.Input.Key.Delete) && closed, "Del closes it");
+    }
+
     /// <summary>Each setting works at once and is remembered. Start with Windows is only read here, because it would really be switched.</summary>
     static void Settings()
     {
@@ -2059,6 +2119,12 @@ static class Tests
 
         var settings = new SettingsWindow();
         Shot((FrameworkElement)settings.Content, new Size(444, 560), $"{folder}/settings-{theme}.png", (Brush)settings.FindResource("SolidBackgroundFillColorBaseBrush"));
+
+        var pin = new PinWindow(paper.Doc);
+        LayOut((FrameworkElement)pin.Content, new Size(520, 310));
+        // As if the pointer were on it.
+        ((UIElement)((Panel)pin.Content).Children[1]).Opacity = 1;
+        Shot((FrameworkElement)pin.Content, new Size(520, 310), $"{folder}/pin-{theme}.png", Brushes.SteelBlue);
 
         var cards = new CardWindow { Height = 720 };
         cards.Put(new PaintDocument(Noise(90, 60)));

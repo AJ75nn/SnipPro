@@ -275,5 +275,11 @@
   "Settings": "Impostazioni",
   "General": "Generali",
   "Cards": "Schede",
-  "It stays in a corner of the screen. Copy, save, share or edit the snip there, or drag it into another program.": "Resta in un angolo dello schermo. Da lì puoi copiare, salvare, condividere o modificare la cattura, oppure trascinarla in un altro programma."
+  "It stays in a corner of the screen. Copy, save, share or edit the snip there, or drag it into another program.": "Resta in un angolo dello schermo. Da lì puoi copiare, salvare, condividere o modificare la cattura, oppure trascinarla in un altro programma.",
+  "Pin to the screen": "Fissa sullo schermo",
+  "Lock, so that clicks go through": "Blocca, così i clic passano attraverso",
+  "Drag into another program": "Trascina in un altro programma",
+  "The wheel changes the size, {0}+wheel fades it. Double-click edits, the middle button closes.": "La rotellina cambia le dimensioni, {0}+rotellina la rende trasparente. Doppio clic per modificare, tasto centrale per chiudere.",
+  "Unlock the pins": "Sblocca le immagini fissate",
+  "Close all pins": "Chiudi tutte le immagini fissate"
 }

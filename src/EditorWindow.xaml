@@ -179,6 +179,7 @@
           <Button.ContextMenu>
             <ContextMenu FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}">
               <MenuItem Header="{local:T 'Share'}" Click="Share_Click"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xE72D;"/></MenuItem.Icon></MenuItem>
+              <MenuItem Header="{local:T 'Pin to the screen'}" Click="Pin_Click"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xE718;"/></MenuItem.Icon></MenuItem>
               <MenuItem Header="{local:T 'Print'}" Click="Print_Click" InputGestureText="{local:Keys 'Ctrl+P'}"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xE749;"/></MenuItem.Icon></MenuItem>
               <MenuItem Header="{local:T 'Search with Google Lens (copies the picture; paste it on the page)'}" Click="Search_Click"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xF6FA;"/></MenuItem.Icon></MenuItem>
             </ContextMenu>

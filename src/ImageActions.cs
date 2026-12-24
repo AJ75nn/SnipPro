@@ -190,13 +190,14 @@ static class ImageActions
     }
 
     /// <summary>Reads the text and shows it in a small window where it can be edited and copied.</summary>
-    public static async Task ShowText(BitmapSource image)
+    /// <param name="owner">A pin, which would otherwise cover the window with the text.</param>
+    public static async Task ShowText(BitmapSource image, Window? owner = null)
     {
         string? text = await ReadText(image);
         if (string.IsNullOrWhiteSpace(text))
         {
             Message.Show(text == null ? T("Windows has no text-recognition language installed. Add one in Settings, Time & language, Language & region.")
-                : T("No text found in this picture."), System.Windows.Forms.TaskDialogIcon.Information);
+                : T("No text found in this picture."), System.Windows.Forms.TaskDialogIcon.Information, owner);
             return;
         }
         var box = new TextBox { Text = text, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalContentAlignment = VerticalAlignment.Top, FlowDirection = IsRightToLeft(text) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight };
@@ -204,7 +205,7 @@ static class ImageActions
         DockPanel.SetDock(copy, Dock.Bottom);
         var window = new Window
         {
-            Title = T("Text in picture"), Width = 480, Height = 360, WindowStartupLocation = WindowStartupLocation.CenterScreen,
+            Owner = owner, Title = T("Text in picture"), Width = 480, Height = 360, WindowStartupLocation = WindowStartupLocation.CenterScreen,
             Content = new DockPanel { Margin = new Thickness(16), FlowDirection = Lang.Current.Flow, Children = { copy, box } },
         };
         copy.Click += (_, _) => { if (ToClipboard(() => Clipboard.SetDataObject(box.Text, true))) window.Close(); };

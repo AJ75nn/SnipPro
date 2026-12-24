@@ -275,5 +275,11 @@
   "Settings": "الإعدادات",
   "General": "عام",
   "Cards": "البطاقات",
-  "It stays in a corner of the screen. Copy, save, share or edit the snip there, or drag it into another program.": "تبقى البطاقة في زاوية الشاشة. يمكنك منها نسخ اللقطة أو حفظها أو مشاركتها أو تعديلها، أو سحبها إلى برنامج آخر."
+  "It stays in a corner of the screen. Copy, save, share or edit the snip there, or drag it into another program.": "تبقى البطاقة في زاوية الشاشة. يمكنك منها نسخ اللقطة أو حفظها أو مشاركتها أو تعديلها، أو سحبها إلى برنامج آخر.",
+  "Pin to the screen": "تثبيت على الشاشة",
+  "Lock, so that clicks go through": "قفل، بحيث تمر النقرات من خلالها",
+  "Drag into another program": "اسحب إلى برنامج آخر",
+  "The wheel changes the size, {0}+wheel fades it. Double-click edits, the middle button closes.": "عجلة الفأرة تغيّر الحجم، و{0} مع العجلة يزيد الشفافية. النقر المزدوج للتعديل، والزر الأوسط للإغلاق.",
+  "Unlock the pins": "إلغاء قفل الصور المثبتة",
+  "Close all pins": "إغلاق كل الصور المثبتة"
 }

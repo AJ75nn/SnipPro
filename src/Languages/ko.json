@@ -275,5 +275,11 @@
   "Settings": "설정",
   "General": "일반",
   "Cards": "카드",
-  "It stays in a corner of the screen. Copy, save, share or edit the snip there, or drag it into another program.": "카드는 화면 구석에 남습니다. 여기서 캡처를 복사, 저장, 공유, 편집하거나 다른 프로그램으로 끌어다 놓을 수 있습니다."
+  "It stays in a corner of the screen. Copy, save, share or edit the snip there, or drag it into another program.": "카드는 화면 구석에 남습니다. 여기서 캡처를 복사, 저장, 공유, 편집하거나 다른 프로그램으로 끌어다 놓을 수 있습니다.",
+  "Pin to the screen": "화면에 고정",
+  "Lock, so that clicks go through": "잠가서 클릭이 뒤로 통과하게 하기",
+  "Drag into another program": "다른 프로그램으로 끌기",
+  "The wheel changes the size, {0}+wheel fades it. Double-click edits, the middle button closes.": "휠로 크기를, {0}+휠로 투명도를 바꿉니다. 두 번 클릭하면 편집하고 가운데 버튼을 누르면 닫습니다.",
+  "Unlock the pins": "고정한 그림 잠금 해제",
+  "Close all pins": "고정한 그림 모두 닫기"
 }

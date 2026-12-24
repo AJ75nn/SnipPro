@@ -20,14 +20,30 @@ Drawings on the overlay stay editable until you finish: click one to pick it (th
 
 ## Cards
 
-After you copy or save a snip, a small card of it stays in the corner of the screen. Point at it to copy, save, share or edit it, or right-click it for more. A card never shows up in your next snip.
+After you copy or save a snip, a small card of it stays in the corner of the screen. Point at it to copy, save, pin, share or edit it, or right-click it for more. A card never shows up in your next snip.
 
-- **Drag it** into a mail, a chat, a folder or any other program that takes files. The card is gone after that; hold Ctrl to keep it. Ctrl does the same when you click Copy or Save.
+- **Drag it** into a mail, a chat, a folder or any other program that takes files. The card is gone after that; hold Ctrl to keep it. Ctrl does the same when you click Copy, Save or the pin.
 - **Edit** opens the snip with your drawings still editable. The card stays pale as long as that editor is open.
 - **Hide the cards** by turning the mouse wheel down over them. The small tab at the edge of the screen brings them back.
 - **Bring back the last card** in the tray menu also moves the keyboard there: Ctrl+C, Ctrl+S, Ctrl+E and Ctrl+T work as on the overlay, Del closes the card, Esc hides them all.
 
 If you don't want cards, switch off **Show a card after each snip** in the settings. That also takes away the ones on the screen. Long pages and videos don't leave a card. The files that other programs get are kept in the temporary folder of Windows until SnipPro ends or starts again.
+
+## Pins
+
+A pin keeps a snip on top of all windows while you work. Click the pin on a card, on the bar below a selected area, where it then stays right in its place, or in the share menu of the editor.
+
+| | |
+|---|---|
+| Move | Drag it, or use the arrow keys after a click, with Shift by 10 pixels |
+| Size | Drag an edge or a corner, turn the mouse wheel, or press + and −. 0 brings back the actual size |
+| Fade | Ctrl+wheel |
+| Edit | Double-click. The editor opens in place of the pin |
+| Use | Drag the grip in its corner into another program. Ctrl+C, Ctrl+S, Ctrl+E and Ctrl+T work as on the overlay |
+| Lock | Clicks then go through to the window below. The button that stays in its corner unlocks it again, and **Unlock the pins** in the tray menu unlocks them all |
+| Close | Middle mouse button or Del. **Close all pins** is in the tray menu |
+
+**Bring back the last card** in the tray menu also brings back a pin you closed, as a card. Pins show in your snips and recordings, and they are gone when SnipPro ends.
 
 ## Editing
 

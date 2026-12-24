@@ -275,5 +275,11 @@
   "Settings": "Ayarlar",
   "General": "Genel",
   "Cards": "Kartlar",
-  "It stays in a corner of the screen. Copy, save, share or edit the snip there, or drag it into another program.": "Kart ekranın bir köşesinde kalır. Alıntıyı oradan kopyalayabilir, kaydedebilir, paylaşabilir, düzenleyebilir veya başka bir programa sürükleyebilirsiniz."
+  "It stays in a corner of the screen. Copy, save, share or edit the snip there, or drag it into another program.": "Kart ekranın bir köşesinde kalır. Alıntıyı oradan kopyalayabilir, kaydedebilir, paylaşabilir, düzenleyebilir veya başka bir programa sürükleyebilirsiniz.",
+  "Pin to the screen": "Ekrana sabitle",
+  "Lock, so that clicks go through": "Kilitle, tıklamalar arkasına geçsin",
+  "Drag into another program": "Başka bir programa sürükle",
+  "The wheel changes the size, {0}+wheel fades it. Double-click edits, the middle button closes.": "Tekerlek boyutu değiştirir, {0}+tekerlek saydamlaştırır. Çift tıklama düzenler, orta düğme kapatır.",
+  "Unlock the pins": "Sabitlenen resimlerin kilidini aç",
+  "Close all pins": "Sabitlenen tüm resimleri kapat"
 }

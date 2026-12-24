@@ -275,5 +275,11 @@
   "Settings": "सेटिंग्स",
   "General": "सामान्य",
   "Cards": "कार्ड",
-  "It stays in a corner of the screen. Copy, save, share or edit the snip there, or drag it into another program.": "यह स्क्रीन के एक कोने में रहता है। वहाँ से स्निप को कॉपी, सहेज, साझा या संपादित करें, या किसी दूसरे प्रोग्राम में खींचें।"
+  "It stays in a corner of the screen. Copy, save, share or edit the snip there, or drag it into another program.": "यह स्क्रीन के एक कोने में रहता है। वहाँ से स्निप को कॉपी, सहेज, साझा या संपादित करें, या किसी दूसरे प्रोग्राम में खींचें।",
+  "Pin to the screen": "स्क्रीन पर पिन करें",
+  "Lock, so that clicks go through": "लॉक करें, ताकि क्लिक इसके आर-पार जाएँ",
+  "Drag into another program": "किसी दूसरे प्रोग्राम में खींचें",
+  "The wheel changes the size, {0}+wheel fades it. Double-click edits, the middle button closes.": "व्हील से आकार बदलता है, {0}+व्हील से चित्र धुँधला होता है। संपादन के लिए डबल-क्लिक करें, बंद करने के लिए बीच का बटन दबाएँ।",
+  "Unlock the pins": "पिन किए चित्र अनलॉक करें",
+  "Close all pins": "पिन किए सभी चित्र बंद करें"
 }

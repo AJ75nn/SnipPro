@@ -953,6 +953,12 @@ sealed partial class EditorWindow : Window
     async void Text_Click(object sender, RoutedEventArgs e) => await ImageActions.ShowText(Paper.Copy());
     void Search_Click(object sender, RoutedEventArgs e) => ImageActions.SearchWeb(Paper.Copy());
     async void Share_Click(object sender, RoutedEventArgs e) => await ImageActions.Share(Paper.Copy(), this);
+
+    void Pin_Click(object sender, RoutedEventArgs e)
+    {
+        Paper.Commit();
+        App.Current.Pin(new PaintDocument(Doc.Width, Doc.Height, Doc.Layers));
+    }
     void Print_Click(object sender, RoutedEventArgs e) => ImageActions.Print(Paper.Copy());
 
     // ---- Snipping ----------------------------------------------------------------------------------------------

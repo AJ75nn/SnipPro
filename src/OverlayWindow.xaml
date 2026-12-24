@@ -101,6 +101,7 @@
         <Button x:Name="AddButton" Style="{StaticResource IconButton}" Content="&#xE81E;" ToolTip="{local:T 'Add to the open picture as a new layer', Keys='Ctrl+L'}" Click="Add_Click"/>
         <Button Style="{StaticResource IconButton}" Content="&#xE8C8;" ToolTip="{local:T 'Copy ({0} or {1})', Keys='Ctrl+C|Enter'}" Click="Copy_Click"/>
         <Button Style="{StaticResource IconButton}" Content="&#xE74E;" ToolTip="{local:T 'Save', Keys='Ctrl+S'}" Click="Save_Click"/>
+        <Button Style="{StaticResource IconButton}" Content="&#xE718;" ToolTip="{local:T 'Pin to the screen'}" Click="Pin_Click"/>
         <Border Style="{StaticResource Divider}"/>
         <Button Style="{StaticResource IconButton}" ToolTip="{local:T 'Get text from picture', Keys='Ctrl+T'}" Click="Text_Click">
           <Path Data="{StaticResource ScanText}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.4"/>

@@ -275,5 +275,11 @@
   "Settings": "تنظیمات",
   "General": "عمومی",
   "Cards": "کارت‌ها",
-  "It stays in a corner of the screen. Copy, save, share or edit the snip there, or drag it into another program.": "کارت در گوشهٔ صفحه می‌ماند. از آنجا می‌توانید اسکرین‌شات را کپی، ذخیره، هم‌رسانی یا ویرایش کنید، یا به برنامه‌ای دیگر بکشید."
+  "It stays in a corner of the screen. Copy, save, share or edit the snip there, or drag it into another program.": "کارت در گوشهٔ صفحه می‌ماند. از آنجا می‌توانید اسکرین‌شات را کپی، ذخیره، هم‌رسانی یا ویرایش کنید، یا به برنامه‌ای دیگر بکشید.",
+  "Pin to the screen": "سنجاق کردن روی صفحه",
+  "Lock, so that clicks go through": "قفل کردن، تا کلیک‌ها از آن رد شوند",
+  "Drag into another program": "کشیدن به برنامه‌ای دیگر",
+  "The wheel changes the size, {0}+wheel fades it. Double-click edits, the middle button closes.": "چرخ ماوس اندازه را تغییر می‌دهد و {0}+چرخ آن را کم‌رنگ می‌کند. دوبار کلیک برای ویرایش، دکمهٔ وسط برای بستن.",
+  "Unlock the pins": "باز کردن قفل تصویرهای سنجاق‌شده",
+  "Close all pins": "بستن همهٔ تصویرهای سنجاق‌شده"
 }

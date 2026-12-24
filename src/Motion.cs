@@ -6,7 +6,7 @@ namespace SnipPro;
 /// <summary>How things move. The times are in milliseconds and all in one place, so they stay in tune.</summary>
 static class Motion
 {
-    public const double Appear = 230, PointAt = 180, Leave = 160, Vanish = 150, Message = 1200;
+    public const double Appear = 230, PointAt = 180, Leave = 160, Vanish = 150, Tools = 80, Message = 1200;
 
     /// <summary>Fast at first, for what answers the pointer.</summary>
     public static readonly IEasingFunction Quick = new QuarticEase { EasingMode = EasingMode.EaseOut };

@@ -275,5 +275,11 @@
   "Settings": "設定",
   "General": "全般",
   "Cards": "カード",
-  "It stays in a corner of the screen. Copy, save, share or edit the snip there, or drag it into another program.": "カードは画面の隅に残ります。そこからキャプチャをコピー、保存、共有、編集したり、ほかのプログラムにドラッグしたりできます。"
+  "It stays in a corner of the screen. Copy, save, share or edit the snip there, or drag it into another program.": "カードは画面の隅に残ります。そこからキャプチャをコピー、保存、共有、編集したり、ほかのプログラムにドラッグしたりできます。",
+  "Pin to the screen": "画面にピン留め",
+  "Lock, so that clicks go through": "ロックしてクリックを背後に通す",
+  "Drag into another program": "ほかのプログラムにドラッグ",
+  "The wheel changes the size, {0}+wheel fades it. Double-click edits, the middle button closes.": "ホイールでサイズ、{0}+ホイールで透明度を変更します。ダブルクリックで編集、中央ボタンで閉じます。",
+  "Unlock the pins": "ピン留めのロックを解除",
+  "Close all pins": "ピン留めをすべて閉じる"
 }

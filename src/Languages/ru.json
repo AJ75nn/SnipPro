@@ -275,5 +275,11 @@
   "Settings": "Параметры",
   "General": "Общие",
   "Cards": "Карточки",
-  "It stays in a corner of the screen. Copy, save, share or edit the snip there, or drag it into another program.": "Карточка остаётся в углу экрана. Снимок можно скопировать, сохранить или изменить, им можно поделиться или перетащить его в другую программу."
+  "It stays in a corner of the screen. Copy, save, share or edit the snip there, or drag it into another program.": "Карточка остаётся в углу экрана. Снимок можно скопировать, сохранить или изменить, им можно поделиться или перетащить его в другую программу.",
+  "Pin to the screen": "Закрепить на экране",
+  "Lock, so that clicks go through": "Заблокировать, чтобы щелчки проходили насквозь",
+  "Drag into another program": "Перетащить в другую программу",
+  "The wheel changes the size, {0}+wheel fades it. Double-click edits, the middle button closes.": "Колесо меняет размер, {0}+колесо — прозрачность. Двойной щелчок открывает редактор, средняя кнопка закрывает.",
+  "Unlock the pins": "Разблокировать закреплённые снимки",
+  "Close all pins": "Закрыть все закреплённые снимки"
 }

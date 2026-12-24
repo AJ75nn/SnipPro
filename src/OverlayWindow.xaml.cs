@@ -83,6 +83,8 @@ sealed partial class OverlayWindow : Window
     public event Action<IReadOnlyList<Layer>>? AddRequested;
     /// <summary>The user wants the snip in the Windows share sheet.</summary>
     public event Action<PaintDocument>? ShareRequested;
+    /// <summary>The user wants the snip to stay on the screen, where it was taken.</summary>
+    public event Action<PaintDocument, Int32Rect>? PinRequested;
     /// <summary>The snip was copied or saved, and the overlay is closed.</summary>
     public event Action<PaintDocument>? Finished;
     public event Action<SnipMode, int>? DelayRequested;
@@ -775,6 +777,12 @@ sealed partial class OverlayWindow : Window
     }
 
     void Share_Click(object sender, RoutedEventArgs e) => Finish(p => ShareRequested?.Invoke(p));
+
+    void Pin_Click(object sender, RoutedEventArgs e)
+    {
+        var place = ToScreen(selection);
+        Finish(p => PinRequested?.Invoke(p, place));
+    }
 
     void Text_Click(object sender, RoutedEventArgs e) => Finish(async p => await ImageActions.ShowText(p.Flatten()));
 

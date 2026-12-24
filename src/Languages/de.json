@@ -275,5 +275,11 @@
   "Settings": "Einstellungen",
   "General": "Allgemein",
   "Cards": "Karten",
-  "It stays in a corner of the screen. Copy, save, share or edit the snip there, or drag it into another program.": "Sie bleibt in einer Ecke des Bildschirms. Dort können Sie den Ausschnitt kopieren, speichern, teilen oder bearbeiten oder ihn in ein anderes Programm ziehen."
+  "It stays in a corner of the screen. Copy, save, share or edit the snip there, or drag it into another program.": "Sie bleibt in einer Ecke des Bildschirms. Dort können Sie den Ausschnitt kopieren, speichern, teilen oder bearbeiten oder ihn in ein anderes Programm ziehen.",
+  "Pin to the screen": "An den Bildschirm heften",
+  "Lock, so that clicks go through": "Sperren, damit Klicks hindurchgehen",
+  "Drag into another program": "In ein anderes Programm ziehen",
+  "The wheel changes the size, {0}+wheel fades it. Double-click edits, the middle button closes.": "Das Mausrad ändert die Größe, {0}+Mausrad macht durchsichtig. Doppelklick bearbeitet, die mittlere Taste schließt.",
+  "Unlock the pins": "Angeheftete Bilder entsperren",
+  "Close all pins": "Alle angehefteten Bilder schließen"
 }

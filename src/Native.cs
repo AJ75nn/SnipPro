@@ -77,12 +77,31 @@ static class Native
         SetWindowPos(new WindowInteropHelper(window).Handle, 0, r.X, r.Y, r.Width, r.Height, noZOrder | noActivate);
     }
 
-    /// <summary>Lets mouse clicks fall through a transparent (layered) window to whatever is underneath.</summary>
-    public static void MakeClickThrough(Window window)
+    /// <summary>Where a window is, in physical pixels.</summary>
+    public static Int32Rect Bounds(Window window)
+    {
+        GetWindowRect(new WindowInteropHelper(window).Handle, out var r);
+        return new Int32Rect(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
+    }
+
+    /// <summary>Lets mouse clicks fall through a transparent (layered) window to whatever is underneath, or ends that.</summary>
+    public static void MakeClickThrough(Window window, bool on = true)
     {
         const int exStyle = -20, transparent = 0x20, noActivate = 0x08000000;
         var hwnd = new WindowInteropHelper(window).Handle;
-        SetWindowLong(hwnd, exStyle, GetWindowLong(hwnd, exStyle) | transparent | noActivate);
+        int style = GetWindowLong(hwnd, exStyle) & ~(transparent | noActivate);
+        SetWindowLong(hwnd, exStyle, on ? style | transparent | noActivate : style);
+    }
+
+    /// <summary>For the messages of a window that may become larger than the screen. Windows would cut it off there, and squeeze what is in it.</summary>
+    public static nint AllowAnySize(nint window, int message, nint w, nint l, ref bool handled)
+    {
+        const int getMinMaxInfo = 0x24, maxTrackSize = 32;
+        if (message != getMinMaxInfo) return 0;
+        Marshal.WriteInt32(l, maxTrackSize, short.MaxValue);
+        Marshal.WriteInt32(l, maxTrackSize + 4, short.MaxValue);
+        // Not marked as handled, because WPF has to read the limits too.
+        return 0;
     }
 
     /// <summary>Keeps a window that stays open out of Alt+Tab.</summary>

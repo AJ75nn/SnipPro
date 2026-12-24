@@ -275,5 +275,11 @@
   "Settings": "Configurações",
   "General": "Geral",
   "Cards": "Cartões",
-  "It stays in a corner of the screen. Copy, save, share or edit the snip there, or drag it into another program.": "Ele fica em um canto da tela. Ali você pode copiar, salvar, compartilhar ou editar a captura, ou arrastá-la para outro programa."
+  "It stays in a corner of the screen. Copy, save, share or edit the snip there, or drag it into another program.": "Ele fica em um canto da tela. Ali você pode copiar, salvar, compartilhar ou editar a captura, ou arrastá-la para outro programa.",
+  "Pin to the screen": "Fixar na tela",
+  "Lock, so that clicks go through": "Bloquear para que os cliques passem através dela",
+  "Drag into another program": "Arrastar para outro programa",
+  "The wheel changes the size, {0}+wheel fades it. Double-click edits, the middle button closes.": "A roda muda o tamanho, {0}+roda deixa transparente. Clique duplo edita, o botão do meio fecha.",
+  "Unlock the pins": "Desbloquear as imagens fixadas",
+  "Close all pins": "Fechar todas as imagens fixadas"
 }
