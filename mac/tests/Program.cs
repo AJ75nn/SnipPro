@@ -30,7 +30,7 @@ static partial class Tests
         foreach (var (name, test) in new (string, Action)[]
         {
             ("boxes", Boxes), ("fill", Fill), ("filling", Filling), ("eraser", Eraser), ("marks", Marks), ("shapes", AllShapes), ("undo", UndoRedo), ("picture", WholePicture), ("turning", Turning),
-            ("layers", Layers), ("collage", Collage), ("projects", Projects), ("files", MacFiles), ("toolbars", Toolbars), ("text direction", TextDirection), ("snipping", Snipping), ("windows", PickingWindows), ("typing", Typing), ("displays", Displays), ("editor", Editing), ("texts", Texts),
+            ("layers", Layers), ("collage", Collage), ("projects", Projects), ("redacted areas", Redacted), ("files", MacFiles), ("toolbars", Toolbars), ("text direction", TextDirection), ("snipping", Snipping), ("windows", PickingWindows), ("typing", Typing), ("displays", Displays), ("editor", Editing), ("texts", Texts),
         })
             try { test(); }
             catch (Exception e) { failures++; Console.WriteLine($"FAILED: {name}: {e}"); }
@@ -93,6 +93,20 @@ static partial class Tests
     }
 
     // ---- Checks ------------------------------------------------------------------------------------------------
+
+    /// <summary>Projects from Windows can hold redacted areas. Nothing of what they cover may show here either.</summary>
+    static void Redacted()
+    {
+        var stripes = Imaging.Render(160, 100, dc => { for (int x = 0; x < 160; x += 4) dc.DrawRectangle(x % 8 == 0 ? Brushes.Black : Brushes.White, null, new Rect(x, 0, 4, 100)); });
+        foreach (var cover in new[] { Cover.Solid, Cover.Pixelate, Cover.Blur })
+        {
+            var area = Mark.Redaction(cover, new System.Windows.Point(20, 20));
+            area.Points[1] = new System.Windows.Point(120, 80);
+            var pixels = Imaging.Pixels(new PaintDocument(stripes, [area]).Flatten());
+            var inside = Enumerable.Range(20, 60).SelectMany(y => pixels.Skip(y * 160 + 20).Take(100)).Select(p => p & 0xFF).ToList();
+            Check(cover == Cover.Solid ? inside.All(v => v == 0) : inside.All(v => v is > 0 and < 255), $"nothing shows through a {cover} area");
+        }
+    }
 
     static void MacFiles()
     {

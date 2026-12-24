@@ -88,14 +88,17 @@ sealed class Board : Decorator, ICustomHitTest
     public override void Render(Avalonia.Media.DrawingContext context)
     {
         using var dc = new DrawingContext(context);
-        bool cut = false;
+        // All of them at once, because a pixelated or blurred area shows something of what lies below it.
+        var layers = new List<Layer>();
         for (int i = 0; i < doc.Layers.Count; i++)
+            if (i != retyping) layers.Add(i == picked && moving != null ? doc.Layers[i] with { Mark = moving } : doc.Layers[i]);
+        if (drawing != null) layers.Add(new Layer("", null, drawing));
+        bool cut = false;
+        for (int i = 0; i < layers.Count; i++)
         {
-            var layer = doc.Layers[i];
-            if (!cut && layer.Image == null && Area != null) { dc.PushClip(Area); cut = true; }
-            if (layer.Visible && i != retyping) doc.Draw(dc, i == picked && moving != null ? layer with { Mark = moving } : layer);
+            if (!cut && layers[i].Image == null && Area != null) { dc.PushClip(Area); cut = true; }
+            if (layers[i].Visible) PaintDocument.Draw(dc, doc.Area, layers, i);
         }
-        drawing?.Draw(dc);
         if (cut) dc.Pop();
         Over?.Invoke(dc);
         if (entry == null) Picked?.DrawHandles(dc, Px);

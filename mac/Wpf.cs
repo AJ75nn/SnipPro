@@ -78,6 +78,7 @@ namespace System.Windows
             ? new(new Point(Math.Max(a.Left, b.Left), Math.Max(a.Top, b.Top)), new Point(Math.Min(a.Right, b.Right), Math.Min(a.Bottom, b.Bottom))) : Empty;
         public static Rect Offset(Rect r, Vector by) => r with { X = r.X + by.X, Y = r.Y + by.Y };
         public void Inflate(double x, double y) => this = new(X - x, Y - y, Width + 2 * x, Height + 2 * y);
+        public static Rect Inflate(Rect r, double x, double y) { r.Inflate(x, y); return r; }
 
         public static implicit operator Av.Rect(Rect r) => new(r.X, r.Y, r.Width, r.Height);
         public static implicit operator Rect(Av.Rect r) => new(r.X, r.Y, r.Width, r.Height);
@@ -157,6 +158,7 @@ namespace System.Windows.Media
     public class Transform(Av.Matrix value)
     {
         internal readonly Av.Matrix Value = value;
+        public static Transform Identity { get; } = new(Av.Matrix.Identity);
         public Rect TransformBounds(Rect r) => ((Av.Rect)r).TransformToAABB(Value);
     }
     public sealed class MatrixTransform(Av.Matrix value) : Transform(value)
@@ -190,10 +192,12 @@ namespace System.Windows.Media
     public sealed class GeometryGroup() : Geometry(new AvMedia.GeometryGroup())
     {
         public FillRule FillRule { set => ((AvMedia.GeometryGroup)Native).FillRule = value.Native; }
-        public GeometryChildren Children => new((AvMedia.GeometryGroup)Native);
+        public GeometryChildren Children { get => new((AvMedia.GeometryGroup)Native); set { foreach (var g in value) Children.Add(g); } }
     }
     public sealed class GeometryChildren(AvMedia.GeometryGroup group) : IEnumerable<Geometry>
     {
+        /// <summary>For a list written out in full, whose pieces are then added to a group.</summary>
+        public GeometryChildren() : this(new AvMedia.GeometryGroup()) { }
         public void Add(Geometry g) => group.Children.Add(g.Native);
         public IEnumerator<Geometry> GetEnumerator() => group.Children.Select(g => new Geometry(g)).GetEnumerator();
         Collections.IEnumerator Collections.IEnumerable.GetEnumerator() => GetEnumerator();

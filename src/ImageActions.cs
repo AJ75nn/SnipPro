@@ -30,16 +30,41 @@ static class ImageActions
     /// <param name="elements">What the image shows, when that is made of elements.</param>
     public static bool Copy(BitmapSource image, PaintDocument? elements = null)
     {
+        var data = new DataObject();
+        data.SetImage(Imaging.OnWhite(image));
+        // Programs that read the PNG version keep the transparency.
+        data.SetData("PNG", new MemoryStream(Png(image)));
+        if (elements != null) data.SetData(ElementsFormat, ProjectFile.Pack(elements));
+        return ToClipboard(() => Clipboard.SetDataObject(data, copy: true));
+    }
+
+    public static byte[] Png(BitmapSource image)
+    {
         var png = new MemoryStream();
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(image));
         encoder.Save(png);
-        var data = new DataObject();
-        data.SetImage(Imaging.OnWhite(image));
-        // Programs that read the PNG version keep the transparency.
-        data.SetData("PNG", png);
-        if (elements != null) data.SetData(ElementsFormat, ProjectFile.Pack(elements));
-        return ToClipboard(() => Clipboard.SetDataObject(data, copy: true));
+        return png.ToArray();
+    }
+
+    internal static string TempFolder = Path.Combine(Path.GetTempPath(), "SnipPro pictures");
+
+    /// <summary>Writes a picture to a file for another program, which may read it a while later. It is gone after the next start or exit.</summary>
+    public static string TempFile(byte[] png)
+    {
+        // A folder for each, so that the file can have a plain name.
+        string path = Path.Combine(Directory.CreateDirectory(Path.Combine(TempFolder, Guid.NewGuid().ToString("N"))).FullName, DefaultName() + ".png");
+        File.WriteAllBytes(path, png);
+        return path;
+    }
+
+    /// <summary>Deletes the pictures that were handed to other programs, except those still being read.</summary>
+    public static void DeleteTempFiles()
+    {
+        if (!Directory.Exists(TempFolder)) return;
+        foreach (var folder in Directory.EnumerateDirectories(TempFolder))
+            try { Directory.Delete(folder, recursive: true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     static bool ToClipboard(Action write)
@@ -86,15 +111,25 @@ static class ImageActions
             DefaultDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),
         };
         if (ProjectFile.Is(path)) dialog.FilterIndex = 2;
-        return (owner == null ? dialog.ShowDialog() : dialog.ShowDialog(owner)) == true && SaveTo(picture, dialog.FileName) ? dialog.FileName : null;
+        return (owner == null ? dialog.ShowDialog() : dialog.ShowDialog(owner)) == true && SaveTo(picture, dialog.FileName, owner) ? dialog.FileName : null;
     }
 
-    public static bool SaveTo(PaintDocument picture, string path)
+    public static bool SaveTo(PaintDocument picture, string path, Window? owner = null)
     {
+        var here = (path.ToUpperInvariant(), picture.CoverCount);
+        bool keep = false;
+        if (ProjectFile.Is(path) && picture.KeepsHidden != here && picture.HidesContent)
+            switch (Message.Ask(owner, T("This project still holds what lies under the redacted areas. Anyone who opens it can move them away."), System.Windows.Forms.TaskDialogIcon.Warning, T("Make permanent"), T("Keep editable"), T("Cancel")))
+            {
+                case 0: picture.MakePermanent(); break;
+                case 1: keep = true; break;
+                default: return false;
+            }
         try
         {
             if (ProjectFile.Is(path)) ProjectFile.Save(picture, path);
             else Imaging.Save(picture.Flatten(), path);
+            if (keep) picture.KeepsHidden = here;
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or ExternalException)
@@ -133,9 +168,7 @@ static class ImageActions
     /// <summary>Opens the Windows share sheet.</summary>
     public static async Task Share(BitmapSource image, Window owner)
     {
-        string path = Path.Combine(Path.GetTempPath(), DefaultName() + ".png");
-        Imaging.Save(image, path);
-        var file = await StorageFile.GetFileFromPathAsync(path);
+        var file = await StorageFile.GetFileFromPathAsync(TempFile(Png(image)));
         var hwnd = new WindowInteropHelper(owner).Handle;
         var manager = DataTransferManagerInterop.GetForWindow(hwnd);
         void Fill(DataTransferManager sender, DataRequestedEventArgs e)
@@ -167,13 +200,14 @@ static class ImageActions
     }
 
     /// <summary>Reads the text and shows it in a small window where it can be edited and copied.</summary>
-    public static async Task ShowText(BitmapSource image)
+    /// <param name="owner">A pin, which would otherwise cover the window with the text.</param>
+    public static async Task ShowText(BitmapSource image, Window? owner = null)
     {
         string? text = await ReadText(image);
         if (string.IsNullOrWhiteSpace(text))
         {
             Message.Show(text == null ? T("Windows has no text-recognition language installed. Add one in Settings, Time & language, Language & region.")
-                : T("No text found in this picture."), System.Windows.Forms.TaskDialogIcon.Information);
+                : T("No text found in this picture."), System.Windows.Forms.TaskDialogIcon.Information, owner);
             return;
         }
         var box = new TextBox { Text = text, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalContentAlignment = VerticalAlignment.Top, FlowDirection = IsRightToLeft(text) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight };
@@ -181,7 +215,7 @@ static class ImageActions
         DockPanel.SetDock(copy, Dock.Bottom);
         var window = new Window
         {
-            Title = T("Text in picture"), Width = 480, Height = 360, WindowStartupLocation = WindowStartupLocation.CenterScreen,
+            Owner = owner, Title = T("Text in picture"), Width = 480, Height = 360, WindowStartupLocation = WindowStartupLocation.CenterScreen,
             Content = new DockPanel { Margin = new Thickness(16), FlowDirection = Lang.Current.Flow, Children = { copy, box } },
         };
         copy.Click += (_, _) => { if (ToClipboard(() => Clipboard.SetDataObject(box.Text, true))) window.Close(); };

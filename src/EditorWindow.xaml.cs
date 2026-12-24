@@ -41,7 +41,7 @@ sealed partial class EditorWindow : Window
     static readonly Dictionary<Key, Tool> ToolKeys = new()
     {
         [Key.V] = Tool.Move, [Key.M] = Tool.Select, [Key.N] = Tool.Number, [Key.L] = Tool.Lasso, [Key.P] = Tool.Pencil, [Key.B] = Tool.Brush, [Key.C] = Tool.Calligraphy, [Key.H] = Tool.Highlighter,
-        [Key.A] = Tool.Airbrush, [Key.E] = Tool.Eraser, [Key.G] = Tool.Fill, [Key.I] = Tool.Picker, [Key.T] = Tool.Text, [Key.S] = Tool.Shape, [Key.Z] = Tool.Zoom,
+        [Key.A] = Tool.Airbrush, [Key.E] = Tool.Eraser, [Key.G] = Tool.Fill, [Key.I] = Tool.Picker, [Key.T] = Tool.Text, [Key.S] = Tool.Shape, [Key.R] = Tool.Redact, [Key.Z] = Tool.Zoom,
     };
 
     string? path;
@@ -89,13 +89,6 @@ sealed partial class EditorWindow : Window
             button.SetBinding(ToolTipProperty, Bind(Shapes.Name(kind)));
             ShapeGallery.Children.Add(button);
         }
-        foreach (var (code, name) in Choices)
-        {
-            var item = new MenuItem { Header = name, Tag = code, IsCheckable = true };
-            if (code == null) item.SetBinding(HeaderedItemsControl.HeaderProperty, Bind("Same as Windows"));
-            item.Click += (_, _) => Lang.Choice = code;
-            LanguageButton.ContextMenu.Items.Add(item);
-        }
         // Icon fonts have no letters, so text in them would be empty boxes.
         FontBox.ItemsSource = Fonts.SystemFontFamilies.Select(f => f.Source).Where(f => !f.Contains("Icons") && !f.Contains("MDL2")).Order().ToList();
         FontBox.SelectedItem = Paper.Font.Family;
@@ -140,7 +133,6 @@ sealed partial class EditorWindow : Window
         PickColor(Paper.Color1, false);
         PickColor(Paper.Color2, true);
         syncing = false;
-        foreach (MenuItem item in LanguageButton.ContextMenu.Items) item.IsChecked = (string?)item.Tag == Lang.Choice;
         ShowShortcut();
         ShowStroke();
         // The arrows of closed groups change sides with the language, and the rows would not notice that.
@@ -151,11 +143,7 @@ sealed partial class EditorWindow : Window
     }
 
     /// <summary>Shows the keys that start a snip.</summary>
-    public void ShowShortcut()
-    {
-        HintStatus.Text = HotkeyHint;
-        ShortcutItem.InputGestureText = App.HotkeyName == null ? "" : Keys(App.HotkeyName);
-    }
+    public void ShowShortcut() => HintStatus.Text = HotkeyHint;
 
     static string HotkeyHint => App.HotkeyName == null ? T("Click the tray icon to snip.") : T("Press {0} anywhere to snip", Keys(App.HotkeyName));
 
@@ -242,7 +230,7 @@ sealed partial class EditorWindow : Window
             if (ImageActions.SaveAs(Doc, this, path) is not { } chosen) return false;
             path = chosen;
         }
-        else if (!ImageActions.SaveTo(Doc, path)) return false;
+        else if (!ImageActions.SaveTo(Doc, path, this)) return false;
         blank = false;
         kept = true;
         Doc.MarkSaved();
@@ -299,6 +287,14 @@ sealed partial class EditorWindow : Window
     void ShowStyleOf(Mark mark)
     {
         if (mark.Image != null) return;
+        if (mark.IsCover)
+        {
+            // The color stays that of the pen, or the next stroke would be black.
+            Paper.Cover = mark.Cover;
+            foreach (var button in Covers.Children.OfType<RadioButton>()) button.IsChecked = Equals(button.Tag, mark.Cover);
+            ShowOptions();
+            return;
+        }
         syncing = true;
         PickColor(mark.Color, false);
         Paper.StrokeOpacity = mark.Opacity;
@@ -336,6 +332,9 @@ sealed partial class EditorWindow : Window
         ArrangeOptions.Visibility = If(Paper.Tool == Tool.Move);
         AlignButtons.IsEnabled = Fields.IsEnabled = marks.Count > 0;
         SpreadXButton.IsEnabled = SpreadYButton.IsEnabled = Paper.CanDistribute;
+        RedactOptions.Visibility = If(Fits(Tool.Redact, m => m.IsCover));
+        // Size and opacity do nothing to a redacted area.
+        StrokeOptions.Visibility = If(marks.Count == 0 ? Paper.Tool != Tool.Redact : !marks.TrueForAll(m => m.IsCover));
         NumberOptions.Visibility = If(Paper.Tool == Tool.Number);
         // The gallery is for new shapes only.
         ShapeGallery.Visibility = If(Paper.Tool == Tool.Shape);
@@ -444,6 +443,12 @@ sealed partial class EditorWindow : Window
         if (syncing) return;
         Paper.Commit();
         Paper.Shape = (ShapeKind)((FrameworkElement)e.OriginalSource).Tag;
+    }
+
+    void Cover_Click(object sender, RoutedEventArgs e)
+    {
+        Paper.Cover = (Cover)((FrameworkElement)e.OriginalSource).Tag;
+        Paper.ApplyStyle(m => m.Cover = Paper.Cover, "cover", m => m.IsCover);
     }
 
     void ShapeStyle_Click(object sender, RoutedEventArgs e)
@@ -807,6 +812,8 @@ sealed partial class EditorWindow : Window
                 Doc.Arrange(Paper.Color2);
                 ZoomToShow();
                 break;
+            case "NoGuides": Doc.SetGuides([]); break;
+            case "Permanent": Doc.MakePermanent(); break;
             default: Paper.Align(Enum.Parse<Side>(command)); break;
         }
     }
@@ -816,6 +823,8 @@ sealed partial class EditorWindow : Window
         "Group" => Doc.CanGroup,
         "Ungroup" => Doc.Selection.Any(i => Doc.Layers[i].Group != null),
         "Collage" => Doc.CanArrange,
+        "NoGuides" => Doc.Guides.Count > 0,
+        "Permanent" => Doc.HasCovers,
         "SpreadX" or "SpreadY" => Paper.CanDistribute,
         "Delete" or "Front" or "Back" or "Up" or "Down" => Doc.Layers.Count > 1,
         "Lock" or "Unlock" or "Add" or "Rename" or "Duplicate" => true,
@@ -884,23 +893,15 @@ sealed partial class EditorWindow : Window
         LeftRuler.Show(Paper.TranslatePoint(default, LeftRuler).Y, scale, Paper.Pointer?.Y);
     }
 
-    void ViewMenu_Opened(object sender, RoutedEventArgs e)
+    /// <summary>Switches a helper on or off in all editors, and remembers it.</summary>
+    internal static void SetAid(Aids aid, bool on)
     {
-        foreach (var item in ((ContextMenu)sender).Items.OfType<MenuItem>())
-        {
-            if (item.IsCheckable) item.IsChecked = View.HasFlag(Enum.Parse<Aids>((string)item.Tag));
-            else item.IsEnabled = Doc.Guides.Count > 0;
-        }
+        View = on ? View | aid : View & ~aid;
+        Registry.SetValue(SettingsKey, "View", (int)View);
+        foreach (var editor in Application.Current.Windows.OfType<EditorWindow>()) editor.ShowView();
     }
 
-    void View_Click(object sender, RoutedEventArgs e)
-    {
-        var item = (MenuItem)e.OriginalSource;
-        if (!item.IsCheckable) { Doc.SetGuides([]); return; }
-        View ^= Enum.Parse<Aids>((string)item.Tag);
-        ShowView();
-        Registry.SetValue(SettingsKey, "View", (int)View);
-    }
+    void Settings_Click(object sender, RoutedEventArgs e) => App.Current.ShowSettings(this);
 
     // ---- Editing -----------------------------------------------------------------------------------------------
 
@@ -971,6 +972,12 @@ sealed partial class EditorWindow : Window
     async void Text_Click(object sender, RoutedEventArgs e) => await ImageActions.ShowText(Paper.Copy());
     void Search_Click(object sender, RoutedEventArgs e) => ImageActions.SearchWeb(Paper.Copy());
     async void Share_Click(object sender, RoutedEventArgs e) => await ImageActions.Share(Paper.Copy(), this);
+
+    void Pin_Click(object sender, RoutedEventArgs e)
+    {
+        Paper.Commit();
+        App.Current.Pin(new PaintDocument(Doc.Width, Doc.Height, Doc.Layers));
+    }
     void Print_Click(object sender, RoutedEventArgs e) => ImageActions.Print(Paper.Copy());
 
     // ---- Snipping ----------------------------------------------------------------------------------------------
@@ -994,7 +1001,7 @@ sealed partial class EditorWindow : Window
         // Only straight areas can be recorded.
         if (video && !OverlayWindow.CanRecord(snip)) snip = SnipMode.Rectangle;
         (PhotoButton.IsChecked, VideoButton.IsChecked) = (!video, video);
-        foreach (var item in ModeButton.ContextMenu.Items.OfType<MenuItem>().Where(i => i != ShortcutItem))
+        foreach (var item in ModeButton.ContextMenu.Items.OfType<MenuItem>())
         {
             var mode = Enum.Parse<SnipMode>((string)item.Tag);
             item.IsChecked = mode == snip;
@@ -1005,13 +1012,6 @@ sealed partial class EditorWindow : Window
         NoDelay.Visibility = If(delay == 0);
         DelayText.Visibility = If(delay > 0);
         DelayText.Text = Ltr($"{delay} s");
-    }
-
-    void Shortcut_Click(object sender, RoutedEventArgs e)
-    {
-        // It is not one of the modes above it.
-        e.Handled = true;
-        App.Current.ChangeShortcut(this);
     }
 
     void Media_Click(object sender, RoutedEventArgs e)

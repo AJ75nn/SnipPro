@@ -9,7 +9,10 @@ using System.Windows.Media.Imaging;
 
 namespace SnipPro;
 
-enum Tool { Move, Select, Lasso, Pencil, Brush, Calligraphy, Highlighter, Airbrush, Eraser, Fill, Picker, Text, Shape, Number, Zoom }
+enum Tool { Move, Select, Lasso, Pencil, Brush, Calligraphy, Highlighter, Airbrush, Eraser, Fill, Picker, Text, Shape, Number, Zoom, Redact }
+
+/// <summary>How a redacted area hides what lies below it. Pixelate and Blur are for looks: what is left of a text can sometimes be guessed.</summary>
+enum Cover { Solid, Pixelate, Blur }
 
 enum ShapeKind
 {
@@ -51,12 +54,19 @@ sealed class Mark
     /// <summary>Width at which text goes on in the next line. Null makes the box as wide as the text.</summary>
     public double? Wrap;
 
+    /// <summary>Only for a redacted area.</summary>
+    public Cover Cover;
+
     [JsonIgnore] public bool IsText => Tool == Tool.Text && Image == null;
     [JsonIgnore] public bool IsNumber => Tool == Tool.Number && Image == null;
     /// <summary>Edited by dragging its points instead of a box around it.</summary>
     [JsonIgnore] public bool HasPointHandles => Image == null && Tool == Tool.Shape && Shape is ShapeKind.Line or ShapeKind.Arrow or ShapeKind.Curve or ShapeKind.Polygon;
+    /// <summary>A redacted area.</summary>
+    [JsonIgnore] public bool IsCover => Tool == Tool.Redact && Image == null;
+    /// <summary>Made by dragging from one point to another.</summary>
+    [JsonIgnore] public bool IsSpanned => IsCover || Tool == Tool.Shape && Image == null;
     /// <summary>Drawn into its box, as opposed to along its points.</summary>
-    bool IsBoxed => Image != null || IsText || IsNumber || (Tool == Tool.Shape && !HasPointHandles);
+    bool IsBoxed => Image != null || IsText || IsNumber || IsCover || (Tool == Tool.Shape && !HasPointHandles);
 
     /// <summary>A placed picture or window, as opposed to pixels that were painted, such as fills and airbrush strokes.</summary>
     [JsonIgnore] public bool IsPicture => Image != null && Tool == Tool.Move;
@@ -71,6 +81,9 @@ sealed class Mark
         Tool = Tool.Number, Text = label, Color = color, Opacity = opacity, Series = series, Size = diameter,
         Points = [centre - new Vector(diameter, diameter) / 2, centre + new Vector(diameter, diameter) / 2],
     };
+
+    /// <summary>A redacted area. It starts out black, whatever color the pen has.</summary>
+    public static Mark Redaction(Cover cover, Point at) => new() { Tool = Tool.Redact, Shape = ShapeKind.Rectangle, Cover = cover, Color = Colors.Black, Points = [at, at] };
 
     public Mark Clone()
     {
@@ -149,6 +162,17 @@ sealed class Mark
         // A turned box would have to be slanted to follow uneven scaling. It keeps its proportions and only its middle follows exactly.
         var middle = Middle(Frame);
         var size = IsText ? m.Frame.Size : new Size(Frame.Width * even, Frame.Height * even);
+        if (IsCover)
+        {
+            // Large enough for the slanted shape, or what it hides would stick out.
+            Vector From(Point corner)
+            {
+                var (at, center) = (Spin(corner, Angle, middle), new Point(middle.X * x, middle.Y * y));
+                return Spin(new Point(at.X * x, at.Y * y), -Angle, center) - center;
+            }
+            var (a, b) = (From(Frame.TopLeft), From(Frame.TopRight));
+            size = new Size(2 * Math.Max(Math.Abs(a.X), Math.Abs(b.X)), 2 * Math.Max(Math.Abs(a.Y), Math.Abs(b.Y)));
+        }
         m.SetCorners(new Point(middle.X * x - size.Width / 2, middle.Y * y - size.Height / 2), size);
     });
 
@@ -214,6 +238,33 @@ sealed class Mark
         }
     }
 
+    /// <summary>The bounds with room for outlines, which reach past the points they run through.</summary>
+    [JsonIgnore]
+    public Rect Extent
+    {
+        get
+        {
+            if (IsCover) return CoveredShape.Bounds;
+            var own = Bounds;
+            if (Image == null && !IsText && !IsNumber) own.Inflate(Size * 2 + 8, Size * 2 + 8);
+            return own;
+        }
+    }
+
+    /// <summary>What a redacted area hides, before it is turned: always whole pixels, or the ones at its edges would shine through.</summary>
+    [JsonIgnore]
+    public Rect Covered
+    {
+        get
+        {
+            var frame = Frame;
+            return Angle != 0 ? Rect.Inflate(frame, 1, 1)
+                : new Rect(new Point(Math.Floor(frame.Left), Math.Floor(frame.Top)), new Point(Math.Ceiling(frame.Right), Math.Ceiling(frame.Bottom)));
+        }
+    }
+
+    [JsonIgnore] public Geometry CoveredShape => new RectangleGeometry(Covered) { Transform = Angle == 0 ? Transform.Identity : TurnTransform() };
+
     /// <summary>Where the first corner of the frame lies on the paper.</summary>
     [JsonIgnore] public Point Corner => Spin(Frame.TopLeft, Angle, Middle(Frame));
 
@@ -253,6 +304,7 @@ sealed class Mark
     public void Draw(DrawingContext dc)
     {
         if (Points.Count == 0) return;
+        if (IsCover) { DrawCover(dc, null); return; }
         var brush = new SolidColorBrush(Color);
         // The group opacity keeps a stroke even where it crosses itself.
         dc.PushOpacity(Tool == Tool.Highlighter ? Opacity * 0.4 : Opacity);
@@ -275,6 +327,20 @@ sealed class Mark
         dc.Pop();
     }
 
+    /// <summary>Draws a redacted area. All opacities are ignored here, because each of them would let through what it is meant to hide.</summary>
+    /// <param name="look">The few colors that are left of what lies below. Without them the area is plain, so whoever does not know what is below can't give it away.</param>
+    public void DrawCover(DrawingContext dc, BitmapSource? look)
+    {
+        if (Angle != 0) dc.PushTransform(TurnTransform());
+        dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(Color.R, Color.G, Color.B)), null, Covered);
+        if (look != null)
+        {
+            Imaging.DrawScaled(dc, look, Covered, BitmapScalingMode.NearestNeighbor);
+            if (Cover == Cover.Blur) Imaging.DrawScaled(dc, look, Covered, BitmapScalingMode.HighQuality);
+        }
+        if (Angle != 0) dc.Pop();
+    }
+
     RotateTransform TurnTransform() => new(Angle, Middle(Frame).X, Middle(Frame).Y);
 
     /// <summary>Draws box content, turned and mirrored as asked.</summary>
@@ -288,7 +354,7 @@ sealed class Mark
             dc.PushTransform(new MatrixTransform(Pose(box, size)));
             box = new Rect(size);
         }
-        if (Image != null && Angle != 0) Imaging.DrawSmooth(dc, Image, box);
+        if (Image != null && Angle != 0) Imaging.DrawScaled(dc, Image, box, BitmapScalingMode.HighQuality);
         else if (Image != null) dc.DrawImage(Image, box);
         // WPF starts right-to-left text at its right end, but only when no width is set.
         else if (IsText) dc.DrawText(Layout(), IsRightToLeft(Text) && Wrap == null ? box.TopRight : box.TopLeft);
@@ -392,7 +458,7 @@ sealed class Mark
     {
         if (Points.Count == 0) return false;
         p = Unturned(p);
-        if (Image != null || IsText || IsNumber) return Frame.Contains(p);
+        if (Image != null || IsText || IsNumber || IsCover) return Frame.Contains(p);
         if (Tool == Tool.Shape)
         {
             var geometry = PosedGeometry();
