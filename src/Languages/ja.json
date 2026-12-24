@@ -281,5 +281,16 @@
   "Drag into another program": "ほかのプログラムにドラッグ",
   "The wheel changes the size, {0}+wheel fades it. Double-click edits, the middle button closes.": "ホイールでサイズ、{0}+ホイールで透明度を変更します。ダブルクリックで編集、中央ボタンで閉じます。",
   "Unlock the pins": "ピン留めのロックを解除",
-  "Close all pins": "ピン留めをすべて閉じる"
+  "Close all pins": "ピン留めをすべて閉じる",
+  "Redact": "墨消し",
+  "Redact: hide private parts": "墨消し: 見せたくない部分を隠す",
+  "Solid color": "塗りつぶし",
+  "Pixelate": "モザイク",
+  "Blur": "ぼかし",
+  "Solid is the safe choice. Text that is pixelated or blurred can sometimes be recovered.": "安全なのは塗りつぶしです。モザイクやぼかしをかけた文字は復元されることがあります。",
+  "This project still holds what lies under the redacted areas. Anyone who opens it can move them away.": "このプロジェクトには、墨消しした部分の下の内容がまだ残っています。開いた人は墨消しを動かせます。",
+  "Make permanent": "完全に消す",
+  "Keep editable": "編集可能なまま保存",
+  "Make redacted areas permanent": "墨消しした部分を完全に消す",
+  "Redacted areas can't be erased. Make them smaller or delete them.": "墨消しした部分は消しゴムで消せません。小さくするか削除してください。"
 }

@@ -41,7 +41,7 @@ sealed partial class EditorWindow : Window
     static readonly Dictionary<Key, Tool> ToolKeys = new()
     {
         [Key.V] = Tool.Move, [Key.M] = Tool.Select, [Key.N] = Tool.Number, [Key.L] = Tool.Lasso, [Key.P] = Tool.Pencil, [Key.B] = Tool.Brush, [Key.C] = Tool.Calligraphy, [Key.H] = Tool.Highlighter,
-        [Key.A] = Tool.Airbrush, [Key.E] = Tool.Eraser, [Key.G] = Tool.Fill, [Key.I] = Tool.Picker, [Key.T] = Tool.Text, [Key.S] = Tool.Shape, [Key.Z] = Tool.Zoom,
+        [Key.A] = Tool.Airbrush, [Key.E] = Tool.Eraser, [Key.G] = Tool.Fill, [Key.I] = Tool.Picker, [Key.T] = Tool.Text, [Key.S] = Tool.Shape, [Key.R] = Tool.Redact, [Key.Z] = Tool.Zoom,
     };
 
     string? path;
@@ -230,7 +230,7 @@ sealed partial class EditorWindow : Window
             if (ImageActions.SaveAs(Doc, this, path) is not { } chosen) return false;
             path = chosen;
         }
-        else if (!ImageActions.SaveTo(Doc, path)) return false;
+        else if (!ImageActions.SaveTo(Doc, path, this)) return false;
         blank = false;
         kept = true;
         Doc.MarkSaved();
@@ -287,6 +287,14 @@ sealed partial class EditorWindow : Window
     void ShowStyleOf(Mark mark)
     {
         if (mark.Image != null) return;
+        if (mark.IsCover)
+        {
+            // The color stays that of the pen, or the next stroke would be black.
+            Paper.Cover = mark.Cover;
+            foreach (var button in Covers.Children.OfType<RadioButton>()) button.IsChecked = Equals(button.Tag, mark.Cover);
+            ShowOptions();
+            return;
+        }
         syncing = true;
         PickColor(mark.Color, false);
         Paper.StrokeOpacity = mark.Opacity;
@@ -324,6 +332,9 @@ sealed partial class EditorWindow : Window
         ArrangeOptions.Visibility = If(Paper.Tool == Tool.Move);
         AlignButtons.IsEnabled = Fields.IsEnabled = marks.Count > 0;
         SpreadXButton.IsEnabled = SpreadYButton.IsEnabled = Paper.CanDistribute;
+        RedactOptions.Visibility = If(Fits(Tool.Redact, m => m.IsCover));
+        // Size and opacity do nothing to a redacted area.
+        StrokeOptions.Visibility = If(marks.Count == 0 ? Paper.Tool != Tool.Redact : !marks.TrueForAll(m => m.IsCover));
         NumberOptions.Visibility = If(Paper.Tool == Tool.Number);
         // The gallery is for new shapes only.
         ShapeGallery.Visibility = If(Paper.Tool == Tool.Shape);
@@ -432,6 +443,12 @@ sealed partial class EditorWindow : Window
         if (syncing) return;
         Paper.Commit();
         Paper.Shape = (ShapeKind)((FrameworkElement)e.OriginalSource).Tag;
+    }
+
+    void Cover_Click(object sender, RoutedEventArgs e)
+    {
+        Paper.Cover = (Cover)((FrameworkElement)e.OriginalSource).Tag;
+        Paper.ApplyStyle(m => m.Cover = Paper.Cover, "cover", m => m.IsCover);
     }
 
     void ShapeStyle_Click(object sender, RoutedEventArgs e)
@@ -796,6 +813,7 @@ sealed partial class EditorWindow : Window
                 ZoomToShow();
                 break;
             case "NoGuides": Doc.SetGuides([]); break;
+            case "Permanent": Doc.MakePermanent(); break;
             default: Paper.Align(Enum.Parse<Side>(command)); break;
         }
     }
@@ -806,6 +824,7 @@ sealed partial class EditorWindow : Window
         "Ungroup" => Doc.Selection.Any(i => Doc.Layers[i].Group != null),
         "Collage" => Doc.CanArrange,
         "NoGuides" => Doc.Guides.Count > 0,
+        "Permanent" => Doc.HasCovers,
         "SpreadX" or "SpreadY" => Paper.CanDistribute,
         "Delete" or "Front" or "Back" or "Up" or "Down" => Doc.Layers.Count > 1,
         "Lock" or "Unlock" or "Add" or "Rename" or "Duplicate" => true,

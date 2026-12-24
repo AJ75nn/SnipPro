@@ -281,5 +281,16 @@
   "Drag into another program": "Arrastar para outro programa",
   "The wheel changes the size, {0}+wheel fades it. Double-click edits, the middle button closes.": "A roda muda o tamanho, {0}+roda deixa transparente. Clique duplo edita, o botão do meio fecha.",
   "Unlock the pins": "Desbloquear as imagens fixadas",
-  "Close all pins": "Fechar todas as imagens fixadas"
+  "Close all pins": "Fechar todas as imagens fixadas",
+  "Redact": "Ocultar",
+  "Redact: hide private parts": "Ocultar: esconder partes privadas",
+  "Solid color": "Cor sólida",
+  "Pixelate": "Pixelar",
+  "Blur": "Desfocar",
+  "Solid is the safe choice. Text that is pixelated or blurred can sometimes be recovered.": "A cor sólida é a opção segura. Às vezes é possível recuperar um texto pixelado ou desfocado.",
+  "This project still holds what lies under the redacted areas. Anyone who opens it can move them away.": "Este projeto ainda contém o que está sob as áreas ocultadas. Qualquer pessoa que o abrir pode movê-las.",
+  "Make permanent": "Tornar permanente",
+  "Keep editable": "Manter editável",
+  "Make redacted areas permanent": "Tornar permanentes as áreas ocultadas",
+  "Redacted areas can't be erased. Make them smaller or delete them.": "As áreas ocultadas não podem ser apagadas com a borracha. Diminua-as ou exclua-as."
 }

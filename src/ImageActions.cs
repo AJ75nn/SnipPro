@@ -111,11 +111,18 @@ static class ImageActions
             DefaultDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),
         };
         if (ProjectFile.Is(path)) dialog.FilterIndex = 2;
-        return (owner == null ? dialog.ShowDialog() : dialog.ShowDialog(owner)) == true && SaveTo(picture, dialog.FileName) ? dialog.FileName : null;
+        return (owner == null ? dialog.ShowDialog() : dialog.ShowDialog(owner)) == true && SaveTo(picture, dialog.FileName, owner) ? dialog.FileName : null;
     }
 
-    public static bool SaveTo(PaintDocument picture, string path)
+    public static bool SaveTo(PaintDocument picture, string path, Window? owner = null)
     {
+        if (ProjectFile.Is(path) && !picture.KeepsHidden && picture.HidesContent)
+            switch (Message.Ask(owner, T("This project still holds what lies under the redacted areas. Anyone who opens it can move them away."), System.Windows.Forms.TaskDialogIcon.Warning, T("Make permanent"), T("Keep editable"), T("Cancel")))
+            {
+                case 0: picture.MakePermanent(); break;
+                case 1: picture.KeepsHidden = true; break;
+                default: return false;
+            }
         try
         {
             if (ProjectFile.Is(path)) ProjectFile.Save(picture, path);

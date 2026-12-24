@@ -281,5 +281,16 @@
   "Drag into another program": "Glisser dans un autre programme",
   "The wheel changes the size, {0}+wheel fades it. Double-click edits, the middle button closes.": "La molette change la taille, {0}+molette la rend transparente. Double-clic pour modifier, bouton du milieu pour fermer.",
   "Unlock the pins": "Déverrouiller les images épinglées",
-  "Close all pins": "Fermer toutes les images épinglées"
+  "Close all pins": "Fermer toutes les images épinglées",
+  "Redact": "Masquer",
+  "Redact: hide private parts": "Masquer : cacher les parties privées",
+  "Solid color": "Couleur unie",
+  "Pixelate": "Pixeliser",
+  "Blur": "Flouter",
+  "Solid is the safe choice. Text that is pixelated or blurred can sometimes be recovered.": "La couleur unie est le choix sûr. Un texte pixelisé ou flouté peut parfois être récupéré.",
+  "This project still holds what lies under the redacted areas. Anyone who opens it can move them away.": "Ce projet contient encore ce qui se trouve sous les zones masquées. Toute personne qui l’ouvre peut les déplacer.",
+  "Make permanent": "Rendre définitif",
+  "Keep editable": "Garder modifiable",
+  "Make redacted areas permanent": "Rendre les zones masquées définitives",
+  "Redacted areas can't be erased. Make them smaller or delete them.": "Les zones masquées ne peuvent pas être gommées. Réduisez-les ou supprimez-les."
 }

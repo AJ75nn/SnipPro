@@ -281,5 +281,16 @@
   "Drag into another program": "다른 프로그램으로 끌기",
   "The wheel changes the size, {0}+wheel fades it. Double-click edits, the middle button closes.": "휠로 크기를, {0}+휠로 투명도를 바꿉니다. 두 번 클릭하면 편집하고 가운데 버튼을 누르면 닫습니다.",
   "Unlock the pins": "고정한 그림 잠금 해제",
-  "Close all pins": "고정한 그림 모두 닫기"
+  "Close all pins": "고정한 그림 모두 닫기",
+  "Redact": "가리기",
+  "Redact: hide private parts": "가리기: 개인 정보 숨기기",
+  "Solid color": "단색",
+  "Pixelate": "모자이크",
+  "Blur": "흐리게",
+  "Solid is the safe choice. Text that is pixelated or blurred can sometimes be recovered.": "단색이 안전합니다. 모자이크나 흐림 처리한 글자는 복원될 수도 있습니다.",
+  "This project still holds what lies under the redacted areas. Anyone who opens it can move them away.": "이 프로젝트에는 가린 부분 아래의 내용이 아직 남아 있습니다. 파일을 여는 사람은 누구나 가린 부분을 옮길 수 있습니다.",
+  "Make permanent": "영구 적용",
+  "Keep editable": "편집 가능하게 유지",
+  "Make redacted areas permanent": "가린 부분 영구 적용",
+  "Redacted areas can't be erased. Make them smaller or delete them.": "가린 부분은 지우개로 지울 수 없습니다. 크기를 줄이거나 삭제하세요."
 }

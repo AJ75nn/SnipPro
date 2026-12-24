@@ -41,6 +41,7 @@ sealed partial class OverlayWindow : Window
 
     static Color color = QuickColors[0];
     static double size = 4;
+    static Cover cover;
 
     /// <summary>The picked area is only going to be recorded, so there is nothing to draw or save.</summary>
     readonly bool record;
@@ -170,8 +171,9 @@ sealed partial class OverlayWindow : Window
 
         var shape = SelectionShape();
         dc.PushClip(shape);
-        for (int i = 0; i < marks.Count; i++) if (i != retyping) (i == picked ? Picked! : marks[i]).Draw(dc);
-        drawing?.Draw(dc);
+        List<Layer> layers = [new("", screen), .. marks.Select((m, i) => i == picked ? Picked! : m).Where((_, i) => i != retyping).Select(m => new Layer("", null, m))];
+        if (drawing != null) layers.Add(new Layer("", null, drawing));
+        PaintDocument.Draw(dc, full, layers);
         dc.Pop();
         dc.DrawGeometry(Dim, null, new GeometryGroup { Children = { new RectangleGeometry(full), shape } });
 
@@ -386,7 +388,7 @@ sealed partial class OverlayWindow : Window
         }
 
         // Without a tool everything can be grabbed. Tools for text and dots grab their own kind, and shapes the picked one, so they can also be drawn over others.
-        int hit = tool is ShapeKind ? Picked?.Hit(p, Reach(p) / 2) == true ? picked : -1 : marks.FindLastIndex(m => tool switch { null => m.Hit(p, Reach(p) / 2), Tool.Text => m.IsText && m.Hit(p, 0), Tool.Number => m.IsNumber && m.Hit(p, 0), _ => false });
+        int hit = tool is ShapeKind or Tool.Redact ? Picked?.Hit(p, Reach(p) / 2) == true ? picked : -1 : marks.FindLastIndex(m => tool switch { null => m.Hit(p, Reach(p) / 2), Tool.Text => m.IsText && m.Hit(p, 0), Tool.Number => m.IsNumber && m.Hit(p, 0), _ => false });
         if (hit >= 0)
         {
             Pick(hit);
@@ -421,7 +423,7 @@ sealed partial class OverlayWindow : Window
                 break;
             default:
                 drag = Drag.Draw;
-                drawing = new Mark { Tool = tool as Tool? ?? Tool.Shape, Shape = tool as ShapeKind? ?? default, Color = color, Points = [p],
+                drawing = tool is Tool.Redact ? Mark.Redaction(cover, p) : new Mark { Tool = tool as Tool? ?? Tool.Shape, Shape = tool as ShapeKind? ?? default, Color = color, Points = [p],
                     Size = tool is Tool.Highlighter ? size * 4 + 6 : size };
                 break;
         }
@@ -472,7 +474,7 @@ sealed partial class OverlayWindow : Window
                 // A click makes a text as wide as what is typed, a drag sets the width.
                 if (p.X - dragStart.X > 20) entry?.Change(m => m.Wrap = p.X - dragStart.X);
                 break;
-            case Drag.Draw when drawing!.Tool == Tool.Shape:
+            case Drag.Draw when drawing!.IsSpanned:
                 drawing.Points = [drawing.Points[0], shift ? Mark.Constrain(drawing.Points[0], p, drawing.Shape) : p];
                 break;
             case Drag.Draw:
@@ -507,7 +509,7 @@ sealed partial class OverlayWindow : Window
         if (drawing is { } drawn)
         {
             drawing = null;
-            if (drawn.Tool != Tool.Shape) Change([.. marks, drawn]);
+            if (!drawn.IsSpanned) Change([.. marks, drawn]);
             else if (drawn.Points.Count > 1 && (drawn.Points[1] - drawn.Points[0]).Length >= 3)
             {
                 Change([.. marks, drawn]);
@@ -527,7 +529,7 @@ sealed partial class OverlayWindow : Window
         int handle = lasso == null ? Box.HandleAt(selection, p, Reach(p)) : -1;
         if (handle >= 0) return Box.CursorFor(handle);
         if (!selection.Contains(p)) return marks.Count == 0 ? Cursors.Cross : Cursors.Arrow;
-        if (tool is ShapeKind && Picked?.Hit(p, Reach(p) / 2) == true) return Cursors.SizeAll;
+        if (tool is ShapeKind or Tool.Redact && Picked?.Hit(p, Reach(p) / 2) == true) return Cursors.SizeAll;
         if (tool != null) return tool is Tool.Text ? Cursors.IBeam : Cursors.Cross;
         return marks.Exists(m => m.Hit(p, Reach(p) / 2)) ? Cursors.Hand : lasso == null ? Cursors.SizeAll : Cursors.Arrow;
     }
@@ -556,6 +558,8 @@ sealed partial class OverlayWindow : Window
     void Pick(int index)
     {
         picked = index;
+        // The pen keeps its own color, or the next arrow would be black.
+        if (marks[index].IsCover) { cover = marks[index].Cover; ShowCover(); return; }
         syncing = true;
         SetPen(marks[index].Color, marks[index] is { IsText: false, IsNumber: false, Tool: not Tool.Highlighter } m ? Math.Clamp(m.Size, 1, 40) : size);
         syncing = false;
@@ -679,9 +683,27 @@ sealed partial class OverlayWindow : Window
             // The label can be changed there, so the panel opens by itself.
             Palette.Visibility = Visibility.Visible;
         }
+        // The kind can be changed there too.
+        if (tool is Tool.Redact) Palette.Visibility = Visibility.Visible;
         NumberOptions.Visibility = tool is Tool.Number ? Visibility.Visible : Visibility.Collapsed;
+        RedactOptions.Visibility = tool is Tool.Redact ? Visibility.Visible : Visibility.Collapsed;
+        SizeText.Visibility = SizeSlider.Visibility = tool is Tool.Redact ? Visibility.Collapsed : Visibility.Visible;
+        ShowCover();
         ShowNext();
         ShowBars();
+        Surface.Focus();
+    }
+
+    void ShowCover()
+    {
+        foreach (var button in Covers.Children.OfType<RadioButton>()) button.IsChecked = Equals(button.Tag, cover);
+    }
+
+    void Cover_Click(object sender, RoutedEventArgs e)
+    {
+        cover = (Cover)((FrameworkElement)e.OriginalSource).Tag;
+        if (Picked is { IsCover: true } && marks[picked] is var old && old.Cover != cover) Change([.. marks.Select(m => m == old ? m.With(x => x.Cover = cover) : m)]);
+        Surface.InvalidateVisual();
         Surface.Focus();
     }
 

@@ -166,6 +166,7 @@
               <MenuItem Header="{local:T 'Unlock'}" Tag="Unlock"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xE785;"/></MenuItem.Icon></MenuItem>
               <Separator/>
               <MenuItem Header="{local:T 'Arrange two or more placed pictures as a collage'}" Tag="Collage"><MenuItem.Icon><Path Style="{StaticResource MenuPath}" Data="M1,1 H8 V11 H1 Z M11,1 H17 V6 H11 Z M11,9 H17 V17 H11 Z M1,14 H8 V17 H1 Z"/></MenuItem.Icon></MenuItem>
+              <MenuItem Header="{local:T 'Make redacted areas permanent'}" Tag="Permanent"><MenuItem.Icon><Path Data="{StaticResource RedactBars}" FlowDirection="LeftToRight" Fill="{Binding Path=(TextElement.Foreground), RelativeSource={RelativeSource Self}}" Stretch="Uniform" Width="15"/></MenuItem.Icon></MenuItem>
               <MenuItem Header="{local:T 'Remove all guides'}" Tag="NoGuides"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xE74D;"/></MenuItem.Icon></MenuItem>
             </ContextMenu>
           </Button.ContextMenu>
@@ -246,6 +247,9 @@
               <TextBlock Text="1" FontFamily="Segoe UI" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
             </Grid>
           </RadioButton>
+          <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:Tool.Redact}" ToolTip="{local:T 'Redact: hide private parts', Keys='R'}">
+            <Path Data="{StaticResource RedactBars}" FlowDirection="LeftToRight" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+          </RadioButton>
           <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:Tool.Zoom}" Content="&#xE71E;" ToolTip="{local:T 'Magnifier ({0}). Right-click zooms out', Keys='Z'}"/>
         </StackPanel>
       </ScrollViewer>
@@ -292,16 +296,18 @@
           </DockPanel>
           <UniformGrid x:Name="Palette" Columns="10" Margin="0,8,0,0"/>
 
-          <DockPanel Margin="0,12,0,0">
-            <TextBlock x:Name="SizeText" DockPanel.Dock="Right" Style="{StaticResource Small}"/>
-            <TextBlock Text="{local:T 'Size'}" Style="{StaticResource Small}"/>
-          </DockPanel>
-          <Slider x:Name="SizeSlider" Minimum="1" Maximum="100" Value="5" IsMoveToPointEnabled="True" ValueChanged="Stroke_Changed" AutomationProperties.Name="{local:T 'Size'}"/>
-          <DockPanel>
-            <TextBlock x:Name="OpacityText" DockPanel.Dock="Right" Style="{StaticResource Small}"/>
-            <TextBlock Text="{local:T 'Opacity'}" Style="{StaticResource Small}"/>
-          </DockPanel>
-          <Slider x:Name="OpacitySlider" Minimum="5" Maximum="100" Value="100" IsMoveToPointEnabled="True" ValueChanged="Stroke_Changed" AutomationProperties.Name="{local:T 'Opacity'}"/>
+          <StackPanel x:Name="StrokeOptions">
+            <DockPanel Margin="0,12,0,0">
+              <TextBlock x:Name="SizeText" DockPanel.Dock="Right" Style="{StaticResource Small}"/>
+              <TextBlock Text="{local:T 'Size'}" Style="{StaticResource Small}"/>
+            </DockPanel>
+            <Slider x:Name="SizeSlider" Minimum="1" Maximum="100" Value="5" IsMoveToPointEnabled="True" ValueChanged="Stroke_Changed" AutomationProperties.Name="{local:T 'Size'}"/>
+            <DockPanel>
+              <TextBlock x:Name="OpacityText" DockPanel.Dock="Right" Style="{StaticResource Small}"/>
+              <TextBlock Text="{local:T 'Opacity'}" Style="{StaticResource Small}"/>
+            </DockPanel>
+            <Slider x:Name="OpacitySlider" Minimum="5" Maximum="100" Value="100" IsMoveToPointEnabled="True" ValueChanged="Stroke_Changed" AutomationProperties.Name="{local:T 'Opacity'}"/>
+          </StackPanel>
 
           <StackPanel x:Name="ShapeOptions">
             <TextBlock Text="{local:T 'Shape'}" Style="{StaticResource Heading}"/>
@@ -323,6 +329,15 @@
             </StackPanel>
           </StackPanel>
 
+          <StackPanel x:Name="RedactOptions">
+            <TextBlock Text="{local:T 'Redact'}" Style="{StaticResource Heading}"/>
+            <StackPanel x:Name="Covers" ButtonBase.Click="Cover_Click">
+              <RadioButton Content="{local:T 'Solid color'}" Tag="{x:Static local:Cover.Solid}" HorizontalAlignment="Stretch" IsChecked="True"/>
+              <RadioButton Content="{local:T 'Pixelate'}" Tag="{x:Static local:Cover.Pixelate}" HorizontalAlignment="Stretch"/>
+              <RadioButton Content="{local:T 'Blur'}" Tag="{x:Static local:Cover.Blur}" HorizontalAlignment="Stretch"/>
+            </StackPanel>
+            <TextBlock Text="{local:T 'Solid is the safe choice. Text that is pixelated or blurred can sometimes be recovered.'}" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+          </StackPanel>
           <StackPanel x:Name="NumberOptions">
             <TextBlock Text="{local:T 'Numbered dots'}" Style="{StaticResource Heading}"/>
             <TextBlock Text="{local:T 'Next label'}" Style="{StaticResource Small}" Margin="0,0,0,4"/>

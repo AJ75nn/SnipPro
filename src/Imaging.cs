@@ -42,11 +42,13 @@ static class Imaging
         return bmp;
     }
 
-    /// <summary>Draws a picture that is turned by an odd angle, where the sharp pixels wanted everywhere else would give jagged edges.</summary>
-    public static void DrawSmooth(DrawingContext dc, BitmapSource image, Rect box)
+    /// <summary>
+    /// Draws a picture with a scaling of its own, such as one turned by an odd angle, where the sharp pixels wanted everywhere else would give jagged edges.
+    /// </summary>
+    public static void DrawScaled(DrawingContext dc, BitmapSource image, Rect box, BitmapScalingMode mode)
     {
         var drawing = new DrawingGroup();
-        RenderOptions.SetBitmapScalingMode(drawing, BitmapScalingMode.HighQuality);
+        RenderOptions.SetBitmapScalingMode(drawing, mode);
         using (var inner = drawing.Open()) inner.DrawImage(image, box);
         dc.DrawDrawing(drawing);
     }

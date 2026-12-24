@@ -281,5 +281,16 @@
   "Drag into another program": "拖到其他程序中",
   "The wheel changes the size, {0}+wheel fades it. Double-click edits, the middle button closes.": "滚轮调整大小，{0}+滚轮调整透明度。双击可编辑，按中键关闭。",
   "Unlock the pins": "解锁固定的图片",
-  "Close all pins": "关闭所有固定的图片"
+  "Close all pins": "关闭所有固定的图片",
+  "Redact": "遮盖",
+  "Redact: hide private parts": "遮盖：隐藏隐私内容",
+  "Solid color": "纯色",
+  "Pixelate": "马赛克",
+  "Blur": "模糊",
+  "Solid is the safe choice. Text that is pixelated or blurred can sometimes be recovered.": "纯色最安全。打了马赛克或模糊处理的文字有时可以被还原。",
+  "This project still holds what lies under the redacted areas. Anyone who opens it can move them away.": "此项目仍保留着遮盖区域下方的内容。任何打开它的人都可以移开遮盖。",
+  "Make permanent": "永久遮盖",
+  "Keep editable": "保持可编辑",
+  "Make redacted areas permanent": "使遮盖区域永久生效",
+  "Redacted areas can't be erased. Make them smaller or delete them.": "遮盖区域无法用橡皮擦擦除。请缩小或删除它们。"
 }

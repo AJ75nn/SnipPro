@@ -281,5 +281,16 @@
   "Drag into another program": "کشیدن به برنامه‌ای دیگر",
   "The wheel changes the size, {0}+wheel fades it. Double-click edits, the middle button closes.": "چرخ ماوس اندازه را تغییر می‌دهد و {0}+چرخ آن را کم‌رنگ می‌کند. دوبار کلیک برای ویرایش، دکمهٔ وسط برای بستن.",
   "Unlock the pins": "باز کردن قفل تصویرهای سنجاق‌شده",
-  "Close all pins": "بستن همهٔ تصویرهای سنجاق‌شده"
+  "Close all pins": "بستن همهٔ تصویرهای سنجاق‌شده",
+  "Redact": "پوشاندن",
+  "Redact: hide private parts": "پوشاندن: پنهان کردن بخش‌های خصوصی",
+  "Solid color": "تک‌رنگ",
+  "Pixelate": "شطرنجی",
+  "Blur": "محو",
+  "Solid is the safe choice. Text that is pixelated or blurred can sometimes be recovered.": "تک‌رنگ انتخاب امن است. متنِ شطرنجی یا محو را گاهی می‌توان بازیابی کرد.",
+  "This project still holds what lies under the redacted areas. Anyone who opens it can move them away.": "این پروژه هنوز آنچه را زیر بخش‌های پوشانده است نگه می‌دارد. هر کس آن را باز کند می‌تواند پوشش‌ها را کنار بزند.",
+  "Make permanent": "همیشگی کردن",
+  "Keep editable": "قابل ویرایش بماند",
+  "Make redacted areas permanent": "همیشگی کردن بخش‌های پوشانده",
+  "Redacted areas can't be erased. Make them smaller or delete them.": "بخش‌های پوشانده را نمی‌توان با پاک‌کن پاک کرد. آن‌ها را کوچک‌تر یا حذف کنید."
 }

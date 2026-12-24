@@ -27,6 +27,7 @@ Snip, annotate and paint in one free Windows app: the quick overlay of Lightshot
 | **Records** | Any area as MP4, without sound |
 | **Annotates** | Arrows, 24 shapes, text, numbered dots, brushes, highlighter, eraser and fill, on the frozen screen or in the editor |
 | **Stays at hand** | Each snip leaves a card in the corner of the screen. Drag it into a mail, a chat or a folder, or pin it on top of all windows |
+| **Hides private parts** | Redact with a solid color, pixels or blur. The pictures you hand out no longer hold what is below |
 | **Keeps it editable** | Every mark is a layer: move, resize, turn, retype, recolor, group or lock it at any time, also after saving as a `.snippro` project |
 | **Lines things up** | Smart guides, rulers, align and distribute, exact sizes |
 | **Reads text** | Copies the words out of a picture, on your computer |

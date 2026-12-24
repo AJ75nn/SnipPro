@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
 using System.Windows;
 using System.Windows.Media;
@@ -141,19 +142,64 @@ sealed class PaintDocument
     }
 
     /// <summary>All visible layers merged.</summary>
-    public BitmapSource Flatten() => flat ??= Merge(now.Layers.Where(l => l.Visible));
+    public BitmapSource Flatten() => flat ??= Imaging.Render(Width, Height, dc => Draw(dc, Area, now.Layers));
 
-    BitmapSource Merge(IEnumerable<Layer> layers) => Imaging.Render(Width, Height, dc =>
+    /// <summary>Draws all visible layers from bottom to top.</summary>
+    public static void Draw(DrawingContext dc, Rect area, IReadOnlyList<Layer> layers)
     {
-        foreach (var layer in layers) Draw(dc, layer);
-    });
+        var looks = LooksOf(area, layers, layers.Count);
+        for (int i = 0; i < layers.Count; i++) if (layers[i].Visible) Draw(dc, area, layers[i], looks[i]);
+    }
 
-    public void Draw(DrawingContext dc, Layer layer)
+    /// <summary>Draws one of the layers. The others are needed because a pixelated or blurred area shows something of what lies below it.</summary>
+    public static void Draw(DrawingContext dc, Rect area, IReadOnlyList<Layer> layers, int index) => Draw(dc, area, layers[index], LooksOf(area, layers, index + 1)[index]);
+
+    static void Draw(DrawingContext dc, Rect area, Layer layer, BitmapSource? look)
     {
+        if (layer.Mark is { IsCover: true } cover) { cover.DrawCover(dc, look); return; }
         dc.PushOpacity(layer.Opacity);
-        if (layer.Image != null) dc.DrawImage(layer.Image, Area);
+        if (layer.Image != null) dc.DrawImage(layer.Image, area);
         else layer.Mark!.Draw(dc);
         dc.Pop();
+    }
+
+    /// <summary>What the pixelated and blurred areas among the first layers show. From bottom to top, because they can lie on each other.</summary>
+    static BitmapSource?[] LooksOf(Rect area, IReadOnlyList<Layer> layers, int count)
+    {
+        var looks = new BitmapSource?[count];
+        for (int i = 0; i < count; i++)
+            if (layers[i].Mark is { IsCover: true, Cover: not Cover.Solid } && (layers[i].Visible || i == count - 1)) looks[i] = LookOf(area, layers, i, looks);
+        return looks;
+    }
+
+    sealed record Look(Rect Box, double Angle, object[] Below, BitmapSource Image);
+    static readonly ConditionalWeakTable<Mark, Look> known = [];
+
+    /// <summary>
+    /// What a pixelated or blurred area shows: one color for each block of what lies below, and no more than that. Kept until something changes.
+    /// </summary>
+    static BitmapSource? LookOf(Rect area, IReadOnlyList<Layer> layers, int index, BitmapSource?[] looks)
+    {
+        var cover = layers[index].Mark!;
+        var (box, extent) = (cover.Covered, cover.Extent);
+        if (box.Width < 1 || box.Height < 1) return null;
+        int[] below = [.. Enumerable.Range(0, index).Where(i => layers[i].Visible && (layers[i].Mark is not { } m || m.Extent.IntersectsWith(extent)))];
+        object[] made = [.. below.SelectMany(i => new object?[] { layers[i].Image, layers[i].Mark, layers[i].Opacity, looks[i] }).Select(x => x ?? "")];
+        if (known.TryGetValue(cover, out var old) && old.Box == box && old.Angle == cover.Angle && old.Below.SequenceEqual(made)) return old.Image;
+
+        // Large blocks, and even larger ones on a large area, or a face could still be recognised.
+        double block = Math.Max(12, Math.Min(box.Width, box.Height) / 8);
+        int columns = Math.Max(1, (int)(box.Width / block)), rows = Math.Max(1, (int)(box.Height / block));
+        // On white, because see-through blocks would show what is below them.
+        var image = Imaging.OnWhite(Imaging.Render(columns, rows, dc =>
+        {
+            dc.PushTransform(new ScaleTransform(columns / box.Width, rows / box.Height));
+            dc.PushTransform(new TranslateTransform(-box.X, -box.Y));
+            dc.PushTransform(new RotateTransform(-cover.Angle, box.X + box.Width / 2, box.Y + box.Height / 2));
+            foreach (int i in below) Draw(dc, area, layers[i], looks[i]);
+        }, smooth: true));
+        known.AddOrUpdate(cover, new Look(box, cover.Angle, made, image));
+        return image;
     }
 
     State WithLayer(int index, Layer layer)
@@ -223,7 +269,8 @@ sealed class PaintDocument
     }
 
     /// <summary>The pixels of a layer. An element is drawn into a picture-sized bitmap.</summary>
-    public BitmapSource PixelsOf(int index) => now.Layers[index].Image ?? Imaging.Render(Width, Height, now.Layers[index].Mark!.Draw);
+    public BitmapSource PixelsOf(int index) => now.Layers[index] is { Image: { } pixels } ? pixels
+        : Imaging.Render(Width, Height, dc => { if (now.Layers[index].Mark is { IsCover: false } mark) mark.Draw(dc); else Draw(dc, Area, now.Layers, index); });
 
     /// <summary>
     /// Gives a layer new pixels. An element stays a movable piece, cut to what is left of it, and disappears when nothing is.
@@ -240,6 +287,13 @@ sealed class PaintDocument
     /// <summary>An element made of the visible part of picture-sized pixels. Null when there is none.</summary>
     static Mark? Piece(BitmapSource image, bool picture) =>
         Imaging.Trim(image) is { } part ? Mark.Picture(part.Image, part.At, picture ? Tool.Move : Tool.Airbrush) : null;
+
+    /// <summary>The pixels of a layer with the redacted areas above it, for a piece that leaves its place below them.</summary>
+    public BitmapSource RedactedPixelsOf(int index) => !Covers.Any(i => i > index) ? PixelsOf(index) : Imaging.Render(Width, Height, dc =>
+    {
+        dc.DrawImage(PixelsOf(index), Area);
+        foreach (int i in Covers.Where(i => i > index)) Draw(dc, Area, now.Layers, i);
+    });
 
     /// <summary>What erased or removed parts leave behind: paper colour on the background, nothing on other layers.</summary>
     public Color Behind(int index, Color paper) => now.Layers[index].Paper ? paper : Colors.Transparent;
@@ -337,7 +391,7 @@ sealed class PaintDocument
         {
             if (l.Paper) dc.DrawRectangle(new SolidColorBrush(paper), null, new Rect(0, 0, width, height));
             dc.PushTransform(new RotateTransform(degrees, width / 2.0, height / 2.0));
-            Imaging.DrawSmooth(dc, l.Image!, Rect.Offset(Area, by));
+            Imaging.DrawScaled(dc, l.Image!, Rect.Offset(Area, by), BitmapScalingMode.HighQuality);
         }), m => m.Rotated(degrees, Mark.Middle(Area)).Moved(by).Settled(), g => g with { At = Math.Round(g.At + (g.Vertical ? by.X : by.Y)) });
     }
 
@@ -569,12 +623,84 @@ sealed class PaintDocument
         int[] which = Selection.Count > 1 ? [.. Selection] : [now.Active - 1, now.Active];
         if (which[0] < 0) return;
         var parts = which.Select(i => now.Layers[i]).ToArray();
-        var pixels = Merge(parts);
+        var pixels = Imaging.Render(Width, Height, dc => { foreach (int i in which) Draw(dc, Area, now.Layers, i); });
+        // Once a redacted area is only pixels, nobody could tell any more that there is something below it.
+        var left = parts.Any(l => l.Mark is { IsCover: true }) ? Emptied(which) : now.Layers;
         var piece = parts.All(l => l.Mark != null) ? Piece(pixels, parts.Any(l => l.Mark!.IsPicture)) : null;
         // Pixels stay at the bottom, or they would cover what lies between. A piece takes the place of the topmost one.
         int place = piece == null ? which[0] : which[^1];
         var merged = parts[0] with { Image = piece == null ? pixels : null, Mark = piece, Opacity = 1, Visible = true, Paper = parts.Any(l => l.Paper), Group = now.Layers[place].Group };
-        Apply(Focus(now with { Layers = [.. now.Layers.Select((l, i) => i == place ? merged : l).Where((_, i) => i == place || !which.Contains(i))] }, place - which.Count(i => i < place)));
+        int gone = Enumerable.Range(0, place).Count(i => which.Contains(i) || left[i] == null);
+        Apply(Focus(now with { Layers = [.. left.Select((l, i) => i == place ? merged : l).Where((l, i) => i == place || l != null && !which.Contains(i))!] }, place - gone));
+    }
+
+    // ---- Redacted areas ----------------------------------------------------------------------------------------
+
+    /// <summary>The user was told that this picture still holds what is redacted, and wants it that way.</summary>
+    public bool KeepsHidden;
+
+    /// <summary>The redacted areas that hide something. One in a hidden layer does not, and what it lies on is in plain sight.</summary>
+    int[] Covers => [.. Enumerable.Range(0, now.Layers.Length).Where(i => now.Layers[i] is { Visible: true, Mark.IsCover: true })];
+    public bool HasCovers => Covers.Length > 0;
+
+    /// <summary>Whether moving a redacted area away would bring something to light, also in a layer that is hidden.</summary>
+    public bool HidesContent => Covers.Any(i => Enumerable.Range(0, i).Any(j => now.Layers[j].Mark is not { IsCover: true } && Holds(now.Layers[j], now.Layers[i].Mark!)));
+
+    /// <summary>Whether a layer has more than one plain color below an area.</summary>
+    bool Holds(Layer layer, Mark cover)
+    {
+        if (layer.Mark?.Extent.IntersectsWith(cover.Extent) == false) return false;
+        var box = Rect.Intersect(cover.Extent, Area);
+        if (box.IsEmpty || Box.ToPixels(box, Width, Height) is not { IsEmpty: false } r) return false;
+        int[] Cut(Action<DrawingContext> draw) => Imaging.Pixels(Imaging.Render(r.Width, r.Height, dc =>
+        {
+            dc.PushTransform(new TranslateTransform(-r.X, -r.Y));
+            dc.PushClip(cover.CoveredShape);
+            draw(dc);
+        }));
+        // Without the opacity of the layer, which can be changed.
+        var pixels = Cut(dc => { if (layer.Mark is { } mark) mark.Draw(dc); else dc.DrawImage(layer.Image!, Area); });
+        int middle = pixels[r.Height / 2 * r.Width + r.Width / 2];
+        // Compared with an area that really is plain, because the edges of a turned one are mixed with nothing.
+        var plain = Cut(dc => dc.DrawImage(Imaging.FromPixels([middle], 1, 1), Area));
+        return pixels.Zip(plain).Any(p => Enumerable.Range(0, 4).Any(c => Math.Abs((p.First >>> c * 8 & 255) - (p.Second >>> c * 8 & 255)) > 2));
+    }
+
+    /// <summary>
+    /// All layers with nothing left below the redacted areas. What lies beside them stays as it is, and so do elements that do not touch them.
+    /// Null stands for a layer that was covered completely.
+    /// </summary>
+    /// <param name="which">Only these areas, or null for all.</param>
+    Layer?[] Emptied(int[]? which = null)
+    {
+        int[] covers = [.. Covers.Where(i => which?.Contains(i) != false)];
+        return [.. now.Layers.Select((layer, i) =>
+        {
+            // What a pixelated area shows comes from the pixels that go now.
+            if (covers.Contains(i) && layer.Mark!.Cover != Cover.Solid) layer = layer with { Mark = Piece(PixelsOf(i), false) ?? layer.Mark, Opacity = 1 };
+            if (layer.Mark is { IsCover: true }) return layer;
+            var above = covers.Where(c => c > i && (layer.Mark == null || now.Layers[c].Mark!.Extent.IntersectsWith(layer.Mark.Extent))).Select(c => now.Layers[c].Mark!.CoveredShape).ToList();
+            if (above.Count == 0) return layer;
+            var hole = new GeometryGroup { FillRule = FillRule.Nonzero, Children = [.. above] };
+            var rest = Imaging.Render(Width, Height, dc =>
+            {
+                dc.PushClip(new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(Area), hole));
+                dc.DrawImage(PixelsOf(i), Area);
+                dc.Pop();
+                dc.DrawGeometry(new SolidColorBrush(Behind(i, Colors.White)), null, hole);
+            });
+            if (layer.Mark is not { } mark) return layer with { Image = rest };
+            // The name of a text is what it says.
+            return Piece(rest, mark.IsPicture) is { } piece ? layer with { Mark = piece, Name = mark.IsText ? FreeName("Cutout") : layer.Name, Named = layer.Named && !mark.IsText } : null;
+        })];
+    }
+
+    /// <summary>Deletes for good what lies below the redacted areas, so that not even a project file holds it.</summary>
+    public void MakePermanent()
+    {
+        if (!HasCovers) return;
+        var left = Emptied();
+        Apply(Focus(now with { Layers = [.. left.OfType<Layer>()] }, left.Take(now.Active + 1).OfType<Layer>().Count() - (left[now.Active] == null ? 0 : 1)));
     }
 
     /// <summary>Joins everything visible into one background and drops hidden layers.</summary>

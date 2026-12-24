@@ -60,6 +60,8 @@
   <Geometry x:Key="ScanText">M1,5 V1 H5 M13,1 H17 V5 M17,13 V17 H13 M5,17 H1 V13 M5,6 H13 M5,9 H13 M5,12 H10</Geometry>
   <!-- A capital A with small feet, as in Paint. -->
   <Geometry x:Key="LetterA">M3.2,16 L8.6,1.5 H9.4 L14.8,16 M5.3,10.8 H12.7 M1.2,16 H5.4 M12.6,16 H16.8</Geometry>
+  <!-- Lines of text with parts blacked out. -->
+  <Geometry x:Key="RedactBars">M1,2.5 H8 V3.7 H1 Z M10,1 H17 V5.200 H10 Z M1,6.900 H11 V11.100 H1 Z M13,8.400 H17 V9.600 H13 Z M1,14.300 H5 V15.500 H1 Z M7,12.800 H17 V17 H7 Z</Geometry>
   <Geometry x:Key="LeftLines">M1,0 V16 M4,3 H14 V7 H4 Z M4,10 H10 V14 H4 Z</Geometry>
   <Geometry x:Key="CenterLines">M8,0 V16 M2,3 H14 V7 H2 Z M4,10 H12 V14 H4 Z</Geometry>
   <Geometry x:Key="RightLines">M15,0 V16 M2,3 H12 V7 H2 Z M6,10 H12 V14 H6 Z</Geometry>

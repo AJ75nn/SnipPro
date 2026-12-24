@@ -59,6 +59,16 @@ Every stroke, shape, text, dot, fill and placed picture is its own layer. Pick i
 - **Eraser, cut and merge** leave a piece that can still be picked and moved, but text and shapes in it can no longer be retyped or restyled. Merging onto the background makes it part of the background.
 - **Save as a SnipPro project (`.snippro`)** to keep everything editable. PNG, JPEG, BMP, GIF and TIFF hold one flat picture.
 
+### Redact
+
+The redact tool (**R** in the editor, the bars on the overlay) hides private parts. Drag over them. The area stays an element that can be moved, sized, turned or deleted, and it hides whatever lies below it.
+
+- **Solid color** is the safe choice and starts out black. **Pixelate** and **Blur** are for faces and looks: text hidden that way can sometimes be recovered.
+- The opacity sliders have no effect on it, so nothing shines through.
+- Pictures you copy, save, share, print, drag out or pin only hold what you see. This also goes for a picked picture that a redacted area lies on.
+- **A SnipPro project keeps what is below**, or you could not edit it any more. SnipPro asks when you save one. **Make permanent** deletes the covered parts from every layer, hidden ones too, and leaves the rest editable. It is also in the arrange menu.
+- A long page and a video are taken from the live screen, so nothing you drew on the overlay is in them. Redact a long page in the editor, where it opens.
+
 ### Several at once
 
 | | |
@@ -89,4 +99,4 @@ The texts are in `src\Languages`, one file per language with the English text on
 
 ## Privacy
 
-Nothing is uploaded. The Google Lens button copies the picture and opens the Lens page, where you paste it yourself.
+Nothing is uploaded. Redacted areas are not in the pictures you hand out; read [Redact](#redact) before you share a project. The Google Lens button copies the picture and opens the Lens page, where you paste it yourself.

@@ -281,5 +281,16 @@
   "Drag into another program": "اسحب إلى برنامج آخر",
   "The wheel changes the size, {0}+wheel fades it. Double-click edits, the middle button closes.": "عجلة الفأرة تغيّر الحجم، و{0} مع العجلة يزيد الشفافية. النقر المزدوج للتعديل، والزر الأوسط للإغلاق.",
   "Unlock the pins": "إلغاء قفل الصور المثبتة",
-  "Close all pins": "إغلاق كل الصور المثبتة"
+  "Close all pins": "إغلاق كل الصور المثبتة",
+  "Redact": "حجب",
+  "Redact: hide private parts": "حجب: إخفاء الأجزاء الخاصة",
+  "Solid color": "لون موحّد",
+  "Pixelate": "بكسلة",
+  "Blur": "تمويه",
+  "Solid is the safe choice. Text that is pixelated or blurred can sometimes be recovered.": "اللون الموحّد هو الخيار الآمن. النص المبكسل أو المموّه يمكن استعادته أحيانًا.",
+  "This project still holds what lies under the redacted areas. Anyone who opens it can move them away.": "لا يزال هذا المشروع يحتوي على ما تحت المناطق المحجوبة. يمكن لأي شخص يفتحه أن يزيحها.",
+  "Make permanent": "حجب نهائي",
+  "Keep editable": "إبقاء قابلية التعديل",
+  "Make redacted areas permanent": "جعل المناطق المحجوبة نهائية",
+  "Redacted areas can't be erased. Make them smaller or delete them.": "لا يمكن محو المناطق المحجوبة. صغّرها أو احذفها."
 }

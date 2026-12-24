@@ -281,5 +281,16 @@
   "Drag into another program": "Trascina in un altro programma",
   "The wheel changes the size, {0}+wheel fades it. Double-click edits, the middle button closes.": "La rotellina cambia le dimensioni, {0}+rotellina la rende trasparente. Doppio clic per modificare, tasto centrale per chiudere.",
   "Unlock the pins": "Sblocca le immagini fissate",
-  "Close all pins": "Chiudi tutte le immagini fissate"
+  "Close all pins": "Chiudi tutte le immagini fissate",
+  "Redact": "Oscura",
+  "Redact: hide private parts": "Oscura: nascondi le parti private",
+  "Solid color": "Tinta unita",
+  "Pixelate": "Pixel",
+  "Blur": "Sfocatura",
+  "Solid is the safe choice. Text that is pixelated or blurred can sometimes be recovered.": "La tinta unita è la scelta sicura. Il testo reso a pixel o sfocato a volte si può recuperare.",
+  "This project still holds what lies under the redacted areas. Anyone who opens it can move them away.": "Questo progetto contiene ancora ciò che si trova sotto le aree oscurate. Chiunque lo apra può spostarle.",
+  "Make permanent": "Rendi definitivo",
+  "Keep editable": "Mantieni modificabile",
+  "Make redacted areas permanent": "Rendi definitive le aree oscurate",
+  "Redacted areas can't be erased. Make them smaller or delete them.": "Le aree oscurate non si possono cancellare con la gomma. Rimpiccioliscile o eliminale."
 }

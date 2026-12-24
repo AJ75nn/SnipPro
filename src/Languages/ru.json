@@ -281,5 +281,16 @@
   "Drag into another program": "Перетащить в другую программу",
   "The wheel changes the size, {0}+wheel fades it. Double-click edits, the middle button closes.": "Колесо меняет размер, {0}+колесо — прозрачность. Двойной щелчок открывает редактор, средняя кнопка закрывает.",
   "Unlock the pins": "Разблокировать закреплённые снимки",
-  "Close all pins": "Закрыть все закреплённые снимки"
+  "Close all pins": "Закрыть все закреплённые снимки",
+  "Redact": "Скрытие",
+  "Redact: hide private parts": "Скрыть личные данные",
+  "Solid color": "Сплошной цвет",
+  "Pixelate": "Пикселизация",
+  "Blur": "Размытие",
+  "Solid is the safe choice. Text that is pixelated or blurred can sometimes be recovered.": "Сплошной цвет надёжнее. Пикселизованный или размытый текст иногда можно восстановить.",
+  "This project still holds what lies under the redacted areas. Anyone who opens it can move them away.": "В этом проекте всё ещё хранится то, что находится под скрытыми областями. Любой, кто его откроет, сможет их сдвинуть.",
+  "Make permanent": "Скрыть навсегда",
+  "Keep editable": "Оставить редактируемым",
+  "Make redacted areas permanent": "Сделать скрытие областей постоянным",
+  "Redacted areas can't be erased. Make them smaller or delete them.": "Скрытые области нельзя стереть ластиком. Уменьшите или удалите их."
 }
