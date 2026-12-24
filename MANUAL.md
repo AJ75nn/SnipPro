@@ -1,6 +1,6 @@
 # SnipPro manual
 
-[Download](https://github.com/AJ75nn/SnipPro/releases/latest) `SnipPro.exe` and start it. It needs the [.NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/10.0) and stays in the tray when its window is closed.
+[Download](https://github.com/AJ75nn/SnipPro/releases/latest) `SnipPro.exe` and start it. It stays in the tray when its window is closed.
 
 ## Snipping
 

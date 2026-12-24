@@ -39,11 +39,12 @@ Snip, annotate and paint in one free Windows app: the quick overlay of Lightshot
 
 ## Install
 
-1. Get [`SnipPro.exe`](https://github.com/AJ75nn/SnipPro/releases/latest/download/SnipPro.exe) from the [Releases page](https://github.com/AJ75nn/SnipPro/releases) and put it where you like. There is no installer.
-2. Install the [.NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/10.0) if you do not have it. SnipPro needs Windows 10 (version 2004) or newer.
-3. Start it and press **PrtScn**.
+1. Get [`SnipPro.exe`](https://github.com/AJ75nn/SnipPro/releases/latest/download/SnipPro.exe) from the [Releases page](https://github.com/AJ75nn/SnipPro/releases) and put it where you like. There is no installer. It needs Windows 10 (version 2004) or newer, x64.
+2. Start it and press **PrtScn**.
 
-The file is not signed, so Windows may warn the first time. Choose **More info**, then **Run anyway**, or build it yourself.
+If you already have the [.NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/10.0), [`SnipPro-small.exe`](https://github.com/AJ75nn/SnipPro/releases/latest/download/SnipPro-small.exe) is the same app in a much smaller file.
+
+The files are not signed, so Windows may warn the first time. Choose **More info**, then **Run anyway**, or build it yourself.
 
 ## Contribute
 
@@ -51,7 +52,7 @@ Bug reports, translations and code are welcome, and nobody needs write access: [
 
 ## Build
 
-With the [.NET SDK](https://dotnet.microsoft.com/download) 9 or newer:
+With the [.NET SDK](https://dotnet.microsoft.com/download/dotnet/10.0) 10 or newer:
 
 ```powershell
 dotnet publish src -c Release -o dist --no-self-contained -p:PublishSingleFile=true -p:DebugType=none

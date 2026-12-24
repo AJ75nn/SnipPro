@@ -15,7 +15,7 @@ Nobody pushes to `main` directly. Keep each pull request to one topic; that make
 
 ## Building
 
-You need Windows 10 or 11 and the [.NET SDK](https://dotnet.microsoft.com/download) 9 or newer.
+You need Windows 10 or 11 and the [.NET SDK](https://dotnet.microsoft.com/download/dotnet/10.0) 10 or newer.
 
 ```powershell
 dotnet run --project src
@@ -59,7 +59,7 @@ Each language is one file in `src/Languages`, with the English text on the left 
 
 ## Releases (owner)
 
-Push a tag such as `v1.2.0`. The release workflow runs the self-check, builds `SnipPro.exe` with that version and puts it on the [Releases page](https://github.com/AJ75nn/SnipPro/releases) with notes made from the merged pull requests.
+Push a tag such as `v1.2.0`. The release workflow runs the self-check, builds `SnipPro.exe` and `SnipPro-small.exe` with that version and puts them on the [Releases page](https://github.com/AJ75nn/SnipPro/releases) with notes made from the merged pull requests.
 
 ```powershell
 git tag v1.2.0
