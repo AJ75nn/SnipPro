@@ -70,9 +70,12 @@ static class ProjectFile
         var m = layer.Mark!;
         int needed = m.IsText ? 1 : m.Image != null || m.Tool is Tool.Shape or Tool.Number ? 2 : 1;
         return m.Points?.Count >= needed && m.Points.TrueForAll(p => Math.Abs(p.X) < 1e6 && Math.Abs(p.Y) < 1e6)
-            && Enum.IsDefined(m.Tool) && Enum.IsDefined(m.Shape) && m.Text != null && m.Font is { Family: not null, Size: > 0 and <= 10000 }
+            && Enum.IsDefined(m.Tool) && Enum.IsDefined(m.Shape) && m.Text != null && m.Font is { Family: { } family, Size: > 0 and <= 10000 } && family.IndexOfAny(PathMarks) < 0
             && m is { Size: > 0 and < 1e6, Opacity: >= 0 and <= 1, Turns: >= 0 and <= 3, Angle: >= 0 and < 360, Wrap: null or (> 0 and < 1e6) };
     }
+
+    /// <summary>WPF takes a font name with one of these for an address and fetches the font from there, even from another computer.</summary>
+    static readonly char[] PathMarks = ['#', '/', '\\', ':'];
 
     /// <summary>The layers of a group have to lie next to each other.</summary>
     static bool GroupsAreSound(Layer[] layers) => layers.Where((l, i) => l.Group != null && (i == 0 || layers[i - 1].Group != l.Group)).Select(l => l.Group).ToList() is var starts && starts.Distinct().Count() == starts.Count;
@@ -85,7 +88,9 @@ static class ProjectFile
 
     sealed class ColorConverter : JsonConverter<Color>
     {
-        public override Color Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) => (Color)System.Windows.Media.ColorConverter.ConvertFromString(reader.GetString());
+        // Only the form that Write makes. Others can name a color profile, which WPF would fetch from any address.
+        public override Color Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) =>
+            reader.GetString() is { } text && text.StartsWith('#') ? (Color)System.Windows.Media.ColorConverter.ConvertFromString(text) : throw new JsonException("Not a color");
         public override void Write(Utf8JsonWriter writer, Color value, JsonSerializerOptions options) => writer.WriteStringValue(value.ToString());
     }
 
@@ -98,17 +103,28 @@ static class ProjectFile
     /// <summary>Keeps bitmaps as PNG entries next to the JSON, which only names them.</summary>
     sealed class BitmapConverter(ZipArchive zip) : JsonConverter<BitmapSource>
     {
+        /// <summary>A few bytes in the file can stand for gigabytes of pixels. This many need 4 GB.</summary>
+        const long MaxPixels = 1_000_000_000;
+
         int count;
+        long pixels;
 
         public override bool CanConvert(Type type) => typeof(BitmapSource).IsAssignableFrom(type);
 
         public override BitmapSource Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
         {
-            using var entry = zip.GetEntry(reader.GetString() ?? "")?.Open() ?? throw new JsonException("Missing bitmap");
+            var entry = zip.GetEntry(reader.GetString() ?? "") ?? throw new JsonException("Missing bitmap");
+            if (entry.Length > MaxPixels) throw new JsonException("Too many pixels");
             var memory = new MemoryStream();
-            entry.CopyTo(memory);
+            using (var stream = entry.Open()) stream.CopyTo(memory);
             memory.Position = 0;
-            try { return Imaging.Normalize(BitmapFrame.Create(memory, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad)); }
+            try
+            {
+                var size = BitmapDecoder.Create(memory, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames[0];
+                if ((pixels += (long)size.PixelWidth * size.PixelHeight) > MaxPixels) throw new JsonException("Too many pixels");
+                memory.Position = 0;
+                return Imaging.Normalize(BitmapFrame.Create(memory, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad));
+            }
             catch (Exception e) when (e is FileFormatException or System.Runtime.InteropServices.COMException or OverflowException) { throw new JsonException("Damaged bitmap", e); }
         }
 

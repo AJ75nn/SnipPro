@@ -9,15 +9,13 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     env:
-      # Built with .NET 9, but checked on the .NET 10 that users install.
-      DOTNET_ROLL_FORWARD: LatestMajor
+      # A folder with nothing but .NET 10, so SnipPro runs on what its users install and not on what else is here.
+      DOTNET_INSTALL_DIR: ${{ github.workspace }}\.dotnet
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: |
-            9.0.x
-            10.0.x
+          dotnet-version: 10.0.x
       - run: dotnet run --project tests -c Release
       - name: Build SnipPro.exe with the version of the tag
         run: dotnet publish src -c Release -o out --no-self-contained -p:PublishSingleFile=true -p:DebugType=none "-p:Version=$($env:GITHUB_REF_NAME.TrimStart('v'))"

@@ -1345,8 +1345,42 @@ static class Tests
                 try { ProjectFile.Load(path); Check(false, "must be refused: " + json); }
                 catch (InvalidDataException) { Check(true, json); }
             }
+
+            // A project from a stranger must not make Windows fetch something, or fill the memory.
+            string Opened(string color, string font, int side = 8)
+            {
+                using (var zip = new System.IO.Compression.ZipArchive(File.Create(path), System.IO.Compression.ZipArchiveMode.Create))
+                {
+                    using (var picture = zip.CreateEntry("1.png").Open()) picture.Write(PngOfSize(side));
+                    using var writer = new StreamWriter(zip.CreateEntry("picture.json").Open());
+                    writer.Write(System.Text.Json.JsonSerializer.Serialize(new { Version = 1, Width = 8, Height = 8, Active = 0, Layers = new object[] {
+                        new { Name = "a", Opacity = 1, Image = "1.png" },
+                        new { Name = "b", Opacity = 1, Mark = new { Tool = "Text", Text = "x", Color = color, Font = new { Family = font, Size = 9 }, Points = new[] { "1,1" } } } } }));
+                }
+                try { return $"{ProjectFile.Load(path).Layers.Count} layers"; }
+                catch (InvalidDataException e) { return e.InnerException?.Message ?? "damaged"; }
+            }
+            Same(Opened("#FFFF0000", "Arial"), "2 layers", "a harmless project opens");
+            Same(Opened("ContextColor file://server/x.icc 1.0,0.5", "Arial"), "Not a color", "a color that names a file is refused");
+            foreach (var font in new[] { @"\\server\x\#A", "file://server/x/#A", "http://server/#A", "./#A" }) Same(Opened("#FFFF0000", font), "damaged", $"the font {font} is refused");
+            Same(Opened("#FFFF0000", "Arial", 40_000), "Too many pixels", "a tiny file with a huge picture is refused");
         }
         finally { File.Delete(path); }
+    }
+
+    /// <summary>A small PNG whose header claims another size.</summary>
+    static byte[] PngOfSize(int side)
+    {
+        var encoder = new PngBitmapEncoder { Frames = { BitmapFrame.Create(Noise(8, 8)) } };
+        var memory = new MemoryStream();
+        encoder.Save(memory);
+        var png = memory.ToArray();
+        foreach (int at in new[] { 16, 20 }) System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(png.AsSpan(at), side);
+        // The header is only believed with the right checksum.
+        uint crc = ~0u;
+        foreach (byte b in png.AsSpan(12, 17)) { crc ^= b; for (int i = 0; i < 8; i++) crc = (crc & 1) != 0 ? crc >> 1 ^ 0xEDB88320 : crc >> 1; }
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(png.AsSpan(29), ~crc);
+        return png;
     }
 
     static void OverlayDrawings()
@@ -1558,7 +1592,9 @@ static class Tests
             var recorder = new Recorder(area, path);
             var before = Imaging.Pixels(Imaging.Crop(Native.GrabScreen(area), new Int32Rect(0, 0, 400, 300)));
             var run = Task.Run(recorder.Run);
-            Thread.Sleep(1500);
+            // The clock starts with the encoder, which needs a moment on a slow computer.
+            for (int i = 0; i < 100 && recorder.Elapsed.TotalSeconds < 1.5; i++) Thread.Sleep(50);
+            var recorded = recorder.Elapsed;
             recorder.Stop();
             Check(run.Wait(10_000), "recording finishes after Stop");
             var (length, first) = Task.Run(async () =>
@@ -1571,7 +1607,7 @@ static class Tests
                 memory.Position = 0;
                 return (clip.OriginalDuration, Imaging.Normalize(BitmapFrame.Create(memory, BitmapCreateOptions.None, BitmapCacheOption.OnLoad)));
             }).Result;
-            Check(length.TotalSeconds is > 1 and < 3, $"video length matches real time: {length}");
+            Check(recorded.TotalSeconds >= 1.5 && Math.Abs((length - recorded).TotalSeconds) < 0.5, $"video length matches real time: {length} of {recorded}");
             Same((first.PixelWidth, first.PixelHeight), (400, 300), "odd sizes are cut to even");
             double Difference(BitmapSource image) => Imaging.Pixels(image).Zip(before).Average(p => Math.Abs((p.First & 255) - (p.Second & 255)));
             double upright = Difference(first), upsideDown = Difference(Imaging.Transform(first, new ScaleTransform(1, -1)));
