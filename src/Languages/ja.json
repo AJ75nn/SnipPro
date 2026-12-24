@@ -294,5 +294,7 @@
   "Make redacted areas permanent": "墨消しした部分を完全に消す",
   "Redacted areas can't be erased. Make them smaller or delete them.": "墨消しした部分は消しゴムで消せません。小さくするか削除してください。",
   "Last area": "前回の領域",
-  "Snip the last area": "前回の領域をキャプチャ"
+  "Snip the last area": "前回の領域をキャプチャ",
+  "Hue": "色相",
+  "Saturation and brightness": "彩度と明るさ"
 }

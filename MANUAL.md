@@ -95,7 +95,7 @@ The gear at the right end of the editor's toolbar, or **Settings** in the tray m
 
 ## Language
 
-English, Arabic, Chinese (simplified), French, German, Hindi, Italian, Japanese, Korean, Persian, Portuguese (Brazil), Russian, Spanish and Turkish. SnipPro starts in the language of Windows. Pick another one in the settings; open windows change at once. Arabic and Persian are laid out from right to left. The file, print and color dialogs belong to Windows and stay in its language.
+English, Arabic, Chinese (simplified), French, German, Hindi, Italian, Japanese, Korean, Persian, Portuguese (Brazil), Russian, Spanish and Turkish. SnipPro starts in the language of Windows. Pick another one in the settings; open windows change at once. Arabic and Persian are laid out from right to left. The file and print dialogs belong to Windows and stay in its language.
 
 The texts are in `src\Languages`, one file per language with the English text on the left. To add a language, add its file there and its name to the list in `Language.cs`. The self-check reports missing texts and labels that do not fit.
 

@@ -294,5 +294,7 @@
   "Make redacted areas permanent": "Rendi definitive le aree oscurate",
   "Redacted areas can't be erased. Make them smaller or delete them.": "Le aree oscurate non si possono cancellare con la gomma. Rimpiccioliscile o eliminale.",
   "Last area": "Ultima area",
-  "Snip the last area": "Cattura l’ultima area"
+  "Snip the last area": "Cattura l’ultima area",
+  "Hue": "Tonalità",
+  "Saturation and brightness": "Saturazione e luminosità"
 }

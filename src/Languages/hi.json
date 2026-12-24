@@ -294,5 +294,7 @@
   "Make redacted areas permanent": "ढके हुए हिस्से स्थायी करें",
   "Redacted areas can't be erased. Make them smaller or delete them.": "ढके हुए हिस्से मिटाए नहीं जा सकते। उन्हें छोटा करें या हटाएँ।",
   "Last area": "पिछला क्षेत्र",
-  "Snip the last area": "पिछला क्षेत्र स्निप करें"
+  "Snip the last area": "पिछला क्षेत्र स्निप करें",
+  "Hue": "रंगत",
+  "Saturation and brightness": "संतृप्ति और चमक"
 }

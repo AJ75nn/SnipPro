@@ -7,12 +7,10 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
-using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Win32;
-using Forms = System.Windows.Forms;
 
 namespace SnipPro;
 
@@ -184,20 +182,4 @@ sealed class TExtension(string text) : MarkupExtension
 sealed class KeysExtension(string keys) : MarkupExtension
 {
     public override object ProvideValue(IServiceProvider services) => Bind("", keys).ProvideValue(services);
-}
-
-/// <summary>Message boxes with buttons in the app's own language. The ones of <see cref="MessageBox"/> follow Windows.</summary>
-static class Message
-{
-    public static void Show(string text, Forms.TaskDialogIcon icon, Window? owner = null) => Ask(owner, text, icon, T("OK"));
-
-    /// <summary>Returns the index of the pressed button, or -1 when the box was closed.</summary>
-    public static int Ask(Window? owner, string text, Forms.TaskDialogIcon? icon, params string[] buttons)
-    {
-        var page = new Forms.TaskDialogPage { Caption = "SnipPro", Text = text, Icon = icon, AllowCancel = true, RightToLeftLayout = Lang.Current.RightToLeft };
-        foreach (var button in buttons) page.Buttons.Add(new Forms.TaskDialogButton(button));
-        owner ??= Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive);
-        var pressed = Forms.TaskDialog.ShowDialog(owner == null ? 0 : new WindowInteropHelper(owner).Handle, page);
-        return page.Buttons.IndexOf(pressed);
-    }
 }
