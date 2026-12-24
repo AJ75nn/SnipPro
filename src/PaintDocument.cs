@@ -356,8 +356,16 @@ sealed class PaintDocument
 
     public void Crop(Int32Rect r) => Reshape(r.Width, r.Height, l => Imaging.Crop(l.Image!, r), m => m.Moved(new Vector(-r.X, -r.Y)), g => g with { At = g.At - (g.Vertical ? r.X : r.Y) });
 
-    public void Scale(int width, int height) => Reshape(width, height, l => Imaging.Scale(l.Image!, width, height), m => m.Scaled((double)width / Width, (double)height / Height),
-        g => g with { At = Math.Round(g.At * (g.Vertical ? (double)width / Width : (double)height / Height)) });
+    public void Scale(int width, int height)
+    {
+        double x = (double)width / Width, y = (double)height / Height;
+        // Text and turned elements keep their proportions, so stretching would push them out from under a redacted area. Pixels follow it exactly.
+        var pixels = new Dictionary<Mark, Mark?>(ReferenceEqualityComparer.Instance);
+        if (Math.Abs(height - Height * x) > 1 && Math.Abs(width - Width * y) > 1)
+            for (int i = 0; i < now.Layers.Length; i++)
+                if (now.Layers[i].Mark is { IsCover: false } mark && Covers.Any(c => c > i && now.Layers[c].Mark!.Extent.IntersectsWith(mark.Extent))) pixels[mark] = Piece(PixelsOf(i), mark.IsPicture);
+        Reshape(width, height, l => Imaging.Scale(l.Image!, width, height), m => (pixels.GetValueOrDefault(m) ?? m).Scaled(x, y), g => g with { At = Math.Round(g.At * (g.Vertical ? x : y)) });
+    }
 
     /// <summary>Grows or cuts the paper without stretching the picture.</summary>
     public void ResizeCanvas(int width, int height, Color paper, object? gesture = null) => ResizeCanvas(new Int32Rect(0, 0, width, height), paper, gesture);
@@ -629,19 +637,23 @@ sealed class PaintDocument
         var piece = parts.All(l => l.Mark != null) ? Piece(pixels, parts.Any(l => l.Mark!.IsPicture)) : null;
         // Pixels stay at the bottom, or they would cover what lies between. A piece takes the place of the topmost one.
         int place = piece == null ? which[0] : which[^1];
-        var merged = parts[0] with { Image = piece == null ? pixels : null, Mark = piece, Opacity = 1, Visible = true, Paper = parts.Any(l => l.Paper), Group = now.Layers[place].Group };
+        var named = parts.FirstOrDefault(l => l.Paper) ?? parts[0];
+        // The name of a text is what it says.
+        if (!named.Paper && parts.Any(l => l.Mark is { IsCover: true })) named = named with { Name = FreeName("Cutout"), Named = false };
+        var merged = named with { Image = piece == null ? pixels : null, Mark = piece, Opacity = 1, Visible = true, Paper = parts.Any(l => l.Paper), Group = now.Layers[place].Group };
         int gone = Enumerable.Range(0, place).Count(i => which.Contains(i) || left[i] == null);
         Apply(Focus(now with { Layers = [.. left.Select((l, i) => i == place ? merged : l).Where((l, i) => i == place || l != null && !which.Contains(i))!] }, place - gone));
     }
 
     // ---- Redacted areas ----------------------------------------------------------------------------------------
 
-    /// <summary>The user was told that this picture still holds what is redacted, and wants it that way.</summary>
-    public bool KeepsHidden;
+    /// <summary>The file that the user wants to keep what is redacted, and how many areas there were then. Another file or number asks again.</summary>
+    public (string Path, int Areas)? KeepsHidden;
 
     /// <summary>The redacted areas that hide something. One in a hidden layer does not, and what it lies on is in plain sight.</summary>
     int[] Covers => [.. Enumerable.Range(0, now.Layers.Length).Where(i => now.Layers[i] is { Visible: true, Mark.IsCover: true })];
-    public bool HasCovers => Covers.Length > 0;
+    public int CoverCount => Covers.Length;
+    public bool HasCovers => CoverCount > 0;
 
     /// <summary>Whether moving a redacted area away would bring something to light, also in a layer that is hidden.</summary>
     public bool HidesContent => Covers.Any(i => Enumerable.Range(0, i).Any(j => now.Layers[j].Mark is not { IsCover: true } && Holds(now.Layers[j], now.Layers[i].Mark!)));
@@ -649,7 +661,13 @@ sealed class PaintDocument
     /// <summary>Whether a layer has more than one plain color below an area.</summary>
     bool Holds(Layer layer, Mark cover)
     {
-        if (layer.Mark?.Extent.IntersectsWith(cover.Extent) == false) return false;
+        if (layer.Mark is { } element)
+        {
+            var both = Rect.Intersect(cover.Extent, element.Extent);
+            if (both.IsEmpty) return false;
+            // Beside the paper, after a crop for example. Nobody sees it there, but a project has it.
+            if (!Area.Contains(both)) return true;
+        }
         var box = Rect.Intersect(cover.Extent, Area);
         if (box.IsEmpty || Box.ToPixels(box, Width, Height) is not { IsEmpty: false } r) return false;
         int[] Cut(Action<DrawingContext> draw) => Imaging.Pixels(Imaging.Render(r.Width, r.Height, dc =>
@@ -689,9 +707,10 @@ sealed class PaintDocument
                 dc.Pop();
                 dc.DrawGeometry(new SolidColorBrush(Behind(i, Colors.White)), null, hole);
             });
-            if (layer.Mark is not { } mark) return layer with { Image = rest };
-            // The name of a text is what it says.
-            return Piece(rest, mark.IsPicture) is { } piece ? layer with { Mark = piece, Name = mark.IsText ? FreeName("Cutout") : layer.Name, Named = layer.Named && !mark.IsText } : null;
+            // The name of a text is what it says, and it stays when the text becomes pixels.
+            var plain = layer.Paper ? layer : layer with { Name = FreeName(layer.Mark == null ? "Layer" : "Cutout"), Named = false };
+            if (layer.Mark is not { } mark) return plain with { Image = rest };
+            return Piece(rest, mark.IsPicture) is { } piece ? plain with { Mark = piece } : null;
         })];
     }
 

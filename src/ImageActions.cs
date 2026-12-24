@@ -116,17 +116,20 @@ static class ImageActions
 
     public static bool SaveTo(PaintDocument picture, string path, Window? owner = null)
     {
-        if (ProjectFile.Is(path) && !picture.KeepsHidden && picture.HidesContent)
+        var here = (path.ToUpperInvariant(), picture.CoverCount);
+        bool keep = false;
+        if (ProjectFile.Is(path) && picture.KeepsHidden != here && picture.HidesContent)
             switch (Message.Ask(owner, T("This project still holds what lies under the redacted areas. Anyone who opens it can move them away."), System.Windows.Forms.TaskDialogIcon.Warning, T("Make permanent"), T("Keep editable"), T("Cancel")))
             {
                 case 0: picture.MakePermanent(); break;
-                case 1: picture.KeepsHidden = true; break;
+                case 1: keep = true; break;
                 default: return false;
             }
         try
         {
             if (ProjectFile.Is(path)) ProjectFile.Save(picture, path);
             else Imaging.Save(picture.Flatten(), path);
+            if (keep) picture.KeepsHidden = here;
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or ExternalException)

@@ -162,6 +162,17 @@ sealed class Mark
         // A turned box would have to be slanted to follow uneven scaling. It keeps its proportions and only its middle follows exactly.
         var middle = Middle(Frame);
         var size = IsText ? m.Frame.Size : new Size(Frame.Width * even, Frame.Height * even);
+        if (IsCover)
+        {
+            // Large enough for the slanted shape, or what it hides would stick out.
+            Vector From(Point corner)
+            {
+                var (at, center) = (Spin(corner, Angle, middle), new Point(middle.X * x, middle.Y * y));
+                return Spin(new Point(at.X * x, at.Y * y), -Angle, center) - center;
+            }
+            var (a, b) = (From(Frame.TopLeft), From(Frame.TopRight));
+            size = new Size(2 * Math.Max(Math.Abs(a.X), Math.Abs(b.X)), 2 * Math.Max(Math.Abs(a.Y), Math.Abs(b.Y)));
+        }
         m.SetCorners(new Point(middle.X * x - size.Width / 2, middle.Y * y - size.Height / 2), size);
     });
 

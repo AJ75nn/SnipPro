@@ -2085,6 +2085,61 @@ static class Tests
         Check(doc.Layers[1].Name.Contains("Confidential") && doc.HidesContent, "a text is named after what it says");
         doc.MakePermanent();
         Check(doc.Layers.Count == 3 && doc.Layers[1].Mark is { Image: not null, IsText: false } && !Json(doc).Contains("Confidential"), "covered in part, it leaves neither its words nor its name");
+        // Words that outlive their text, as the name of a layer.
+        Mark Words(double x, double y) => new() { Tool = Tool.Text, Text = "Confidential", Color = Colors.Red, Font = new TextStyle("Segoe UI", 16), Points = [new Point(x, y)] };
+        paper = new CanvasView { Doc = PaintDocument.Blank(300, 200), Tool = Tool.Eraser, StrokeSize = 6 };
+        paper.Doc.Add(Words(70, 40));
+        paper.Press(new Point(150, 50)); paper.MoveTo(new Point(152, 52)); paper.Release();
+        paper.Doc.Add(Area(Cover.Solid, 60, 30, 110, 80));
+        Check(paper.Doc.Layers[1] is { Name: "Confidential", Mark.IsText: false }, "a partly erased text keeps its name");
+        paper.Doc.MakePermanent();
+        Check(paper.Doc.Layers.Count == 3 && !Json(paper.Doc).Contains("Confidential"), "but not when it was redacted");
+        foreach (bool below in new[] { false, true })
+        {
+            doc = PaintDocument.Blank(300, 200);
+            if (below) doc.AddLayer();
+            doc.Add(Words(20, 20), at: 1);
+            doc.Add(Area(Cover.Solid, 10, 10, 150, 60));
+            doc.Select([.. Enumerable.Range(1, doc.Layers.Count - 1)]);
+            doc.MergeDown();
+            Check(doc.Layers.Count == 2 && !Json(doc).Contains("Confidential"), $"nor when it was merged with the area: {doc.Layers[1].Name}");
+        }
+        // What was cropped away is still in a project.
+        doc = PaintDocument.Blank(300, 200);
+        doc.Add(Words(20, 20));
+        doc.Add(Area(Cover.Solid, 10, 10, 150, 60));
+        doc.Crop(new Int32Rect(0, 100, 300, 100));
+        Check(doc.HidesContent && Json(doc).Contains("Confidential"), "a redacted text beside the paper counts too");
+        doc.MakePermanent();
+        Check(!doc.HidesContent && !Json(doc).Contains("Confidential"), "and can be deleted for good");
+        // Another size, also with other proportions.
+        foreach (var (w, h) in new[] { (600, 400), (451, 300), (97, 65), (600, 200), (150, 200), (300, 400), (300, 100) })
+            foreach (double turn in new[] { 0.0, 30, 100 })
+            {
+                var middle = new Point(150, 100);
+                foreach (var what in new[]
+                {
+                    Words(100, 90), Words(100, 90).Rotated(20, middle), Mark.Picture(PaintDocument.Blank(90, 50).Flatten(), new Point(105, 75)).Rotated(45, middle),
+                    new Mark { Tool = Tool.Brush, Size = 14, Color = Colors.Red, Points = [new Point(110, 100), new Point(190, 100)] },
+                    new Mark { Tool = Tool.Shape, Shape = ShapeKind.Rectangle, Outline = false, Fill = Colors.Red, Color = Colors.Red, Points = [new Point(110, 75), new Point(190, 125)] },
+                })
+                {
+                    doc = new PaintDocument(Imaging.Render(300, 200, dc => dc.DrawRectangle(Brushes.Blue, null, new Rect(0, 0, 300, 200))));
+                    doc.Add(what);
+                    // Just large enough, seen along its own sides.
+                    var ink = Imaging.Trim(Imaging.Render(300, 200, dc => { dc.PushTransform(new RotateTransform(-turn, 150, 100)); what.Draw(dc); }))!.Value;
+                    doc.Add(Area(Cover.Solid, ink.At.X - 1, ink.At.Y - 1, ink.At.X + ink.Image.PixelWidth + 1, ink.At.Y + ink.Image.PixelHeight + 1) is var over && turn != 0 ? over.With(m =>
+                    {
+                        var center = Mark.Spin(Mark.Middle(over.Frame), turn, middle) - Mark.Middle(over.Frame);
+                        (m.Points, m.Angle) = ([.. over.Points.Select(p => p + center)], turn);
+                    }) : over);
+                    int Out() => Imaging.Pixels(doc.Flatten()).Count(p => (p >> 16 & 255) > 60);
+                    Check(Out() == 0, $"covered at first: {what.Describe()} {turn}");
+                    doc.Scale(w, h);
+                    Check(Out() == 0 && doc.HidesContent, $"{what.Describe()} below an area turned by {turn} stays hidden at {w} x {h}: {Out()}");
+                    if (w * 200 == h * 300 && what.IsText) Check(doc.Layers[1].Mark!.IsText, "with the same proportions a text stays a text");
+                }
+            }
         using (var file = new MemoryStream())
         {
             using (var zip = new System.IO.Compression.ZipArchive(file, System.IO.Compression.ZipArchiveMode.Create, true))

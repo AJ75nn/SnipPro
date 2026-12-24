@@ -66,7 +66,8 @@ The redact tool (**R** in the editor, the bars on the overlay) hides private par
 - **Solid color** is the safe choice and starts out black. **Pixelate** and **Blur** are for faces and looks: text hidden that way can sometimes be recovered.
 - The opacity sliders have no effect on it, so nothing shines through.
 - Pictures you copy, save, share, print, drag out or pin only hold what you see. This also goes for a picked picture that a redacted area lies on.
-- **A SnipPro project keeps what is below**, or you could not edit it any more. SnipPro asks when you save one. **Make permanent** deletes the covered parts from every layer, hidden ones too, and leaves the rest editable. It is also in the arrange menu.
+- **A SnipPro project keeps what is below**, or you could not edit it any more. SnipPro asks when you save one, and again for another file or when there are more or fewer redacted areas. **Make permanent** deletes the covered parts from every layer, hidden ones too, and leaves the rest editable. It is also in the arrange menu.
+- Stretching a picture to other proportions turns text below a redacted area into pixels, so that it stays covered.
 - A long page and a video are taken from the live screen, so nothing you drew on the overlay is in them. Redact a long page in the editor, where it opens.
 
 ### Several at once
