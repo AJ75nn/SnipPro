@@ -1,0 +1,885 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Forms = System.Windows.Forms;
+
+namespace SnipPro;
+
+enum SnipMode { Rectangle, Window, Screen, Freeform, Several }
+
+/// <summary>Canvas whose background is painted by its owner; children such as the text box sit on top.</summary>
+sealed class Surface : Canvas
+{
+    public Action<DrawingContext>? Paint;
+    protected override void OnRender(DrawingContext dc) => Paint?.Invoke(dc);
+}
+
+/// <summary>
+/// Frozen, dimmed picture of all monitors on which an area is picked and annotated.
+/// Positions are physical pixels counted from the top left of the whole desktop.
+/// </summary>
+sealed partial class OverlayWindow : Window
+{
+    enum Drag { None, Select, Move, Resize, Draw, MoveMark, ResizeMark, TurnMark, TextWidth }
+
+    /// <summary>One of several windows or areas picked together. Window is null for a free area.</summary>
+    sealed record Piece(Rect Area, WindowInfo? Window);
+
+    public static readonly Color[] QuickColors =
+    [
+        Color.FromRgb(0xFF, 0x3B, 0x30), Color.FromRgb(0xFF, 0x95, 0x00), Color.FromRgb(0xFF, 0xD6, 0x0A), Color.FromRgb(0x34, 0xC7, 0x59),
+        Color.FromRgb(0x32, 0xAD, 0xE6), Color.FromRgb(0x2F, 0x6B, 0xFF), Color.FromRgb(0xAF, 0x52, 0xDE), Color.FromRgb(0xFF, 0x2D, 0x92),
+        Colors.Black, Color.FromRgb(0x8E, 0x8E, 0x93), Colors.White, Color.FromRgb(0x8B, 0x57, 0x2A),
+    ];
+
+    // Kept between snips, so the next one starts with the same pen.
+    internal static readonly string[] QuickNames = ["Red", "Orange", "Yellow", "Green", "Light blue", "Blue", "Purple", "Pink", "Black", "Gray", "White", "Brown"];
+
+    static Color color = QuickColors[0];
+    static double size = 4;
+
+    /// <summary>The picked area is only going to be recorded, so there is nothing to draw or save.</summary>
+    readonly bool record;
+    /// <summary>The snip is meant for the picture that is open, so that is what Enter does.</summary>
+    readonly bool adding;
+    readonly BitmapSource screen;
+    readonly Int32Rect desktop;
+    readonly Rect full;
+    readonly IReadOnlyList<WindowInfo> windows;
+    readonly List<Piece> pieces = [];
+    readonly Numbering numbers = new();
+
+    /// <summary>Everything drawn, bottom first. Lists are replaced, never changed, so undo can keep the old ones.</summary>
+    List<Mark> marks = [];
+    readonly Stack<List<Mark>> undo = new(), redo = new();
+    /// <summary>The picked mark, or -1.</summary>
+    int picked = -1;
+    /// <summary>The picked mark while it is dragged.</summary>
+    Mark? moving;
+    /// <summary>The mark being drawn.</summary>
+    Mark? drawing;
+    /// <summary>The mark whose text is being retyped, or -1.</summary>
+    int retyping = -1;
+
+    SnipMode mode;
+    Rect selection = Rect.Empty, hover = Rect.Empty;
+    List<Point>? lasso;
+    /// <summary>A <see cref="Tool"/> or <see cref="ShapeKind"/>; null picks and moves.</summary>
+    object? tool;
+    TextEntry? entry;
+    Drag drag;
+    Point dragStart;
+    Rect dragBox;
+    int dragHandle;
+    bool syncing;
+
+    /// <summary>The user wants the snip in the editor, with everything drawn on it still editable.</summary>
+    public event Action<PaintDocument>? EditRequested;
+    /// <summary>The user wants the snip added to the picture that is already open.</summary>
+    public event Action<IReadOnlyList<Layer>>? AddRequested;
+    /// <summary>The user wants the snip in the Windows share sheet.</summary>
+    public event Action<PaintDocument>? ShareRequested;
+    public event Action<SnipMode, int>? DelayRequested;
+    /// <summary>The user wants this screen area recorded.</summary>
+    public event Action<Int32Rect>? RecordRequested;
+    /// <summary>The user wants this screen area scrolled and captured as one long picture.</summary>
+    public event Action<Int32Rect>? ScrollRequested;
+
+    /// <summary>Set when what follows needs the desktop exactly as it was, so hidden editors must not come back yet.</summary>
+    public bool KeepDesktop { get; private set; }
+
+    public OverlayWindow(BitmapSource screen, Int32Rect desktop, IReadOnlyList<WindowInfo> windows, SnipMode mode, bool canAdd = false, bool record = false, bool adding = false)
+    {
+        (this.record, this.adding) = (record, adding);
+        this.screen = screen;
+        this.desktop = desktop;
+        this.windows = windows;
+        full = new Rect(0, 0, desktop.Width, desktop.Height);
+        InitializeComponent();
+        Root.Width = Surface.Width = desktop.Width;
+        Root.Height = Surface.Height = desktop.Height;
+        Surface.Paint = PaintSurface;
+        AddButton.Visibility = canAdd && !adding ? Visibility.Visible : Visibility.Collapsed;
+        AddNowButton.Visibility = adding ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var (c, name) in QuickColors.Zip(QuickNames))
+        {
+            var swatch = new Button { Style = (Style)FindResource("IconButton"), Width = 28, Height = 28,
+                Content = new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(9), Background = new SolidColorBrush(c), BorderBrush = Brushes.Gray, BorderThickness = new Thickness(1) } };
+            swatch.SetBinding(ToolTipProperty, Bind(name));
+            swatch.Click += (_, _) => SetPen(c, size);
+            Swatches.Children.Add(swatch);
+        }
+        if (record) foreach (RadioButton b in Modes.Children) b.Visibility = CanRecord((SnipMode)b.Tag) ? Visibility.Visible : Visibility.Collapsed;
+        SetPen(color, size);
+        SourceInitialized += (_, _) => Fit();
+        DpiChanged += (_, _) => Dispatcher.BeginInvoke(Fit);
+        Loaded += (_, _) => { Activate(); Surface.Focus(); PlaceModeBar(); SetMode(mode); };
+    }
+
+    /// <summary>Videos are always rectangles.</summary>
+    public static bool CanRecord(SnipMode mode) => mode is SnipMode.Rectangle or SnipMode.Window or SnipMode.Screen;
+
+    /// <summary>Covers the desktop exactly and cancels the scaling WPF applies for the window's monitor.</summary>
+    void Fit()
+    {
+        double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        Root.LayoutTransform = new ScaleTransform(1 / dpi, 1 / dpi);
+        Native.Place(this, desktop);
+    }
+
+    Rect ToLocal(Int32Rect r) => Rect.Intersect(new Rect(r.X - desktop.X, r.Y - desktop.Y, r.Width, r.Height), full);
+
+    Int32Rect ToScreen(Rect r) => new((int)r.X + desktop.X, (int)r.Y + desktop.Y, (int)r.Width, (int)r.Height);
+
+    /// <summary>The monitor at a point, in overlay coordinates, and its scaling.</summary>
+    (Rect Area, double Scale) MonitorAt(Point p)
+    {
+        int x = (int)p.X + desktop.X, y = (int)p.Y + desktop.Y;
+        var b = Forms.Screen.FromPoint(new System.Drawing.Point(x, y)).Bounds;
+        return (ToLocal(new Int32Rect(b.X, b.Y, b.Width, b.Height)), Native.ScaleAt(x, y));
+    }
+
+    Point CursorPoint()
+    {
+        var c = Forms.Cursor.Position;
+        return new Point(c.X - desktop.X, c.Y - desktop.Y);
+    }
+
+    // ---- Picture -----------------------------------------------------------------------------------------------
+
+    static readonly Brush Dim = new SolidColorBrush(Color.FromArgb(0x80, 0, 0, 0));
+
+    Mark? Picked => picked >= 0 ? moving ?? marks[picked] : null;
+
+    Geometry SelectionShape() => lasso is { Count: > 2 }
+        ? new PathGeometry([new PathFigure(lasso[0], [new PolyLineSegment(lasso.Skip(1), true)], true)])
+        : new RectangleGeometry(selection);
+
+    void PaintSurface(DrawingContext dc)
+    {
+        dc.DrawImage(screen, full);
+        if (selection.IsEmpty || mode == SnipMode.Several) { PaintPicking(dc); return; }
+
+        var shape = SelectionShape();
+        dc.PushClip(shape);
+        for (int i = 0; i < marks.Count; i++) if (i != retyping) (i == picked ? Picked! : marks[i]).Draw(dc);
+        drawing?.Draw(dc);
+        dc.Pop();
+        dc.DrawGeometry(Dim, null, new GeometryGroup { Children = { new RectangleGeometry(full), shape } });
+
+        double scale = MonitorAt(new Point(selection.X + 1, selection.Y + 1)).Scale;
+        if (lasso != null) dc.DrawGeometry(null, new Pen(Brushes.White, 1.5 * scale) { DashStyle = DashStyles.Dash }, shape);
+        else Box.DrawFrame(dc, selection, Math.Max(1, Math.Round(scale)), handles: drag != Drag.Select);
+        if (entry == null) Picked?.DrawHandles(dc, scale);
+        PaintLabel(dc, selection, $"{selection.Width:0} × {selection.Height:0}", scale);
+    }
+
+    /// <summary>The window under the pointer, or the pieces picked so far.</summary>
+    void PaintPicking(DrawingContext dc)
+    {
+        var holes = pieces.Select(p => p.Area).Append(drag == Drag.Select ? selection : hover).Where(r => !r.IsEmpty).ToList();
+        Geometry open = new RectangleGeometry(full);
+        foreach (var hole in holes) open = new CombinedGeometry(GeometryCombineMode.Exclude, open, new RectangleGeometry(hole));
+        dc.DrawGeometry(Dim, null, open);
+        for (int i = 0; i < holes.Count; i++)
+        {
+            double scale = MonitorAt(new Point(holes[i].X + 1, holes[i].Y + 1)).Scale;
+            Box.DrawFrame(dc, holes[i], Math.Max(1, Math.Round(scale)), handles: false);
+            PaintLabel(dc, holes[i], (i < pieces.Count ? $"{i + 1}:  " : "") + $"{holes[i].Width:0} × {holes[i].Height:0}", scale);
+        }
+    }
+
+    void PaintLabel(DrawingContext dc, Rect box, string label, double scale)
+    {
+        var text = new FormattedText(label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+            new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal), 12 * scale, Brushes.White, 1);
+        double width = text.Width + 12 * scale, height = text.Height + 4 * scale;
+        double y = box.Y - height - 8 * scale;
+        if (y < 0) y = box.Y + 8 * scale;
+        double x = Math.Min(box.X, full.Right - width);
+        dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xD8, 0x20, 0x20, 0x22)), null, new Rect(x, y, width, height), 5 * scale, 5 * scale);
+        dc.DrawText(text, new Point(x + 6 * scale, y + 2 * scale));
+    }
+
+    /// <summary>The picked area without the drawings. A freeform snip is transparent outside its outline.</summary>
+    BitmapSource Cut() => Imaging.Render((int)selection.Width, (int)selection.Height, dc =>
+    {
+        dc.PushTransform(new TranslateTransform(-selection.X, -selection.Y));
+        dc.PushClip(SelectionShape());
+        dc.DrawImage(screen, full);
+    });
+
+    /// <summary>The drawings, placed relative to the picked area.</summary>
+    List<Mark> CutMarks() => [.. marks.Select(m => m.Moved(-(Vector)selection.TopLeft))];
+
+    /// <summary>The snip with every drawing as a layer of its own.</summary>
+    public PaintDocument Compose()
+    {
+        CommitText();
+        return new PaintDocument(Cut(), CutMarks());
+    }
+
+    /// <summary>The snip and every drawing as elements for a picture that is already open.</summary>
+    IReadOnlyList<Layer> Parts()
+    {
+        CommitText();
+        return [new Layer("Snip", null, Mark.Picture(Cut(), default)), .. CutMarks().Select(m => new Layer(m.Describe(), null, m))];
+    }
+
+    // ---- Picking an area ---------------------------------------------------------------------------------------
+
+    void Mode_Checked(object sender, RoutedEventArgs e) => SetMode((SnipMode)((FrameworkElement)e.OriginalSource).Tag);
+
+    void SetMode(SnipMode value)
+    {
+        mode = value;
+        foreach (RadioButton b in Modes.Children) b.IsChecked = (SnipMode)b.Tag == mode;
+        Clear();
+        if (mode == SnipMode.Screen) Select(MonitorAt(CursorPoint()).Area);
+        else UpdateHover(CursorPoint());
+    }
+
+    void Clear()
+    {
+        selection = Rect.Empty;
+        hover = Rect.Empty;
+        lasso = null;
+        marks = [];
+        picked = -1;
+        undo.Clear();
+        redo.Clear();
+        pieces.Clear();
+        ShowBars();
+    }
+
+    /// <summary>Makes this the picked area and shows the toolbars.</summary>
+    public void Select(Rect area)
+    {
+        selection = area;
+        hover = Rect.Empty;
+        ShowBars();
+    }
+
+    WindowInfo? WindowAt(Point p) => windows.FirstOrDefault(w => ToLocal(w.Frame).Contains(p));
+
+    void UpdateHover(Point p)
+    {
+        hover = mode is not (SnipMode.Window or SnipMode.Several) ? Rect.Empty : WindowAt(p) is { } window ? ToLocal(window.Frame) : MonitorAt(p).Area;
+        Surface.InvalidateVisual();
+    }
+
+    /// <summary>Box from one pixel to another including both, so the outermost row and column can be reached.</summary>
+    static Rect Span(Point a, Point b) => new(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Abs(a.X - b.X) + 1, Math.Abs(a.Y - b.Y) + 1);
+
+    /// <summary>A click picks the window under it, or drops it again; a drag picks a free area.</summary>
+    void PickPiece(Point p, Rect dragged)
+    {
+        if (dragged.Width >= 4 || dragged.Height >= 4) pieces.Add(new Piece(dragged, null));
+        else
+        {
+            // Free areas lie on top of windows, so they are looked at first.
+            int old = pieces.FindLastIndex(x => x.Window == null && x.Area.Contains(p));
+            var window = WindowAt(p);
+            if (old < 0 && window != null) old = pieces.FindIndex(x => x.Window?.Handle == window.Handle);
+            if (old >= 0) pieces.RemoveAt(old);
+            else pieces.Add(new Piece(window != null ? ToLocal(window.Frame) : MonitorAt(p).Area, window));
+        }
+        ShowBars();
+    }
+
+    /// <summary>The picked pieces as layers on white paper, where they were on the screen.</summary>
+    PaintDocument ComposePieces()
+    {
+        var around = pieces.Aggregate(Rect.Empty, (all, p) => Rect.Union(all, p.Area));
+        var picture = PaintDocument.Blank((int)around.Width, (int)around.Height);
+        picture.AddFirst(pieces.Select(p =>
+        {
+            // A window that others cover is asked to draw itself, so it comes out whole.
+            bool covered = p.Window != null && windows.TakeWhile(w => w != p.Window).Any(w => !Rect.Intersect(ToLocal(w.Frame), p.Area).IsEmpty);
+            var image = (covered ? Native.GrabWindow(p.Window!.Handle) : null) ?? Imaging.Crop(screen, Box.ToPixels(p.Area, desktop.Width, desktop.Height));
+            string name = p.Window?.Title ?? "Area";
+            return (name.Length > 28 ? name[..28] + "…" : name, Mark.Picture(image, p.Area.TopLeft - (Vector)around.TopLeft));
+        }).ToList());
+        return picture;
+    }
+
+    void Done_Click(object sender, RoutedEventArgs e)
+    {
+        if (pieces.Count == 0) return;
+        var picture = ComposePieces();
+        Close();
+        // The first layer is only the paper around the pieces.
+        if (adding) AddRequested?.Invoke([.. picture.Layers.Skip(1)]);
+        else EditRequested?.Invoke(picture);
+    }
+
+    // ---- Mouse -------------------------------------------------------------------------------------------------
+
+    Point PixelAt(MouseEventArgs e)
+    {
+        var p = e.GetPosition(Surface);
+        return new Point(Math.Clamp(Math.Floor(p.X), 0, full.Width - 1), Math.Clamp(Math.Floor(p.Y), 0, full.Height - 1));
+    }
+
+    void Surface_Down(object sender, MouseButtonEventArgs e)
+    {
+        Surface.Focus();
+        Press(PixelAt(e), e.ClickCount);
+        if (drag != Drag.None) Surface.CaptureMouse();
+    }
+
+    void Surface_Move(object sender, MouseEventArgs e)
+    {
+        var p = PixelAt(e);
+        if (drag != Drag.None) { MoveTo(p, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift), Keyboard.Modifiers.HasFlag(ModifierKeys.Control)); return; }
+        if (selection.IsEmpty) UpdateHover(p);
+        Surface.Cursor = CursorAt(p);
+    }
+
+    void Surface_Up(object sender, MouseButtonEventArgs e)
+    {
+        Surface.ReleaseMouseCapture();
+        Release();
+    }
+
+    /// <summary>A dialog or another program took the mouse, so the button release will never arrive here.</summary>
+    void Surface_LostMouse(object sender, MouseEventArgs e) => Release();
+
+    double Reach(Point p) => 7 * MonitorAt(p).Scale;
+
+    /// <summary>Mouse button pressed at a pixel.</summary>
+    public void Press(Point p, int clicks = 1)
+    {
+        bool typing = entry != null;
+        CommitText();
+        dragStart = p;
+        dragBox = selection;
+        if (mode == SnipMode.Several) { drag = Drag.Select; selection = Rect.Empty; }
+        else if (selection.IsEmpty)
+        {
+            if (mode == SnipMode.Window) { Select(hover); return; }
+            BeginSelect(p);
+        }
+        else if (!typing) BeginEdit(p, clicks);
+        ShowBars();
+    }
+
+    void BeginEdit(Point p, int clicks)
+    {
+        if (Picked is { } mark && (dragHandle = mark.HandleAt(p, Reach(p) / 7)) >= 0) { drag = dragHandle == Box.Knob ? Drag.TurnMark : Drag.ResizeMark; return; }
+        dragHandle = lasso == null ? Box.HandleAt(selection, p, Reach(p)) : -1;
+        if (dragHandle >= 0) { drag = Drag.Resize; return; }
+        if (!selection.Contains(p))
+        {
+            // Clicking beside the selection starts over, unless that would throw away drawings.
+            if (marks.Count == 0) { Clear(); BeginSelect(p); }
+            else picked = -1;
+            return;
+        }
+
+        // Without a tool everything can be grabbed. Tools for text and dots grab their own kind, and shapes the picked one, so they can also be drawn over others.
+        int hit = tool is ShapeKind ? Picked?.Hit(p, Reach(p) / 2) == true ? picked : -1 : marks.FindLastIndex(m => tool switch { null => m.Hit(p, Reach(p) / 2), Tool.Text => m.IsText && m.Hit(p, 0), Tool.Number => m.IsNumber && m.Hit(p, 0), _ => false });
+        if (hit >= 0)
+        {
+            Pick(hit);
+            if (marks[hit].IsText && (clicks > 1 || tool is Tool.Text) || marks[hit].IsNumber && clicks > 1) Retype(hit);
+            else drag = Drag.MoveMark;
+            return;
+        }
+        picked = -1;
+        switch (tool)
+        {
+            case null:
+                if (lasso == null) drag = Drag.Move;
+                break;
+            case Tool.Text:
+                entry = new TextEntry(Surface, new Mark { Tool = Tool.Text, Color = color, Font = TextLook, Points = [p] }, MonitorAt(p).Scale, typed =>
+                {
+                    entry = null;
+                    if (typed != null)
+                    {
+                        Change([.. marks, typed]);
+                        Pick(marks.Count - 1);
+                    }
+                    Surface.InvalidateVisual();
+                    Surface.Focus();
+                });
+                drag = Drag.TextWidth;
+                break;
+            case Tool.Number:
+                Change([.. marks, Mark.Dot(numbers.Take(marks), p, 22 + size * 2, color, 1, numbers.Series)]);
+                Pick(marks.Count - 1);
+                drag = Drag.MoveMark;
+                break;
+            default:
+                drag = Drag.Draw;
+                drawing = new Mark { Tool = tool as Tool? ?? Tool.Shape, Shape = tool as ShapeKind? ?? default, Color = color, Points = [p],
+                    Size = tool is Tool.Highlighter ? size * 4 + 6 : size };
+                break;
+        }
+    }
+
+    static TextStyle TextLook => new("Segoe UI", 12 + size * 3);
+
+    void BeginSelect(Point p)
+    {
+        drag = Drag.Select;
+        if (mode == SnipMode.Freeform) lasso = [p];
+        selection = Span(p, p);
+    }
+
+    /// <summary>Mouse moved with the button held.</summary>
+    /// <param name="free">Ctrl is held: turning does not halt anywhere.</param>
+    public void MoveTo(Point p, bool shift = false, bool free = false)
+    {
+        switch (drag)
+        {
+            case Drag.Select when lasso != null:
+                lasso.Add(p);
+                selection = Rect.Union(selection, Span(p, p));
+                break;
+            case Drag.Select:
+                hover = Rect.Empty;
+                selection = Rect.Intersect(Span(dragStart, shift ? Mark.Constrain(dragStart, p, ShapeKind.Rectangle) : p), full);
+                break;
+            case Drag.Move:
+                selection = Box.MoveInside(dragBox, p - dragStart, full);
+                break;
+            case Drag.Resize:
+                selection = Rect.Intersect(Box.Resize(dragBox, dragHandle, p - dragStart, shift), full);
+                // Whole pixels only, and never thinner than one.
+                selection = new Rect(Math.Round(selection.X), Math.Round(selection.Y), Math.Max(1, Math.Round(selection.Width)), Math.Max(1, Math.Round(selection.Height)));
+                break;
+            case Drag.MoveMark:
+                // A shaky click must not shift anything.
+                if (moving != null || (p - dragStart).Length >= 3) moving = marks[picked].Moved(p - dragStart);
+                break;
+            case Drag.ResizeMark:
+                moving = marks[picked].DragHandle(dragHandle, p - dragStart, shift);
+                break;
+            case Drag.TurnMark:
+                moving = marks[picked].TurnedByKnob(dragStart, p, shift, free);
+                break;
+            case Drag.TextWidth:
+                // A click makes a text as wide as what is typed, a drag sets the width.
+                if (p.X - dragStart.X > 20) entry?.Change(m => m.Wrap = p.X - dragStart.X);
+                break;
+            case Drag.Draw when drawing!.Tool == Tool.Shape:
+                drawing.Points = [drawing.Points[0], shift ? Mark.Constrain(drawing.Points[0], p, drawing.Shape) : p];
+                break;
+            case Drag.Draw:
+                // Shift keeps freehand strokes straight.
+                if (shift) drawing!.Points = [drawing.Points[0], Mark.Constrain(drawing.Points[0], p, ShapeKind.Line)];
+                else drawing!.Points.Add(p);
+                break;
+        }
+        Surface.InvalidateVisual();
+    }
+
+    /// <summary>Mouse button released.</summary>
+    public void Release()
+    {
+        if (drag == Drag.None) return;
+        var was = drag;
+        drag = Drag.None;
+        if (was == Drag.Select && mode == SnipMode.Several)
+        {
+            var dragged = selection;
+            selection = Rect.Empty;
+            PickPiece(dragStart, dragged.IsEmpty ? new Rect(dragStart, new Size(1, 1)) : dragged);
+            return;
+        }
+        // A click without dragging does not pick anything.
+        if (was == Drag.Select && (selection.Width < 4 && selection.Height < 4 || lasso is { Count: < 3 })) Clear();
+        if (moving is { } moved)
+        {
+            moving = null;
+            Change([.. marks.Select((m, i) => i == picked ? moved.Settled() : m)]);
+        }
+        if (drawing is { } drawn)
+        {
+            drawing = null;
+            if (drawn.Tool != Tool.Shape) Change([.. marks, drawn]);
+            else if (drawn.Points.Count > 1 && (drawn.Points[1] - drawn.Points[0]).Length >= 3)
+            {
+                Change([.. marks, drawn]);
+                // It shows its grips at once, so it can be corrected without another tool.
+                Pick(marks.Count - 1);
+            }
+            // Just a click: nothing was drawn, but it can pick what is there.
+            else if (marks.FindLastIndex(m => m.Hit(dragStart, Reach(dragStart) / 2)) is >= 0 and var hit) Pick(hit);
+        }
+        ShowBars();
+    }
+
+    Cursor CursorAt(Point p)
+    {
+        if (selection.IsEmpty) return mode is SnipMode.Window ? Cursors.Hand : Cursors.Cross;
+        if (Picked is { } mark && mark.HandleAt(p, Reach(p) / 7) is >= 0 and var grip) return mark.HandleCursor(grip);
+        int handle = lasso == null ? Box.HandleAt(selection, p, Reach(p)) : -1;
+        if (handle >= 0) return Box.CursorFor(handle);
+        if (!selection.Contains(p)) return marks.Count == 0 ? Cursors.Cross : Cursors.Arrow;
+        if (tool is ShapeKind && Picked?.Hit(p, Reach(p) / 2) == true) return Cursors.SizeAll;
+        if (tool != null) return tool is Tool.Text ? Cursors.IBeam : Cursors.Cross;
+        return marks.Exists(m => m.Hit(p, Reach(p) / 2)) ? Cursors.Hand : lasso == null ? Cursors.SizeAll : Cursors.Arrow;
+    }
+
+    void Surface_Wheel(object sender, MouseWheelEventArgs e)
+    {
+        if (tool != null || picked >= 0) SetPen(color, Math.Clamp(size + Math.Sign(e.Delta), 1, 40));
+    }
+
+    // ---- Drawings ----------------------------------------------------------------------------------------------
+
+    /// <summary>Everything drawn, for the self-check.</summary>
+    public IReadOnlyList<Mark> Marks => marks;
+
+    void Change(List<Mark> next)
+    {
+        undo.Push(marks);
+        redo.Clear();
+        marks = next;
+        if (picked >= marks.Count) picked = -1;
+        ShowNext();
+        Surface.InvalidateVisual();
+    }
+
+    /// <summary>Picks a mark and shows its colour in the toolbar.</summary>
+    void Pick(int index)
+    {
+        picked = index;
+        syncing = true;
+        SetPen(marks[index].Color, marks[index] is { IsText: false, IsNumber: false, Tool: not Tool.Highlighter } m ? Math.Clamp(m.Size, 1, 40) : size);
+        syncing = false;
+    }
+
+    void Retype(int index)
+    {
+        var mark = marks[index];
+        retyping = index;
+        entry = new TextEntry(Surface, TextEntry.StartOf(mark), MonitorAt(mark.Bounds.TopLeft).Scale, typed =>
+        {
+            entry = null;
+            retyping = -1;
+            if (typed is { Text: "" }) { if (mark.IsText) Change([.. marks.Where((_, i) => i != index)]); }
+            else if (typed != null) Change([.. marks.Select((m, i) => i != index ? m : mark.IsText ? typed : m.With(x => x.Text = typed.Text.Trim()))]);
+            Surface.InvalidateVisual();
+            Surface.Focus();
+        });
+        Surface.InvalidateVisual();
+    }
+
+    void DeletePicked()
+    {
+        if (picked < 0) return;
+        int index = picked;
+        picked = -1;
+        Change([.. marks.Where((_, i) => i != index)]);
+    }
+
+    void CommitText()
+    {
+        entry?.Commit();
+    }
+
+    void Undo_Click(object sender, RoutedEventArgs e) => Step(undo, redo);
+
+    void Step(Stack<List<Mark>> from, Stack<List<Mark>> to)
+    {
+        CommitText();
+        if (!from.TryPop(out var state)) return;
+        to.Push(marks);
+        marks = state;
+        picked = -1;
+        ShowNext();
+        Surface.InvalidateVisual();
+    }
+
+    // ---- Toolbars ----------------------------------------------------------------------------------------------
+
+    void PlaceModeBar()
+    {
+        var (area, scale) = MonitorAt(CursorPoint());
+        ModeBar.LayoutTransform = new ScaleTransform(scale, scale);
+        ModeBar.Visibility = Visibility.Visible;
+        ModeBar.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        Canvas.SetLeft(ModeBar, area.X + (area.Width - ModeBar.DesiredSize.Width) / 2);
+        Canvas.SetTop(ModeBar, area.Y + 16 * scale);
+    }
+
+    void ShowBars()
+    {
+        ModeBar.Visibility = (selection.IsEmpty || mode == SnipMode.Several) && drag == Drag.None ? Visibility.Visible : Visibility.Collapsed;
+        DoneButton.Visibility = pieces.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        DoneButton.Content = $"{T(adding ? "Add pieces: {0}" : "Open pieces: {0}", pieces.Count)} ({Keys("Enter")})";
+        bool show = !selection.IsEmpty && mode != SnipMode.Several && drag is not (Drag.Select or Drag.Move or Drag.Resize);
+        var actionBar = record ? RecordBar : ActionBar;
+        actionBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        ToolBar.Visibility = record ? Visibility.Collapsed : actionBar.Visibility;
+        StartButton.IsEnabled = RecordButton.IsEnabled = ScrollButton.IsEnabled = lasso == null && selection.Width >= Recorder.MinSide && selection.Height >= Recorder.MinSide;
+        if (show)
+        {
+            var (area, scale) = MonitorAt(new Point(selection.Right - 1, selection.Bottom - 1));
+            foreach (var bar in new[] { ToolBar, actionBar })
+            {
+                bar.LayoutTransform = new ScaleTransform(scale, scale);
+                bar.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            }
+            var (tools, actions) = PlaceBars(selection, area, ToolBar.DesiredSize, actionBar.DesiredSize, 8 * scale);
+            Canvas.SetLeft(ToolBar, tools.X);
+            Canvas.SetTop(ToolBar, tools.Y);
+            Canvas.SetLeft(actionBar, actions.X);
+            Canvas.SetTop(actionBar, actions.Y);
+        }
+        Surface.InvalidateVisual();
+    }
+
+    /// <summary>Puts the actions under and the tools right of the selection, or on the other side or inside it when there is no room.</summary>
+    public static (Rect Tools, Rect Actions) PlaceBars(Rect sel, Rect monitor, Size tools, Size actions, double gap)
+    {
+        double y = sel.Bottom + gap;
+        if (y + actions.Height > monitor.Bottom) y = sel.Top - gap - actions.Height;
+        if (y < monitor.Top) y = Math.Min(sel.Bottom, monitor.Bottom) - gap - actions.Height;
+        double x = Math.Clamp(sel.Right - actions.Width, monitor.Left, Math.Max(monitor.Left, monitor.Right - actions.Width));
+        var a = new Rect(new Point(x, y), actions);
+
+        x = sel.Right + gap;
+        if (x + tools.Width > monitor.Right) x = sel.Left - gap - tools.Width;
+        if (x < monitor.Left) x = Math.Min(sel.Right, monitor.Right) - gap - tools.Width;
+        y = Math.Clamp(sel.Bottom - tools.Height, monitor.Top, Math.Max(monitor.Top, monitor.Bottom - tools.Height));
+        var t = new Rect(new Point(x, y), tools);
+        if (t.IntersectsWith(a)) t.Y = a.Top - gap - tools.Height >= monitor.Top ? a.Top - gap - tools.Height : a.Bottom + gap;
+        return (t, a);
+    }
+
+    void Tool_Click(object sender, RoutedEventArgs e)
+    {
+        if (e.OriginalSource is ToggleButton pressed) SetTool(pressed.IsChecked == true ? pressed.Tag : null);
+    }
+
+    /// <summary>Picks a tool; null goes back to picking and moving.</summary>
+    public void SetTool(object? value)
+    {
+        CommitText();
+        tool = value;
+        picked = -1;
+        // The pointer has no tag, so it is lit when there is no tool.
+        foreach (var b in Tools.Children.OfType<ToggleButton>()) b.IsChecked = Equals(value, b.Tag);
+        if (tool is Tool.Number)
+        {
+            numbers.Restart();
+            // The label can be changed there, so the panel opens by itself.
+            Palette.Visibility = Visibility.Visible;
+        }
+        NumberOptions.Visibility = tool is Tool.Number ? Visibility.Visible : Visibility.Collapsed;
+        ShowNext();
+        ShowBars();
+        Surface.Focus();
+    }
+
+    void ShowNext()
+    {
+        syncing = true;
+        NextBox.Text = numbers.Next(marks);
+        syncing = false;
+    }
+
+    void Next_Changed(object sender, TextChangedEventArgs e)
+    {
+        if (!syncing && IsInitialized) numbers.Set(NextBox.Text);
+    }
+
+    void NumberStyle_Click(object sender, RoutedEventArgs e)
+    {
+        numbers.Restart();
+        numbers.Set((string)((FrameworkElement)e.OriginalSource).Tag);
+        ShowNext();
+        Surface.Focus();
+    }
+
+    void Palette_Click(object sender, RoutedEventArgs e)
+    {
+        Palette.Visibility = Palette.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        ShowBars();
+    }
+
+    void Size_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        // The slider also reports its starting value while the window is still loading.
+        if (IsInitialized && !syncing) SetPen(color, Math.Round(e.NewValue));
+    }
+
+    void MoreColors_Click(object sender, RoutedEventArgs e)
+    {
+        if (ColorPicker.Ask(this, color) is { } chosen) SetPen(chosen, size);
+    }
+
+    /// <summary>Sets colour and thickness for new drawings, and for the picked one.</summary>
+    void SetPen(Color newColor, double newSize)
+    {
+        bool resized = newSize != size;
+        color = newColor;
+        size = newSize;
+        ColorChip.Background = new SolidColorBrush(color);
+        bool was = syncing;
+        syncing = true;
+        SizeSlider.Value = size;
+        syncing = was;
+        SizeText.Text = T("Thickness: {0}", $"{size:0}");
+        if (entry != null && (retyping < 0 || marks[retyping].IsText))
+        {
+            entry.Change(m =>
+            {
+                m.Color = color;
+                if (resized) m.Font = TextLook;
+            });
+            return;
+        }
+        if (syncing || picked < 0) return;
+        var old = marks[picked];
+        Change([.. marks.Select(m => m != old ? m : m.Edited(x =>
+        {
+            x.Color = color;
+            if (resized && x.IsText) x.Font = TextLook;
+            else if (resized && !x.IsNumber) x.Size = x.Tool == Tool.Highlighter ? size * 4 + 6 : size;
+        }))]);
+    }
+
+    // ---- Actions -----------------------------------------------------------------------------------------------
+
+    void Close_Click(object sender, RoutedEventArgs e) => Close();
+
+    /// <summary>Closes the overlay and hands the finished snip on.</summary>
+    void Finish(Action<PaintDocument> use)
+    {
+        if (selection.IsEmpty) return;
+        var picture = Compose();
+        Close();
+        use(picture);
+    }
+
+    void Edit_Click(object sender, RoutedEventArgs e) => Finish(p => EditRequested?.Invoke(p));
+
+    void Add_Click(object sender, RoutedEventArgs e)
+    {
+        if (selection.IsEmpty) return;
+        var parts = Parts();
+        Close();
+        AddRequested?.Invoke(parts);
+    }
+
+    void Share_Click(object sender, RoutedEventArgs e) => Finish(p => ShareRequested?.Invoke(p));
+
+    void Text_Click(object sender, RoutedEventArgs e) => Finish(async p => await ImageActions.ShowText(p.Flatten()));
+
+    void Search_Click(object sender, RoutedEventArgs e) => Finish(p => ImageActions.SearchWeb(p.Flatten()));
+
+    // Cancelling the print dialog must not lose the snip, so it lands in the editor.
+    void Print_Click(object sender, RoutedEventArgs e) => Finish(p => { if (!ImageActions.Print(p.Flatten())) EditRequested?.Invoke(p); });
+
+    void Copy_Click(object sender, RoutedEventArgs e)
+    {
+        if (!selection.IsEmpty && ImageActions.Copy(Compose().Flatten())) Close();
+    }
+
+    void Save_Click(object sender, RoutedEventArgs e)
+    {
+        if (selection.IsEmpty) return;
+        var picture = Compose();
+        // The overlay spans all monitors, so a dialog centred on it could end up across two of them.
+        Hide();
+        if (ImageActions.SaveAs(picture) != null) Close();
+        else { Show(); Activate(); }
+    }
+
+    void Record_Click(object sender, RoutedEventArgs e)
+    {
+        var area = ToScreen(selection);
+        KeepDesktop = true;
+        Close();
+        RecordRequested?.Invoke(area);
+    }
+
+    void Scroll_Click(object sender, RoutedEventArgs e)
+    {
+        var area = ToScreen(selection);
+        KeepDesktop = true;
+        Close();
+        ScrollRequested?.Invoke(area);
+    }
+
+    void Delay_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = ((Button)sender).ContextMenu;
+        menu.PlacementTarget = (Button)sender;
+        menu.Placement = PlacementMode.Bottom;
+        menu.IsOpen = true;
+    }
+
+    void DelayItem_Click(object sender, RoutedEventArgs e)
+    {
+        int seconds = int.Parse((string)((MenuItem)e.OriginalSource).Tag);
+        Close();
+        DelayRequested?.Invoke(mode, seconds);
+    }
+
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        base.OnPreviewKeyDown(e);
+        // While typing, only the text box sees the keys. Its own Esc drops the text.
+        if (entry != null || e.Handled) return;
+        if (Keyboard.FocusedElement == NextBox)
+        {
+            if (e.Key is not (Key.Enter or Key.Escape)) return;
+            Surface.Focus();
+            e.Handled = true;
+            return;
+        }
+        bool ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
+        if (record && ctrl && e.Key != Key.A) return;
+        e.Handled = true;
+        switch (e.Key)
+        {
+            case Key.Escape when picked >= 0: picked = -1; Surface.InvalidateVisual(); break;
+            case Key.Escape: Close(); break;
+            case Key.Delete or Key.Back: DeletePicked(); break;
+            case Key.Enter when mode == SnipMode.Several && e.OriginalSource == Surface: Done_Click(this, e); break;
+            case Key.Enter when record && e.OriginalSource == Surface: if (StartButton.IsEnabled) Record_Click(this, e); break;
+            case Key.Enter when adding && e.OriginalSource == Surface: Add_Click(this, e); break;
+            case Key.Enter when e.OriginalSource == Surface: Copy_Click(this, e); break;
+            case Key.C when ctrl: Copy_Click(this, e); break;
+            case Key.S when ctrl: Save_Click(this, e); break;
+            case Key.E when ctrl: if (mode == SnipMode.Several) Done_Click(this, e); else Edit_Click(this, e); break;
+            case Key.V when !ctrl: SetTool(null); break;
+            case Key.L when ctrl && (adding || AddButton.Visibility == Visibility.Visible): Add_Click(this, e); break;
+            case Key.T when ctrl: Text_Click(this, e); break;
+            case Key.P when ctrl: Print_Click(this, e); break;
+            case Key.Z when ctrl: Step(undo, redo); break;
+            case Key.Y when ctrl: Step(redo, undo); break;
+            case Key.A when ctrl: SetMode(SnipMode.Rectangle); Select(full); break;
+            case >= Key.D1 and <= Key.D5 when selection.IsEmpty && (!record || CanRecord((SnipMode)(e.Key - Key.D1))): SetMode((SnipMode)(e.Key - Key.D1)); break;
+            default: e.Handled = false; break;
+        }
+    }
+}
+
+/// <summary>The Windows colour dialog.</summary>
+static class ColorPicker
+{
+    static int[] custom = [];
+
+    public static Color? Ask(Window owner, Color current)
+    {
+        using var dialog = new Forms.ColorDialog { FullOpen = true, Color = System.Drawing.Color.FromArgb(current.R, current.G, current.B), CustomColors = custom };
+        var handle = new Forms.NativeWindow();
+        handle.AssignHandle(new System.Windows.Interop.WindowInteropHelper(owner).Handle);
+        try { if (dialog.ShowDialog(handle) != Forms.DialogResult.OK) return null; }
+        finally { handle.ReleaseHandle(); }
+        custom = dialog.CustomColors;
+        return Color.FromRgb(dialog.Color.R, dialog.Color.G, dialog.Color.B);
+    }
+}

@@ -1,0 +1,14 @@
+name: Idea
+description: Something SnipPro should do or do better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The task comes first; how it could look comes second.
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could it work?

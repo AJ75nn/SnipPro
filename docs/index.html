@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SnipPro for Windows</title>
+<meta name="description" content="Free, open-source snipping tool for Windows. Snip, annotate and paint, and keep every mark editable. Try it in the browser.">
+<meta name="theme-color" content="#ffd60a">
+<meta property="og:title" content="SnipPro for Windows">
+<meta property="og:description" content="Snip the screen. Every mark stays editable. Free and open source.">
+<meta property="og:image" content="https://aj75nn.github.io/SnipPro/img/social.png">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="img/icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- Icons, drawn for this page -->
+<svg class="defs" aria-hidden="true">
+  <symbol id="i-pointer" viewBox="0 0 20 20"><path d="M4 2.5 16 10l-5.4 1.2L8 16.5Z"/></symbol>
+  <symbol id="i-brush" viewBox="0 0 20 20"><path d="M17 3 9.5 11M9.5 11c-2-1-4.500.500-4.500 2.500S4 16.500 2.500 17c3 .800 7.500 0 8-3.500.100-1-.300-1.900-1-2.500Z"/></symbol>
+  <symbol id="i-line" viewBox="0 0 20 20"><path d="M3 17 17 3"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 20 20"><path d="M3 17 17 3M8 3h9v9"/></symbol>
+  <symbol id="i-rect" viewBox="0 0 20 20"><path d="M2.500 4.500h15v11h-15Z"/></symbol>
+  <symbol id="i-marker" viewBox="0 0 20 20"><path d="M6 3v5l2 3v6l4-2v-4l2-3V3M6 8h8"/></symbol>
+  <symbol id="i-text" viewBox="0 0 20 20"><path d="M4 17 9.600 3h.800L16 17M6.200 12h7.600M2.500 17h3.400M14.100 17h3.400"/></symbol>
+  <symbol id="i-dot" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.500"/><path d="M8.300 8 10.300 6.500v7"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 20 20"><path d="M4 3v5h5M4.500 8C7 4 13 3.500 15.500 7.500S14 16 9 17"/></symbol>
+  <symbol id="i-open" viewBox="0 0 20 20"><path d="M11 3h6v6M17 3l-8 8M8 4H3.500v12.500H16V12"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 20 20"><path d="M7 3h9v11H7ZM7 6H4v11h9v-3"/></symbol>
+  <symbol id="i-save" viewBox="0 0 20 20"><path d="M3 3h11l3 3v11H3ZM6 3v4h7V3M6 17v-6h8v6"/></symbol>
+  <symbol id="i-scan" viewBox="0 0 20 20"><path d="M2 6V2h4M14 2h4v4M18 14v4h-4M6 18H2v-4M6 7h8M6 10h8M6 13h5"/></symbol>
+  <symbol id="i-close" viewBox="0 0 20 20"><path d="m4 4 12 12M16 4 4 16"/></symbol>
+  <symbol id="i-window" viewBox="0 0 20 20"><path d="M2.500 3.500h15v13h-15ZM2.500 7h15"/></symbol>
+  <symbol id="i-screen" viewBox="0 0 20 20"><path d="M2 3.500h16v10.500H2ZM7 17h6M10 14v3"/></symbol>
+  <symbol id="i-area" viewBox="0 0 20 20"><path stroke-dasharray="3 2" d="M2.500 4.500h15v11h-15Z"/></symbol>
+  <symbol id="i-free" viewBox="0 0 20 20"><path stroke-dasharray="3 2" d="M6 16.500C-1 11 2 3 9 2.500s11 4.500 8 9-6-.500-7.500 3-2.500 2.800-3.500 2Z"/></symbol>
+  <symbol id="i-several" viewBox="0 0 20 20"><path d="M2.500 6.500h10v8h-10ZM6 6.500v-3h11.500v8h-5"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 20 20"><path d="M1.500 10C4 5.500 7 4.500 10 4.500s6 1 8.500 5.500C16 14.500 13 15.500 10 15.500S4 14.500 1.500 10Z"/><circle cx="10" cy="10" r="2.600"/></symbol>
+  <symbol id="i-bin" viewBox="0 0 20 20"><path d="M3 5h14M7.500 5V3h5v2M5 5l1 12h8l1-12M8.500 8.500v5M11.500 8.500v5"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 20 20"><path d="m10 2.500 8 4-8 4-8-4ZM2 10l8 4 8-4M2 13.500l8 4 8-4"/></symbol>
+  <symbol id="i-double" viewBox="0 0 20 20"><path d="M6 6h11v11H6ZM3 13V3h10M11.500 9v5M9 11.500h5"/></symbol>
+  <symbol id="i-cut" viewBox="0 0 20 20"><circle cx="5.500" cy="15" r="2.500"/><circle cx="14.500" cy="15" r="2.500"/><path d="M7 13 14 2.500M13 13 6 2.500"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 20 20"><path d="M2 4h6l2 2.500h8V16H2ZM12 9v4.500M9.700 11.200h4.600"/></symbol>
+  <symbol id="i-down" viewBox="0 0 20 20"><path d="M10 3v10M5.500 9 10 13.500 14.500 9M3 17h14"/></symbol>
+</svg>
+
+<svg class="defs" aria-hidden="true">
+  <symbol id="guide" viewBox="0 0 300 900">
+    <path d="M0 0h300v900H0Z" fill="#fff"/><path d="M0 0h300v28H0Z" fill="#111"/><path d="M22 14h40M210 14h20M242 14h36" stroke="#fff" stroke-width="4"/>
+    <g font-family="Segoe UI, system-ui, sans-serif" fill="#111" font-weight="700"><text x="22" y="64" font-size="25">The lake trail</text><text x="22" y="92" font-size="25">in one day</text><text x="22" y="378" font-size="17">Start before eight</text><text x="22" y="640" font-size="17">Back by the lighthouse</text></g>
+    <svg y="112" width="300" height="170" viewBox="40 150 640 363" preserveAspectRatio="xMidYMid slice"><use href="#wall"/></svg>
+    <path d="M22 304h250M22 317h238M22 330h254M22 343h120M22 398h252M22 411h244M22 424h230M22 437h248M22 450h96M22 660h250M22 673h236M22 686h254M22 699h148" stroke="#b9b9be" stroke-width="5"/>
+    <path d="M22 476h256v124H22Z" fill="#ffd60a"/><path d="M34 574c22-4 30-30 52-34s28 16 50 2 20-46 46-46 24 34 46 30 22-20 38-28" fill="none" stroke="#111" stroke-width="4" stroke-dasharray="7 6"/><circle cx="34" cy="574" r="7" fill="#ff3b30"/><circle cx="266" cy="498" r="7" fill="#2f6bff"/>
+    <svg y="726" width="300" height="130" viewBox="930 122 300 130" preserveAspectRatio="xMidYMid slice"><use href="#beacon"/></svg>
+    <path d="M0 856h300v44H0Z" fill="#111"/><path d="M22 878h70M206 878h72" stroke="#fff" stroke-width="4"/>
+  </symbol>
+</svg>
+
+<header class="top">
+  <a class="logo" href="#top"><img src="img/icon.png" width="32" height="32" alt="">SnipPro</a>
+  <nav aria-label="Page">
+    <a href="#editor">Editor</a>
+    <a href="#more">Scroll and record</a>
+    <a href="#languages">Languages</a>
+    <a href="#contribute">Contribute</a>
+  </nav>
+  <a class="button small" href="https://github.com/AJ75nn/SnipPro">GitHub</a>
+</header>
+
+<main id="top">
+<section class="hero">
+  <h1>Snip the screen. <span class="keep"><span class="picked">Every mark<i></i><i></i></span> stays editable.</span></h1>
+  <div class="intro">
+    <p>SnipPro is a free, open-source Windows app: a quick snipping overlay, a layered editor and a screen recorder in one. It uploads nothing.</p>
+    <p class="cta">
+      <a class="button" href="https://github.com/AJ75nn/SnipPro/releases/latest/download/SnipPro.exe"><svg class="icon"><use href="#i-down"/></svg>Download for Windows</a>
+      <span class="release">Windows 10 and 11, MIT license</span>
+    </p>
+  </div>
+</section>
+
+<section class="stage" id="stage" tabindex="0" aria-label="Demo of the snipping overlay. Drag over the picture to snip.">
+<svg id="view" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice" role="img" aria-label="A desktop with three open windows, one of them being snipped and annotated">
+  <defs id="paints">
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#2456dc"/><stop offset="1" stop-color="#9ad6ff"/></linearGradient>
+    <linearGradient id="lake" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#4f8ff0"/><stop offset="1" stop-color="#16389a"/></linearGradient>
+    <linearGradient id="dusk" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ff7a59"/><stop offset="1" stop-color="#ffd79a"/></linearGradient>
+    <clipPath id="photo"><path d="M930 104h300v196a10 10 0 0 1-10 10H940a10 10 0 0 1-10-10Z"/></clipPath>
+    <symbol id="pine" viewBox="0 0 80 200" overflow="visible"><path d="M36 170h8v30h-8Z" fill="#0b1c4d"/><path d="M40 0 62 54H52L70 98H57L80 172H0L23 98H10L28 54H18Z" fill="#12307f"/><path d="M40 0 62 54H52L70 98H57L80 172H44Z" fill="#1d47ac"/></symbol>
+  </defs>
+  <g id="scene" font-family="Segoe UI, system-ui, sans-serif">
+    <g id="wall"><path d="M0 0h1280v720H0Z" fill="url(#sky)"/>
+    <circle cx="700" cy="330" r="150" fill="#ffe45c" opacity=".35"/><circle cx="700" cy="330" r="104" fill="#ffe14a"/>
+    <g fill="#fff" opacity=".85"><path d="M90 128c0-18 26-26 40-14 8-24 48-24 56 0 22-10 44 2 44 18 0 8-6 12-14 12H104c-8 0-14-6-14-16Z"/><path d="M560 74c0-14 20-20 30-10 8-18 38-16 44 2 16-6 32 2 32 14 0 6-4 10-10 10h-84c-8 0-12-6-12-16Z"/></g>
+    <path d="M0 452 96 372l74 46 116-112 122 128 88-62 126 84 110-104 92 78 104-96 128 104 98-66 126 88v110H0Z" fill="#86b8f6"/>
+    <path d="M-40 570 236 176 400 372l70-40 190 238Z" fill="#4c80e4"/><path d="m-40 570 276-394-18 130 40 84-52 72 34 108Z" fill="#2f5fca"/><path d="m236 176-74 106 34-14 26 34 24-40 30 34 36-18Z" fill="#fff"/><path d="m236 176-74 106 34-14 26 34 6-60Z" fill="#cfe2ff"/>
+    <path d="m700 570 200-190 76 66 154-226 190 350Z" fill="#3f73dd"/><path d="m700 570 200-190-22 96 36 94ZM976 446l154-226-22 126 40 92-46 132H930Z" fill="#2852bd"/><path d="m1130 220-62 92 30-10 22 30 26-38 26 28 22-10Z" fill="#fff"/><path d="m1130 220-62 92 30-10 14 20Z" fill="#cfe2ff"/>
+    <path d="M0 556h1280v164H0Z" fill="url(#lake)"/>
+    <g fill="#ffe98a" opacity=".8"><path d="M620 572h160v5H620ZM646 590h110v5H646ZM664 610h76v5h-76ZM676 632h50v5h-50Z"/></g>
+    <path d="M0 566c150-22 260 14 380 26s120 44 20 60-250 4-400 34Z" fill="#0f2870"/><path d="M1280 560c-120-14-220 26-300 40s-110 40 0 56 180 0 300 24Z" fill="#0f2870"/>
+    <use href="#pine" x="12" y="432" width="76" height="190"/><use href="#pine" x="350" y="500" width="50" height="124"/><use href="#pine" x="940" y="488" width="56" height="140"/><use href="#pine" x="1010" y="452" width="72" height="180"/><use href="#pine" x="1180" y="420" width="84" height="210"/></g>
+
+    <g data-window="Packing list">
+      <rect x="76" y="340" width="270" height="262" rx="10" fill="#08184a" opacity=".35"/><rect x="70" y="330" width="270" height="262" rx="10" fill="#fffdf2"/><path d="M70 364v-24a10 10 0 0 1 10-10h250a10 10 0 0 1 10 10v24Z" fill="#f3ecc8"/>
+      <text x="84" y="352" font-size="13" fill="#333">Packing list</text><path d="M300 342l10 10m0-10-10 10" stroke="#333" fill="none"/>
+      <g fill="none" stroke="#111" stroke-width="1.600"><path d="M90 386h16v16H90ZM90 422h16v16H90ZM90 458h16v16H90ZM90 494h16v16H90ZM90 530h16v16H90Z"/><path d="m93 394 4 5 9-12m-13 43 4 5 9-12m-13 79 4 5 9-12" stroke="#2f6bff" stroke-width="2.600"/></g>
+      <g font-size="16" fill="#1a1a1a"><text x="118" y="400">Map and compass</text><text x="118" y="436">Rain jacket</text><text x="118" y="472">Two sandwiches</text><text x="118" y="508">Camera, spare battery</text><text x="118" y="544">Head torch</text></g>
+    </g>
+    <g data-window="lighthouse.jpg">
+      <rect x="936" y="80" width="300" height="240" rx="10" fill="#08184a" opacity=".35"/><rect x="930" y="70" width="300" height="240" rx="10" fill="#202022"/>
+      <text x="944" y="92" font-size="13" fill="#eee">lighthouse.jpg</text><path d="M1200 82l10 10m0-10-10 10" stroke="#eee" fill="none"/>
+      <g id="beacon" clip-path="url(#photo)"><path d="M930 104h300v206H930Z" fill="url(#dusk)"/><circle cx="1170" cy="196" r="30" fill="#fff3c4"/><path d="M930 226h300v84H930Z" fill="#1c4f96"/><path d="M1120 236h100v3h-100ZM1140 248h64v3h-64ZM1150 262h40v3h-40Z" fill="#ffd79a"/><path d="M1016 140 930 118v44Z" fill="#fff3c4" opacity=".55"/><path d="M930 310v-54c40-26 90-34 140-12 24 12 30 40 60 66Z" fill="#4a2f45"/><path d="M1070 244c24 12 30 40 60 66h-60Z" fill="#6d4257"/><path d="M1002 240 1008 152h24l6 88Z" fill="#fff"/><path d="m1024 240-2-88h10l6 88Z" fill="#e2d3d0"/><path d="m1003.400 220 1.800-24h29.600l1.800 24ZM1006.600 174l1.400-20h24l1.400 20Z" fill="#e5352b"/><path d="M1006 132h28v20h-28Z" fill="#fff3c4"/><path d="M1002 132c4-12 10-16 18-16s14 4 18 16ZM1000 150h40v5h-40Z" fill="#33202e"/></g>
+    </g>
+    <g data-window="Trail counter">
+      <rect x="387" y="122" width="520" height="390" rx="10" fill="#08184a" opacity=".4"/><rect x="380" y="110" width="520" height="390" rx="10" fill="#fff"/><path d="M380 144v-24a10 10 0 0 1 10-10h500a10 10 0 0 1 10 10v24Z" fill="#e9eefb"/>
+      <text x="394" y="132" font-size="13" fill="#333">Trail counter</text><path d="M860 122l10 10m0-10-10 10M828 122h10v10h-10ZM798 127h10" stroke="#333" fill="none"/>
+      <text x="404" y="182" font-size="24" font-weight="700" fill="#111">Walkers on the lake trail</text><text x="404" y="204" font-size="14" fill="#555">Week 24, counted at the gate</text>
+      <path d="M404 420h472" stroke="#111" stroke-width="1.500"/>
+      <g fill="#7ba4ff"><path d="M408 367h44v53h-44ZM476 378h44v42h-44ZM544 358h44v62h-44ZM612 341h44v79h-44ZM680 306h44v114h-44ZM748 240h44v180h-44ZM816 264h44v156h-44Z"/></g>
+      <g font-size="13" fill="#333" text-anchor="middle"><text x="430" y="438">Mon</text><text x="498" y="438">Tue</text><text x="566" y="438">Wed</text><text x="634" y="438">Thu</text><text x="702" y="438">Fri</text><text x="770" y="438">Sat</text><text x="838" y="438">Sun</text></g>
+      <g font-size="14" font-weight="600" fill="#111" text-anchor="middle"><text x="430" y="360">120</text><text x="498" y="371">96</text><text x="566" y="351">140</text><text x="634" y="334">180</text><text x="702" y="299">260</text><text x="770" y="233">410</text><text x="838" y="257">355</text></g>
+      <text x="404" y="477" font-size="15" fill="#111">Saturday had more walkers than Monday to Wednesday together.</text>
+    </g>
+    <g data-window="">
+      <path d="M0 676h1280v44H0Z" fill="#f4f8ff" opacity=".94"/><g><rect x="540" y="686" width="24" height="24" rx="5" fill="#2f6bff"/><rect x="580" y="686" width="24" height="24" rx="5" fill="#ffd60a"/><rect x="620" y="686" width="24" height="24" rx="5" fill="#34c759"/><rect x="660" y="686" width="24" height="24" rx="5" fill="#ff3b30"/><rect x="700" y="686" width="24" height="24" rx="5" fill="#111"/></g><text x="1210" y="703" font-size="14" fill="#111">10:24</text>
+    </g>
+  </g>
+  <g id="over"></g>
+</svg>
+<div class="bar modes" id="modes" role="toolbar" aria-label="What to snip"></div>
+<div class="bar tools" id="tools" role="toolbar" aria-label="Drawing tools" hidden></div>
+<div class="bar actions" id="actions" role="toolbar" aria-label="Actions" hidden></div>
+<p class="hint" id="hint" aria-live="polite"></p>
+<button class="button take" id="take" type="button">Try it here</button>
+<svg class="cursor" id="cursor" viewBox="0 0 20 24" aria-hidden="true" hidden><path d="M2 1v18l4.600-4.200L9.400 22l3-1.200-2.900-6.900H16Z"/></svg>
+</section>
+
+<section class="dark" id="editor">
+  <div class="head">
+    <h2>Everything you draw is its own layer</h2>
+    <p>This is the snip from above. Drag the arrow, double-click the text, turn the frame with the round grip. Pink lines show when edges or middles line up.</p>
+  </div>
+  <div class="app" id="app">
+    <div class="commands" id="commands" role="toolbar" aria-label="Editor commands"></div>
+    <div class="column" id="pens" role="toolbar" aria-label="Editor tools"></div>
+    <div class="desk" id="desk" tabindex="0" aria-label="Picture. Drag elements to move them.">
+      <svg id="paper" preserveAspectRatio="xMidYMid meet"></svg>
+      <div class="stack" id="stack" hidden></div>
+    </div>
+    <div class="side"><h3>Layers</h3><ul id="layers"></ul></div>
+  </div>
+  <ul class="facts">
+    <li><b>24 shapes</b> from arrows to speech bubbles, plus brush, calligraphy pen, highlighter, airbrush and fill</li>
+    <li><b>Numbered dots</b> count on by themselves: 1, 2, 3 or A, B, C</li>
+    <li><b>Groups, guides, rulers</b> and align buttons for exact work</li>
+    <li><b>.snippro projects</b> stay editable after saving; PNG, JPEG, BMP, GIF and TIFF for everyone else</li>
+  </ul>
+</section>
+
+<section class="paper" id="more">
+  <div class="long">
+    <div class="words">
+      <h2>Pages longer than the screen</h2>
+      <p>One button below a selected area scrolls the page down and joins what it sees into a single long picture. Move the mouse to stop.</p>
+    </div>
+    <div class="scroller" id="scroller" aria-hidden="true">
+      <div class="glass"><svg viewBox="0 0 300 900"><use href="#guide"/></svg></div>
+      <div class="roll"><svg viewBox="0 0 300 900"><use href="#guide"/></svg></div>
+    </div>
+  </div>
+  <div class="pair">
+    <article class="record">
+      <div class="scene" aria-hidden="true"><span class="ball"></span><span class="rec">0:07</span></div>
+      <h3>Record an area as video</h3>
+      <p>Pick a rectangle, a window or the full screen and get an MP4 without sound.</p>
+    </article>
+    <article class="delay">
+      <div class="scene" aria-hidden="true"><span class="count"><b>3</b><b>2</b><b>1</b></span><span class="menu"><i></i><i></i><i></i><i></i></span></div>
+      <h3>Catch menus with a delay</h3>
+      <p>3, 5 or 10 seconds to open whatever has to be in the picture.</p>
+    </article>
+    <article class="read">
+      <div class="scene" aria-hidden="true"><span class="lines"><i></i><i></i><i></i></span><span class="beam"></span></div>
+      <h3>Get the text out of a picture</h3>
+      <p>Windows' own text recognition reads the snip on your computer. Try it above with the scan button.</p>
+    </article>
+  </div>
+</section>
+
+<section class="yellow" id="real">
+  <div class="head">
+    <h2>The real window, light or dark</h2>
+    <p>SnipPro follows the theme and accent color of Windows. Drag the handle to compare.</p>
+  </div>
+  <div class="compare" id="compare">
+    <img src="img/editor-light.webp" width="2560" height="1440" alt="The SnipPro editor in the light theme, with an annotated snip and its layers" loading="lazy">
+    <img src="img/editor-dark.webp" width="2560" height="1440" alt="The same editor in the dark theme" loading="lazy">
+    <input type="range" id="split" min="0" max="100" value="50" aria-label="Compare light and dark theme">
+    <span class="knob" aria-hidden="true"></span>
+  </div>
+</section>
+
+<section class="paper" id="languages">
+  <div class="speak">
+    <div class="words">
+      <h2>14 languages, in both directions</h2>
+      <p>SnipPro starts in the language of Windows and switches at once when you pick another. Arabic and Persian turn the whole window around.</p>
+      <div class="chips" id="chips"></div>
+    </div>
+    <div class="context" id="context" aria-live="off"></div>
+  </div>
+</section>
+
+<section class="yellow" id="contribute">
+  <div class="head">
+    <h2>Make it better with us</h2>
+    <p>The code, the translations and this page are on GitHub under the MIT license. You need no permission to start: every change comes in through a fork and a pull request.</p>
+  </div>
+  <ol class="flow">
+    <li><b>Fork</b><span>Your own copy, yours to change</span></li>
+    <li><b>Branch</b><span>One topic, one branch</span></li>
+    <li><b>Pull request</b><span>Show what changed and why</span></li>
+    <li><b>Check</b><span>GitHub builds it and runs the self-check</span></li>
+    <li><b>Merge</b><span>Reviewed, then part of the next release</span></li>
+  </ol>
+  <div class="ways">
+    <a href="https://github.com/AJ75nn/SnipPro/issues/new?template=bug_report.yml"><b>Report a bug</b><span>Steps and a picture are enough</span></a>
+    <a href="https://github.com/AJ75nn/SnipPro/tree/main/src/Languages"><b>Improve a translation</b><span>One text file per language, no code</span></a>
+    <a href="https://github.com/AJ75nn/SnipPro/issues/new?template=feature_request.yml"><b>Suggest something</b><span>Say what you are trying to do</span></a>
+    <a href="https://github.com/AJ75nn/SnipPro/blob/main/CONTRIBUTING.md"><b>Write code</b><span>C# and WPF, without any packages</span></a>
+  </div>
+</section>
+
+<section class="dark get" id="download">
+  <img src="img/icon.png" width="128" height="128" alt="">
+  <div>
+    <h2>Get SnipPro</h2>
+    <p>One file, nothing to install. It needs Windows 10 (version 2004) or newer and the <a href="https://dotnet.microsoft.com/download/dotnet/10.0">.NET 10 Desktop Runtime</a>, x64.</p>
+    <p class="cta">
+      <a class="button" href="https://github.com/AJ75nn/SnipPro/releases/latest/download/SnipPro.exe"><svg class="icon"><use href="#i-down"/></svg>Download SnipPro.exe</a>
+      <a class="plain" href="https://github.com/AJ75nn/SnipPro/releases">All releases</a>
+      <span class="release"></span>
+    </p>
+    <p class="note">The file is not signed yet, so Windows may warn the first time you start it. Choose More info, then Run anyway, or build it yourself from the source.</p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <a href="https://github.com/AJ75nn/SnipPro">Source</a>
+  <a href="https://github.com/AJ75nn/SnipPro/blob/main/MANUAL.md">Manual</a>
+  <a href="https://github.com/AJ75nn/SnipPro/issues">Issues</a>
+  <a href="https://github.com/AJ75nn/SnipPro/blob/main/LICENSE">MIT license</a>
+  <span>SnipPro is not affiliated with Microsoft. The demos on this page run in your browser and send nothing.</span>
+</footer>
+<p class="toast" id="toast" role="status"></p>
+<script src="languages.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

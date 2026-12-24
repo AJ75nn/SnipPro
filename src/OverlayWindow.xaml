@@ -1,0 +1,127 @@
+<Window x:Class="SnipPro.OverlayWindow" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:SnipPro"
+        Title="SnipPro" ThemeMode="Dark" Background="Black"
+        WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True" WindowStartupLocation="Manual">
+  <Window.Resources>
+    <Style x:Key="Bar" TargetType="Border">
+      <Setter Property="Background" Value="#F2242426"/>
+      <Setter Property="BorderBrush" Value="#40FFFFFF"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="10"/>
+      <Setter Property="Padding" Value="4"/>
+      <Setter Property="Visibility" Value="Collapsed"/>
+      <Setter Property="Cursor" Value="Arrow"/>
+      <Setter Property="FocusManager.IsFocusScope" Value="True"/>
+    </Style>
+  </Window.Resources>
+  <!-- Root undoes the monitor scaling, so everything inside it is laid out in physical pixels. -->
+  <Canvas x:Name="Root" HorizontalAlignment="Left" VerticalAlignment="Top">
+    <local:Surface x:Name="Surface" Focusable="True" FocusVisualStyle="{x:Null}"
+                   MouseLeftButtonDown="Surface_Down" MouseMove="Surface_Move" MouseLeftButtonUp="Surface_Up" LostMouseCapture="Surface_LostMouse" MouseWheel="Surface_Wheel"/>
+
+    <Border x:Name="ModeBar" Style="{StaticResource Bar}" FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}" Language="{Binding Script, Source={x:Static local:Lang.Current}}">
+      <StackPanel Orientation="Horizontal">
+        <StackPanel x:Name="Modes" Orientation="Horizontal" ToggleButton.Checked="Mode_Checked">
+          <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:SnipMode.Rectangle}" Content="&#xF407;" ToolTip="{local:T 'Rectangle', Keys='1'}"/>
+          <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:SnipMode.Window}" Content="&#xF7ED;" ToolTip="{local:T 'Window', Keys='2'}"/>
+          <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:SnipMode.Screen}" Content="&#xE7F4;" ToolTip="{local:T 'Full screen', Keys='3'}"/>
+          <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:SnipMode.Freeform}" Content="&#xF408;" ToolTip="{local:T 'Freeform', Keys='4'}"/>
+          <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:SnipMode.Several}" Content="&#xE7C4;" ToolTip="{local:T 'Several windows or areas, each as its own layer', Keys='5'}"/>
+        </StackPanel>
+        <Button x:Name="DoneButton" Style="{DynamicResource AccentButtonStyle}" Click="Done_Click" Margin="8,0,2,0" Visibility="Collapsed"/>
+        <Border Style="{StaticResource Divider}"/>
+        <Button Style="{StaticResource IconButton}" Content="&#xE916;" ToolTip="{local:T 'Capture after a delay'}" Click="Delay_Click">
+          <Button.ContextMenu>
+            <ContextMenu MenuItem.Click="DelayItem_Click" FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}">
+              <MenuItem Header="{local:T 'In {0} seconds', Keys='3'}" Tag="3"/>
+              <MenuItem Header="{local:T 'In {0} seconds', Keys='5'}" Tag="5"/>
+              <MenuItem Header="{local:T 'In {0} seconds', Keys='10'}" Tag="10"/>
+            </ContextMenu>
+          </Button.ContextMenu>
+        </Button>
+        <Button Style="{StaticResource IconButton}" Content="&#xE711;" ToolTip="{local:T 'Close', Keys='Esc'}" Click="Close_Click"/>
+      </StackPanel>
+    </Border>
+
+    <Border x:Name="ToolBar" Style="{StaticResource Bar}">
+      <DockPanel>
+        <StackPanel x:Name="Palette" DockPanel.Dock="Left" MinWidth="132" Margin="6" Visibility="Collapsed" FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}" Language="{Binding Script, Source={x:Static local:Lang.Current}}">
+          <WrapPanel x:Name="Swatches" Width="132"/>
+          <Button Content="{local:T 'More colors…'}" Click="MoreColors_Click" HorizontalAlignment="Stretch" Margin="2,6,2,10"/>
+          <StackPanel x:Name="NumberOptions" Visibility="Collapsed" Margin="2,0,2,10">
+            <TextBlock Text="{local:T 'Next label'}" Foreground="White" FontSize="12" Margin="0,0,0,4"/>
+            <TextBox x:Name="NextBox" TextChanged="Next_Changed" MaxLength="12" ToolTip="{local:T 'Type any number or letter. Counting goes on from there.'}" AutomationProperties.Name="{local:T 'Next label'}"/>
+            <StackPanel Orientation="Horizontal" Margin="-1,4,0,0" ButtonBase.Click="NumberStyle_Click">
+              <Button Style="{StaticResource IconButton}" Tag="1" ToolTip="{local:T 'Count {0}', Keys='1, 2, 3'}"><TextBlock Text="1" FontSize="13"/></Button>
+              <Button Style="{StaticResource IconButton}" Tag="A" ToolTip="{local:T 'Count {0}', Keys='A, B, C'}"><TextBlock Text="A" FontSize="13"/></Button>
+              <Button Style="{StaticResource IconButton}" Tag="a" ToolTip="{local:T 'Count {0}', Keys='a, b, c'}"><TextBlock Text="a" FontSize="13"/></Button>
+            </StackPanel>
+          </StackPanel>
+          <TextBlock x:Name="SizeText" Foreground="White" Margin="2,0" FontSize="12"/>
+          <Slider x:Name="SizeSlider" Minimum="1" Maximum="40" ValueChanged="Size_Changed" AutomationProperties.Name="{local:T 'Thickness'}"/>
+        </StackPanel>
+        <StackPanel x:Name="Tools" ToggleButton.Click="Tool_Click">
+          <ToggleButton Style="{StaticResource IconButton}" IsChecked="True" ToolTip="{local:T 'Pick and move elements ({0}). Double-click text to edit it', Keys='V'}">
+            <Path Data="M2,1 L14,9 L8.5,10.2 L6,15.5 Z" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" StrokeThickness="1.4" StrokeLineJoin="Round"/>
+          </ToggleButton>
+          <ToggleButton Style="{StaticResource IconButton}" Tag="{x:Static local:Tool.Brush}" Content="&#xE771;" ToolTip="{local:T 'Brush'}"/>
+          <ToggleButton Style="{StaticResource IconButton}" Tag="{x:Static local:ShapeKind.Line}" ToolTip="{local:T 'Line'}">
+            <Path Data="M2,16 L16,2" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" StrokeThickness="1.6"/>
+          </ToggleButton>
+          <ToggleButton Style="{StaticResource IconButton}" Tag="{x:Static local:ShapeKind.Arrow}" ToolTip="{local:T 'Arrow'}">
+            <Path Data="M2,16 L16,2 M7,2 H16 V11" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" StrokeThickness="1.6"/>
+          </ToggleButton>
+          <ToggleButton Style="{StaticResource IconButton}" Tag="{x:Static local:ShapeKind.Rectangle}" ToolTip="{local:T 'Rectangle'}">
+            <Path Data="M2,4 H18 V16 H2 Z" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" StrokeThickness="1.6"/>
+          </ToggleButton>
+          <ToggleButton Style="{StaticResource IconButton}" Tag="{x:Static local:Tool.Highlighter}" Content="&#xE7E6;" ToolTip="{local:T 'Highlighter'}"/>
+          <ToggleButton Style="{StaticResource IconButton}" Tag="{x:Static local:Tool.Text}" ToolTip="{local:T 'Text'}">
+            <Path Data="{StaticResource LetterA}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" StrokeThickness="1.4" StrokeLineJoin="Round"/>
+          </ToggleButton>
+          <ToggleButton Style="{StaticResource IconButton}" Tag="{x:Static local:Tool.Number}" ToolTip="{local:T 'Numbered dots'}">
+            <Grid Width="19" Height="19">
+              <Ellipse StrokeThickness="1.5" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/>
+              <TextBlock Text="1" FontFamily="Segoe UI" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/>
+            </Grid>
+          </ToggleButton>
+          <Button Style="{StaticResource IconButton}" ToolTip="{local:T 'Color and thickness'}" Click="Palette_Click">
+            <Border x:Name="ColorChip" Width="18" Height="18" CornerRadius="9" BorderBrush="White" BorderThickness="2"/>
+          </Button>
+          <Button Style="{StaticResource IconButton}" Content="&#xE7A7;" ToolTip="{local:T 'Undo', Keys='Ctrl+Z'}" Click="Undo_Click"/>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <Border x:Name="ActionBar" Style="{StaticResource Bar}" FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}" Language="{Binding Script, Source={x:Static local:Lang.Current}}">
+      <StackPanel Orientation="Horizontal">
+        <Button x:Name="AddNowButton" Style="{DynamicResource AccentButtonStyle}" Content="{local:T 'Add', Keys='Enter'}" ToolTip="{local:T 'Add to the open picture as a new layer', Keys='Ctrl+L'}" Click="Add_Click" Margin="2,0,4,0" Visibility="Collapsed"/>
+        <Button Style="{StaticResource IconButton}" Content="&#xE8A7;" ToolTip="{local:T 'Open in editor', Keys='Ctrl+E'}" Click="Edit_Click"/>
+        <Button x:Name="AddButton" Style="{StaticResource IconButton}" Content="&#xE81E;" ToolTip="{local:T 'Add to the open picture as a new layer', Keys='Ctrl+L'}" Click="Add_Click"/>
+        <Button Style="{StaticResource IconButton}" Content="&#xE8C8;" ToolTip="{local:T 'Copy ({0} or {1})', Keys='Ctrl+C|Enter'}" Click="Copy_Click"/>
+        <Button Style="{StaticResource IconButton}" Content="&#xE74E;" ToolTip="{local:T 'Save', Keys='Ctrl+S'}" Click="Save_Click"/>
+        <Border Style="{StaticResource Divider}"/>
+        <Button Style="{StaticResource IconButton}" ToolTip="{local:T 'Get text from picture', Keys='Ctrl+T'}" Click="Text_Click">
+          <Path Data="{StaticResource ScanText}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.4"/>
+        </Button>
+        <Button Style="{StaticResource IconButton}" Content="&#xF6FA;" ToolTip="{local:T 'Search with Google Lens (copies the picture; paste it on the page)'}" Click="Search_Click"/>
+        <Button Style="{StaticResource IconButton}" Content="&#xE72D;" ToolTip="{local:T 'Share'}" Click="Share_Click"/>
+        <Button Style="{StaticResource IconButton}" Content="&#xE749;" ToolTip="{local:T 'Print', Keys='Ctrl+P'}" Click="Print_Click"/>
+        <Button x:Name="ScrollButton" Style="{StaticResource IconButton}" ToolTip="{local:T 'Scroll down and capture the whole page'}" Click="Scroll_Click">
+          <Path Data="M3,1 H15 V17 H3 Z M9,5 V13 M6,10 L9,13 L12,10" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.4"/>
+        </Button>
+        <Button x:Name="RecordButton" Style="{StaticResource IconButton}" Content="&#xE714;" ToolTip="{local:T 'Record this area as video'}" Click="Record_Click"/>
+        <Border Style="{StaticResource Divider}"/>
+        <Button Style="{StaticResource IconButton}" Content="&#xE711;" ToolTip="{local:T 'Close', Keys='Esc'}" Click="Close_Click"/>
+      </StackPanel>
+    </Border>
+
+    <Border x:Name="RecordBar" Style="{StaticResource Bar}" FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}" Language="{Binding Script, Source={x:Static local:Lang.Current}}">
+      <StackPanel Orientation="Horizontal">
+        <Button x:Name="StartButton" Style="{DynamicResource AccentButtonStyle}" Content="{local:T 'Start recording', Keys='Enter'}" Click="Record_Click" Margin="2,0,4,0"/>
+        <Button Style="{StaticResource IconButton}" Content="&#xE711;" ToolTip="{local:T 'Close', Keys='Esc'}" Click="Close_Click"/>
+      </StackPanel>
+    </Border>
+  </Canvas>
+</Window>

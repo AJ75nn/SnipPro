@@ -1,0 +1,61 @@
+# SnipPro manual
+
+[Download](https://github.com/AJ75nn/SnipPro/releases/latest) `SnipPro.exe` and start it. It needs the [.NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/10.0) and stays in the tray when its window is closed.
+
+## Snipping
+
+Press **PrtScn**, click the tray icon, or use **New** in the editor. Beside that button you choose picture or video, what to snip, and a delay; New then does exactly that. **Add** snips the same way, but puts the result into the open picture as a new layer. If another program already owns PrtScn, SnipPro takes Ctrl+PrtScn or Ctrl+Shift+PrtScn instead; the editor's status bar shows which key is active. Windows' own Snipping Tool no longer opens with PrtScn while SnipPro runs; it keeps Win+Shift+S. While a program that runs as administrator is in front, Windows still gets the key.
+
+To use other keys and leave PrtScn to Windows, choose **Change shortcut…** in the menu beside New or in the tray menu, and press the keys you want. Letters and digits need two of Ctrl, Alt and Shift, because other programs no longer get these keys.
+
+| Mode | Key | |
+|---|---|---|
+| Rectangle, window, full screen, freeform | 1 to 4 | Ctrl+A takes all monitors |
+| Several windows or areas | 5 | Click windows, drag areas, then Enter. Each one becomes a layer |
+| Scroll capture | button below a selected area | Scrolls down and joins one long picture. Move the mouse to stop |
+| Record video | camera switch beside New, or button below a selected area | MP4 without sound |
+| Delay | stopwatch button beside New or on the overlay | 3, 5 or 10 seconds |
+
+Drawings on the overlay stay editable until you finish: click one to pick it (the arrow button or **V** puts the drawing tool away), then move, resize, turn, recolour or delete it. The selected area keeps its grips all the time. Enter or Ctrl+C copies, Ctrl+S saves, Ctrl+E opens the editor, Ctrl+L adds the snip to the picture that is already open, Ctrl+T reads the text, Esc closes.
+
+## Editing
+
+Every stroke, shape, text, dot, fill and placed picture is its own layer. Pick it with the arrow tool (**V**) or in the layer list to move, resize, turn, restyle or delete it at any time. Double-click text or a dot to retype it.
+
+- **Turn:** drag the round grip above an element. It halts at every 45°, Shift turns in steps of 15°, Ctrl turns freely.
+- **Text box:** the grips work while you type. The side grips change the width and wrap the text again, the corner grips change its size.
+- **Selected area:** drag inside it to move it, or use its grips to size or turn it. It is cut out of the picture as soon as you do; Esc puts it back.
+- **Canvas:** grips on every side and corner make the paper larger or smaller, the round grip turns the whole picture.
+- **Copy and paste** keeps the type: copied text stays text, a shape stays a shape. Other programs get a picture. Text copied elsewhere arrives as a text element.
+- **Numbered dots (N):** each click counts on: 1, 2, 3 or A, B, C. Type any next label.
+- **Collage:** in the arrange menu, lays out all placed pictures side by side. Drawings on a picture move with it.
+- **Eraser, cut and merge** leave a piece that can still be picked and moved, but text and shapes in it can no longer be retyped or restyled. Merging onto the background makes it part of the background.
+- **Save as a SnipPro project (`.snippro`)** to keep everything editable. PNG, JPEG, BMP, GIF and TIFF hold one flat picture.
+
+### Several at once
+
+| | |
+|---|---|
+| Pick several | Shift+click or Ctrl+click, draw a frame over empty paper with the arrow tool, or Ctrl+A. Also in the layer list |
+| Change them together | Move, scale by a corner, turn, delete, or change color, size, opacity and font. Only the property you change is changed |
+| Copy | Hold Alt while dragging, or Ctrl+D |
+| Align and distribute | Buttons at the top of the side panel, or the arrange menu. A single element is lined up with the picture |
+| Exact place and size | The X, Y, W and H boxes |
+| Group, ungroup | Ctrl+G, Ctrl+Shift+G. A click picks the group, a second click one layer in it |
+| Order | Ctrl+↑ and Ctrl+↓, with Shift all the way, or drag the rows of the layer list. Drop on a group to put a layer in it |
+| Rename a layer or group | F2 or double-click its row |
+| Lock | The padlock above the layer list. Locked layers can't be picked, moved or deleted |
+
+### Rulers, guides and snapping
+
+Drag out of a ruler to add a guide, and drag a guide with the arrow tool to move it, or off the paper to remove it. While you drag, pink lines show when edges, middles or gaps match other elements, the guides or the edges and middle of the picture. Hold Ctrl to move freely. The ruler button at the right end of the toolbar switches each of these off; SnipPro remembers that. Guides are saved in SnipPro projects and never appear in the finished picture.
+
+## Language
+
+English, Arabic, Chinese (simplified), French, German, Hindi, Italian, Japanese, Korean, Persian, Portuguese (Brazil), Russian, Spanish and Turkish. SnipPro starts in the language of Windows. Pick another one with the language button at the end of the editor's toolbar, or in the tray menu; open windows change at once. Arabic and Persian are laid out from right to left. The file, print and color dialogs belong to Windows and stay in its language.
+
+The texts are in `src\Languages`, one file per language with the English text on the left. To add a language, add its file there and its name to the list in `Language.cs`. The self-check reports missing texts and labels that do not fit.
+
+## Privacy
+
+Nothing is uploaded. The Google Lens button copies the picture and opens the Lens page, where you paste it yourself.

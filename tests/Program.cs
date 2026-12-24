@@ -1,0 +1,1890 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using SnipPro;
+
+// Self-check: dotnet run --project tests [folder for UI pictures] [names of single tests]
+// Never opens a window: views are laid out and rendered in memory, so a failure cannot cover the desktop.
+// The watchdog ends the process even if the UI thread is blocked.
+var watchdog = new Timer(_ => { Console.WriteLine("FAILED: timed out"); Environment.Exit(2); }, null, 90_000, Timeout.Infinite);
+int exit = 1;
+var ui = new Thread(() => { try { exit = Tests.Run(args.FirstOrDefault(a => a.Contains('\\')), args.Where(a => !a.Contains('\\')).ToArray() is { Length: > 0 } names ? names : null); } catch (Exception e) { Console.WriteLine("FAILED: " + e); } });
+ui.SetApartmentState(ApartmentState.STA);
+ui.Start();
+ui.Join();
+return exit;
+
+static class Tests
+{
+    static int failures, checks;
+    static string? Shots;
+
+    static void Check(bool ok, string what)
+    {
+        checks++;
+        if (ok) return;
+        failures++;
+        Console.WriteLine("FAILED: " + what);
+    }
+
+    static void Same<T>(T actual, T expected, string what) => Check(Equals(actual, expected), $"{what}: expected {expected}, got {actual}");
+
+    static int At(BitmapSource image, int x, int y) => Imaging.Pixels(image)[y * image.PixelWidth + x];
+
+    const int White = -1, Red = unchecked((int)0xFFFF0000), Blue = unchecked((int)0xFF0000FF);
+
+    /// <param name="only">Names of the tests to run, or null for all.</param>
+    public static int Run(string? shots, string[]? only)
+    {
+        Shots = shots;
+        // A plain Application: SnipPro's own App would register the hotkey and tray icon.
+        var app = new Application { ThemeMode = ThemeMode.Light, ShutdownMode = ShutdownMode.OnExplicitShutdown, Resources = new ResourceDictionary { Source = new Uri("/SnipPro;component/Styles.xaml", UriKind.Relative) } };
+        foreach (var (name, test) in new (string, Action)[]
+        {
+            ("boxes", Boxes), ("toolbars", Toolbars), ("fill", Fill), ("eraser", Eraser), ("marks", Marks), ("shapes", AllShapes),
+            ("undo", UndoRedo), ("picture", WholePicture), ("turning", Turning), ("layers", Layers), ("filling", Filling), ("canvas", CanvasPieces), ("elements", Elements),
+            ("together", Together), ("groups", Groups), ("order", Order), ("snapping", Snapping), ("guides", Guides), ("panel", Panel), ("snip bar", SnipBar), ("angles", Angles), ("breaks", LineBreaks), ("areas", Areas), ("edges", CanvasEdges), ("pasting", Pasting), ("instant", Instant), ("numbers", Numbers), ("collage", Collage), ("files", Files), ("projects", Projects), ("overlay", Overlay), ("overlay drawings", OverlayDrawings), ("pieces", Pieces),
+            ("stitching", Stitching), ("ocr", Ocr), ("recording", Recording), ("print key", PrintKey), ("shortcut", ChosenKeys), ("translations", Translations), ("every text", EveryText), ("languages", Languages), ("fonts", ReadableFonts), ("right to left", RightToLeft),
+        })
+            try { if (only == null || only.Contains(name)) test(); }
+            catch (Exception e) { failures++; Console.WriteLine($"FAILED: {name}: {e.GetType().Name} {e.Message}\n{string.Join("\n", (e.StackTrace ?? "").Split('\n').Where(l => l.Contains("SnipPro")))}"); }
+
+        if (shots != null)
+        {
+            Shoot(shots, "light");
+            app.ThemeMode = ThemeMode.Dark;
+            Shoot(shots, "dark");
+            app.ThemeMode = ThemeMode.Light;
+            foreach (var code in new[] { "de", "fa", "fr", "ru", "ja" })
+            {
+                Lang.Use(code);
+                Shoot(shots, code);
+            }
+            Lang.Use("en");
+        }
+        Console.WriteLine($"{checks} checks, {failures} failed, on .NET {Environment.Version}");
+        return failures == 0 ? 0 : 1;
+    }
+
+    static void Boxes()
+    {
+        var r = new Rect(10, 10, 100, 50);
+        Same(Box.Resize(r, 4, new Vector(5, 6)), new Rect(10, 10, 105, 56), "drag corner");
+        Same(Box.Resize(r, 7, new Vector(120, 99)), new Rect(110, 10, 20, 50), "dragging past the other side flips the box");
+        Same(Box.Resize(r, 4, new Vector(100, 0), keepRatio: true), new Rect(10, 10, 200, 100), "keep ratio");
+        Same(Box.MoveInside(r, new Vector(-50, 999), new Rect(0, 0, 200, 200)), new Rect(0, 150, 100, 50), "move is clamped");
+        Same(Box.ToPixels(new Rect(-5, 3.4, 20, 500), 100, 100), new Int32Rect(0, 3, 15, 97), "clip to picture");
+        Check(Box.ToPixels(new Rect(200, 0, 5, 5), 100, 100).IsEmpty, "box outside the picture is empty");
+        Same(Box.HandleAt(r, new Point(108, 58), 7), 4, "corner handle found");
+        Same(Box.HandleAt(r, new Point(40, 30), 7), -1, "no handle inside");
+    }
+
+    static void Toolbars()
+    {
+        var monitor = new Rect(1920, 0, 1920, 1080);
+        var (tools, actions) = (new Size(46, 314), new Size(380, 46));
+        foreach (var sel in new[]
+        {
+            new Rect(2200, 300, 600, 400), monitor, new Rect(3700, 900, 140, 180), new Rect(1920, 0, 20, 20), new Rect(3830, 1070, 10, 10),
+            new Rect(1920, 1060, 1920, 20), new Rect(1920, 0, 1920, 30), new Rect(3820, 0, 20, 1080), new Rect(2500, 0, 300, 1080), new Rect(0, 0, 3840, 1080),
+        })
+        {
+            var (t, a) = OverlayWindow.PlaceBars(sel, monitor, tools, actions, 8);
+            Check(monitor.Contains(t) && monitor.Contains(a), $"bars stay on the monitor for {sel}: {t} {a}");
+            Check(!t.IntersectsWith(a), $"bars do not overlap for {sel}: {t} {a}");
+        }
+    }
+
+    static void Fill()
+    {
+        // A box outline with a one-pixel wall: the area must stay inside, including behind an inner wall.
+        const int n = 40;
+        var p = new int[n * n];
+        Array.Fill(p, White);
+        for (int i = 5; i < 35; i++) p[5 * n + i] = p[34 * n + i] = p[i * n + 5] = p[i * n + 34] = Blue;
+        for (int i = 5; i < 30; i++) p[i * n + 20] = Blue;
+        var inside = Imaging.Region(p, n, 10, 10);
+        Same(inside.Count(x => x), 28 * 28 - 24, "the area covers the inside and goes round the inner wall");
+        Check(!Imaging.TouchesEdge(inside, n), "it is closed in");
+        Check(Imaging.TouchesEdge(Imaging.Region(p, n, 0, 0), n), "the outside is not");
+        Check(Imaging.Trim(Imaging.FromPixels(new int[n * n], n, n)) == null, "nothing to trim from an empty picture");
+    }
+
+    /// <summary>Filling must respect outlines although they are separate layers.</summary>
+    static void Filling()
+    {
+        Mark Frame(double a, double b) => new() { Tool = Tool.Shape, Shape = ShapeKind.Rectangle, Size = 2, Color = Colors.Red, Points = [new Point(a, a), new Point(b, b)] };
+        var doc = PaintDocument.Blank(60, 60);
+        doc.Add(Frame(10, 40));
+        doc.Fill(new Point(25.5, 25.5), Colors.Blue, 0);
+        Same((doc.Layers.Count, doc.Active.Mark!.Fill), (2, (Color?)Colors.Blue), "filling inside a shape fills the shape itself");
+        Same((At(doc.Flatten(), 25, 25), At(doc.Flatten(), 50, 50)), (Blue, White), "and nothing else");
+        doc.Fill(new Point(25.5, 25.5), Colors.Red, 0);
+        Same(doc.Layers[1].Mark!.Fill, (Color?)Colors.Red, "filling again changes the colour");
+        doc.Fill(new Point(50.5, 50.5), Colors.Blue, 0);
+        Same((doc.Layers.Count, doc.ActiveIndex), (3, 1), "filling the background adds a layer right above it, below the shape");
+        doc.Change(2, doc.Layers[2].Mark!.Moved(new Vector(15, 15)));
+        Same(At(doc.Flatten(), 12, 12), Blue, "without a hole where the shape was");
+
+        // Four separate lines closing in an area.
+        doc = PaintDocument.Blank(60, 60);
+        foreach (var (a, b) in new[] { ((10, 10), (40, 10)), ((40, 10), (40, 40)), ((40, 40), (10, 40)), ((10, 40), (10, 10)) })
+            doc.Add(new Mark { Tool = Tool.Shape, Shape = ShapeKind.Line, Size = 3, Points = [new Point(a.Item1, a.Item2), new Point(b.Item1, b.Item2)] });
+        doc.Fill(new Point(25.5, 25.5), Colors.Blue, 0);
+        Same((At(doc.Flatten(), 25, 25), At(doc.Flatten(), 50, 50)), (Blue, White), "an area closed in by single lines fills too");
+    }
+
+    static void Eraser()
+    {
+        var bmp = new WriteableBitmap(Imaging.FromPixels([.. Enumerable.Repeat(White, 900)], 30, 30));
+        Imaging.Erase(bmp, new Point(5, 15), new Point(25, 15), 10, 0);
+        var p = Imaging.Pixels(bmp);
+        Same(p[15 * 30 + 15], 0, "middle of the eraser is clear");
+        Same(p[2 * 30 + 15], White, "outside the eraser is kept");
+        Check(p.All(x => (x & 255) == (x >>> 24)), "soft edge keeps white white");
+        bmp = new WriteableBitmap(Imaging.FromPixels([.. Enumerable.Repeat(White, 900)], 30, 30));
+        Imaging.Erase(bmp, new Point(5, 15), new Point(25, 15), 9.5, White);
+        Check(Imaging.Pixels(bmp).All(x => x == White), "erasing white to white changes nothing, even on the soft edge");
+    }
+
+    static void Marks()
+    {
+        BitmapSource Draw(Mark m) => Imaging.Render(40, 40, dc => { dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, 40, 40)); m.Draw(dc); });
+        var dot = Draw(new Mark { Tool = Tool.Pencil, Size = 1, Points = [new Point(7.5, 9.5)] });
+        Same(Imaging.Pixels(dot).Count(x => x != White), 1, "a pencil click paints one pixel");
+        Same(At(dot, 7, 9), Red, "and it is the clicked one");
+        foreach (int size in new[] { 1, 2, 3, 6 })
+        {
+            var box = Imaging.Pixels(Draw(new Mark { Tool = Tool.Shape, Shape = ShapeKind.Rectangle, Size = size, Points = [new Point(4, 4), new Point(30, 24)] }));
+            Same(box.Count(x => x == Red), 26 * 20 - (26 - 2 * size) * (20 - 2 * size), $"{size} px rectangle outline is sharp");
+            Same(box.Count(x => x != Red && x != White), 0, $"{size} px rectangle has no blurred pixels");
+        }
+        var stroke = Draw(new Mark { Tool = Tool.Highlighter, Size = 8, Points = [new Point(5, 20), new Point(35, 20), new Point(5, 20), new Point(35, 20)] });
+        Same(At(stroke, 20, 20), At(stroke, 12, 20), "a highlighter crossing itself stays even");
+        Check(At(stroke, 20, 20) is var h && h != Red && h != White, "highlighter is see-through");
+        var filled = Draw(new Mark { Tool = Tool.Shape, Shape = ShapeKind.Rectangle, Size = 6, Opacity = .5, Color = Colors.Red, Fill = Colors.Red, Points = [new Point(4, 4), new Point(34, 34)] });
+        Same(At(filled, 6, 20), At(filled, 20, 20), "outline and fill do not double up when transparent");
+        var line = new Mark { Tool = Tool.Shape, Shape = ShapeKind.Line, Points = [new Point(5, 9), new Point(25, 9)] };
+        Same(line.DragHandle(1, new Vector(3, 20), false).Points[1], new Point(28, 29), "a line is edited by its ends");
+        Same(line.Points[1], new Point(25, 9), "editing a copy leaves the original alone");
+        Same(Mark.Constrain(new Point(0, 0), new Point(10, -4), ShapeKind.Rectangle), new Point(10, -10), "Shift makes squares");
+    }
+
+    static void AllShapes()
+    {
+        foreach (var kind in Enum.GetValues<ShapeKind>())
+        {
+            var mark = new Mark { Tool = Tool.Shape, Shape = kind, Size = 2, Fill = Colors.Blue, Points = [new Point(5, 5), new Point(55, 45)] };
+            if (kind is ShapeKind.Polygon or ShapeKind.Curve) mark.Points.Add(new Point(10, 40));
+            var p = Imaging.Pixels(Imaging.Render(60, 50, mark.Draw));
+            Check(p.Count(x => x != 0) > 40, $"{kind} draws something");
+            // Lines have round caps that reach just over the corner points. A curve bends through its points and may swing wider.
+            Check(kind == ShapeKind.Curve || !p.Where((x, i) => x != 0 && (i % 60 is < 3 or > 57 || i / 60 is < 3 or > 47)).Any(), $"{kind} stays in its box");
+            Check(!Shapes.Icon(kind).Bounds.IsEmpty, $"{kind} has an icon");
+        }
+    }
+
+    static Mark Square(double at, Color color) => new Mark() { Tool = Tool.Shape, Shape = ShapeKind.Rectangle, Outline = false, Fill = color, Points = [new Point(at, at), new Point(at + 10, at + 10)] };
+
+    static void UndoRedo()
+    {
+        var doc = PaintDocument.Blank(50, 50);
+        Check(!doc.Dirty && !doc.CanUndo, "a new picture is clean");
+        doc.Add(Square(5, Colors.Red));
+        Same(At(doc.Flatten(), 8, 8), Red, "drawn");
+        Check(doc.Dirty, "drawing makes it unsaved");
+        doc.Undo();
+        Same(At(doc.Flatten(), 8, 8), White, "undone");
+        Check(!doc.Dirty, "back at the saved state it is clean again");
+        doc.Redo();
+        Same(At(doc.Flatten(), 8, 8), Red, "redone");
+        doc.Change(1, doc.Active.Mark!.Moved(new Vector(20, 20)));
+        doc.Change(1, doc.Active.Mark!.With(m => m.Fill = Colors.Blue));
+        Same((At(doc.Flatten(), 28, 28), At(doc.Flatten(), 8, 8)), (Blue, White), "moved and recoloured");
+        doc.Undo();
+        Same(At(doc.Flatten(), 28, 28), Red, "undo takes back the colour");
+        doc.Undo();
+        Same((At(doc.Flatten(), 8, 8), At(doc.Flatten(), 28, 28)), (Red, White), "undo takes back the move");
+        doc.MarkSaved();
+        var gesture = new object();
+        doc.Clear(0, new RectangleGeometry(new Rect(5, 5, 10, 10)), Colors.White, gesture);
+        doc.Add(Square(30, Colors.Blue), gesture: gesture);
+        doc.Undo();
+        Check(!doc.Dirty, "cutting and dropping a piece is one undo step");
+        doc.Add(Square(1, Colors.Blue));
+        Check(!doc.CanRedo, "a new change drops the redo steps");
+    }
+
+    static void WholePicture()
+    {
+        PaintDocument Make()
+        {
+            var pixels = Enumerable.Repeat(White, 40 * 20).ToArray();
+            pixels[2 * 40 + 3] = Red;
+            return new PaintDocument(Imaging.FromPixels(pixels, 40, 20), [new Mark { Tool = Tool.Pencil, Size = 1, Color = Colors.Blue, Points = [new Point(5.5, 2.5)] }]);
+        }
+        void Expect(string what, Action<PaintDocument> change, int width, int height, (int X, int Y) red, (int X, int Y) blue)
+        {
+            var doc = Make();
+            change(doc);
+            Same((doc.Width, doc.Height, At(doc.Flatten(), red.X, red.Y), At(doc.Flatten(), blue.X, blue.Y)), (width, height, Red, Blue), what);
+            Check(doc.Layers[1].Mark != null, what + ": the element is still an element");
+        }
+        Expect("rotated right", d => d.Turn(Turn.Right), 20, 40, (17, 3), (17, 5));
+        Expect("rotated left", d => d.Turn(Turn.Left), 20, 40, (2, 36), (2, 34));
+        Expect("flipped sideways", d => d.Turn(Turn.FlipHorizontal), 40, 20, (36, 2), (34, 2));
+        Expect("flipped upside down", d => d.Turn(Turn.FlipVertical), 40, 20, (3, 17), (5, 17));
+        Expect("cropped", d => d.Crop(new Int32Rect(2, 1, 10, 8)), 10, 8, (1, 1), (3, 1));
+        Expect("paper grown", d => d.ResizeCanvas(60, 30, Colors.Blue), 60, 30, (3, 2), (45, 25));
+        var doc = Make();
+        doc.Scale(80, 40);
+        Same((doc.Width, doc.Height, At(doc.Flatten(), 11, 5)), (80, 40, Blue), "stretched");
+    }
+
+    /// <summary>Turned elements must look exactly like their turned pixels.</summary>
+    static void Turning()
+    {
+        var picture = Mark.Picture(Noise(17, 9), new Point(12, 20));
+        var arrow = new Mark { Tool = Tool.Shape, Shape = ShapeKind.ArrowRight, Size = 2, Fill = Colors.Blue, Points = [new Point(8, 10), new Point(48, 34)] };
+        foreach (var (name, mark, tolerance) in new[] { ("picture", picture, 0), ("block arrow", arrow, 40) })
+            foreach (var turns in new Turn[][] { [Turn.Right], [Turn.Left], [Turn.FlipHorizontal], [Turn.FlipVertical], [Turn.Right, Turn.FlipHorizontal], [Turn.FlipVertical, Turn.Left, Turn.Left] })
+            {
+                var (element, pixels) = (new PaintDocument(Imaging.Render(60, 44, _ => { }), [mark]), new PaintDocument(Imaging.Render(60, 44, mark.Draw)));
+                foreach (var t in turns) { element.Turn(t); pixels.Turn(t); }
+                var (a, b) = (Imaging.Pixels(element.Flatten()), Imaging.Pixels(pixels.Flatten()));
+                int worst = a.Zip(b).Max(p => Enumerable.Range(0, 4).Max(i => Math.Abs((p.First >>> i * 8 & 255) - (p.Second >>> i * 8 & 255))));
+                Check(worst <= tolerance, $"{name} turned {string.Join(" + ", turns)} differs by {worst}");
+            }
+        var text = new Mark { Tool = Tool.Text, Text = "Hello", Points = [new Point(10, 10)] };
+        var turned = text.Turned(Turn.Right);
+        Same((Math.Round(turned.Bounds.Width, 3), Math.Round(turned.Bounds.Height, 3)), (Math.Round(text.Bounds.Height, 3), Math.Round(text.Bounds.Width, 3)), "turned text swaps its sides");
+        Check(turned.IsText && turned.Text == "Hello", "and stays text");
+        var back = turned.Turned(Turn.Left);
+        Check((back.Bounds.TopLeft - text.Bounds.TopLeft).Length < 2 && back.Turns == 0, "turning back restores it");
+    }
+
+    static void Layers()
+    {
+        var doc = PaintDocument.Blank(50, 50);
+        doc.Add(Square(5, Colors.Red));
+        Same(At(doc.Layers[0].Image!, 8, 8), White, "the layer below is untouched");
+        doc.SetOpacity(.8); doc.SetOpacity(.7); doc.SetOpacity(.5);
+        Same(At(doc.Flatten(), 12, 12) & 0xFF, 0x7F, "layer opacity");
+        doc.Undo();
+        Same(doc.Active.Opacity, 1.0, "one opacity drag is one undo step");
+        doc.MoveLayer(-1);
+        Same(At(doc.Flatten(), 12, 12), White, "moved under the white background");
+        doc.MoveLayer(1);
+        doc.SetVisible(1, false);
+        Same(At(doc.Flatten(), 12, 12), White, "hidden");
+        doc.SetVisible(1, true);
+        doc.DuplicateLayer();
+        Same((doc.Layers.Count, At(doc.Flatten(), 25, 25), At(doc.Flatten(), 8, 8)), (3, Red, Red), "a duplicated element is shifted");
+        doc.MergeDown();
+        Same((doc.Layers.Count, doc.Active.Mark!.Bounds), (2, new Rect(5, 5, 26, 26)), "two elements merge into one piece");
+        doc.Clear(1, new RectangleGeometry(new Rect(5, 5, 5, 5)), Colors.Blue);
+        Same((At(doc.Flatten(), 7, 7), At(doc.Flatten(), 12, 12)), (White, Red), "cut parts of an element are see-through");
+        doc.MergeDown();
+        Same((doc.Layers.Count, doc.Active.Mark, doc.Active.Paper), (1, null, true), "merging onto the background makes it part of it");
+        doc.AddLayer();
+        doc.MergeAll();
+        doc.DeleteLayer();
+        Same(doc.Layers.Count, 1, "the last layer can't be deleted");
+        doc.AddLayer(); doc.MarkSaved();
+        doc.ActiveIndex = 0;
+        Check(!doc.Dirty, "picking a layer is not a change");
+    }
+
+    static void CanvasPieces()
+    {
+        var paper = new CanvasView { Doc = new PaintDocument(Imaging.Render(60, 40, dc => { dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, 60, 40)); Square(5, Colors.Red).Draw(dc); })) };
+        var doc = paper.Doc;
+        var stamp = Imaging.Render(20, 10, dc => dc.DrawRectangle(Brushes.Blue, null, new Rect(0, 0, 20, 10)));
+        paper.Paste(stamp, new Point(30, 20));
+        Same((doc.Layers.Count, paper.Element?.Image != null), (2, true), "a pasted picture is a picked layer");
+        paper.Turn(Turn.Right);
+        Same((paper.SelectionBox.Size, doc.Width), (new Size(10, 20), 60), "the pasted piece turns, not the picture");
+        doc.Undo(); doc.Undo();
+        Check(!doc.Dirty, "undone");
+        paper.Paste(Imaging.Scale(stamp, 100, 80), new Point(0, 0));
+        Same((doc.Width, doc.Height), (100, 80), "paper grows for a bigger picture");
+        doc.Undo();
+        Same((doc.Width, doc.Dirty), (60, false), "in one undo step");
+
+        // Select an area and drag it.
+        paper.Tool = Tool.Select;
+        paper.Press(new Point(2, 2)); paper.MoveTo(new Point(20, 20)); paper.Release();
+        Same(paper.SelectionBox, new Rect(2, 2, 18, 18), "area selected");
+        paper.Press(new Point(10, 10)); paper.MoveTo(new Point(40, 20)); paper.Release();
+        Same((At(doc.Flatten(), 8, 8), At(doc.Flatten(), 38, 18), doc.Layers.Count), (White, Red, 2), "a dragged area leaves paper behind and becomes a layer");
+        doc.Undo();
+        Same((At(doc.Flatten(), 8, 8), doc.Dirty), (Red, false), "in one undo step");
+        paper.SelectAll();
+        paper.Delete();
+        Same(At(doc.Flatten(), 8, 8), White, "deleted to Color 2");
+        doc.Undo();
+
+        // The eraser takes what it touches.
+        doc.Add(Square(30, Colors.Blue));
+        paper.Tool = Tool.Eraser;
+        paper.StrokeSize = 6;
+        paper.Press(new Point(35, 35)); paper.Release();
+        Same((doc.Layers[1].Mark!.Image != null, At(doc.Flatten(), 35, 35), At(doc.Flatten(), 31, 31)), (true, White, Blue), "erasing a shape leaves a piece with a hole");
+        paper.Tool = Tool.Move;
+        paper.Press(new Point(31, 31)); paper.MoveTo(new Point(21, 21)); paper.Release();
+        Same((At(doc.Flatten(), 21, 21), At(doc.Flatten(), 31, 31), doc.Layers.Count), (Blue, White, 2), "that can still be picked and moved");
+        Same(doc.Layers[1].Mark!.Bounds, new Rect(20, 20, 10, 10), "as one piece");
+        paper.Tool = Tool.Eraser;
+        paper.StrokeSize = 40;
+        paper.Press(new Point(25, 25)); paper.Release();
+        Same(doc.Layers.Count, 1, "erasing all of it removes the layer");
+        paper.StrokeSize = 6;
+        doc.Undo(); doc.Undo(); doc.Undo();
+        Same(doc.Layers[1].Mark!.Tool, Tool.Shape, "undo brings the shape back");
+        paper.Press(new Point(10, 10)); paper.Release();
+        Same((doc.Layers[1].Mark != null, At(doc.Flatten(), 10, 10)), (true, White), "erasing beside it works on the background");
+
+        doc.SetVisible(0, false);
+        paper.Tool = Tool.Select;
+        paper.SelectAll();
+        doc.ActiveIndex = 0;
+        string? hint = null;
+        paper.Hint += t => hint = t;
+        paper.Delete();
+        Check(hint != null, "a hidden layer can't be changed by accident");
+    }
+
+    /// <summary>Everything drawn stays an element that can be picked and changed later.</summary>
+    static void Elements()
+    {
+        var paper = new CanvasView { Doc = PaintDocument.Blank(300, 200), Color1 = Colors.Red, StrokeSize = 4 };
+        var doc = paper.Doc;
+        void Drag(params Point[] path) { paper.Press(path[0]); foreach (var p in path.Skip(1)) paper.MoveTo(p); paper.Release(); }
+
+        paper.Tool = Tool.Brush;
+        Drag(new(20, 20), new(60, 20), new(100, 20));
+        paper.Tool = Tool.Shape;
+        Drag(new(20, 50), new(120, 150));
+        paper.Shape = ShapeKind.Arrow;
+        Drag(new(150, 50), new(250, 50));
+        Drag(new(40, 70), new(80, 110));
+        Same(string.Join(", ", doc.Layers.Select(l => l.Name)), "Background, Brush, Rectangle, Arrow, Arrow (2)", "each drawing is its own layer, also inside another shape");
+
+        paper.Tool = Tool.Move;
+        Drag(new(20, 100), new(30, 110));
+        Same((doc.ActiveIndex, doc.Layers[2].Mark!.Bounds), (2, new Rect(30, 60, 100, 100)), "a rectangle is grabbed by its outline and moved");
+        Drag(new(130, 160), new(150, 180));
+        Same(doc.Layers[2].Mark!.Bounds, new Rect(30, 60, 120, 120), "and resized by its corner");
+        paper.Color1 = Colors.Blue;
+        paper.ApplyStyle();
+        Same((doc.Layers[2].Mark!.Color, doc.Layers[1].Mark!.Color), (Colors.Blue, Colors.Red), "only the picked element changes colour");
+        paper.Press(new Point(60, 21)); paper.Release();
+        Same((doc.ActiveIndex, doc.CanUndo), (1, true), "a click picks the brush stroke");
+        paper.Press(new Point(200, 150)); paper.Release();
+        Check(paper.Element == null, "a click on empty paper unpicks");
+        paper.Press(new Point(200, 50)); paper.Release();
+        paper.Delete();
+        Same(doc.Layers.Count, 4, "Delete removes the picked element");
+        doc.Undo();
+        Same(doc.Layers.Count, 5, "and undo brings it back");
+        doc.Undo(); doc.Undo(); doc.Undo();
+        Same((doc.Layers[2].Mark!.Bounds, doc.Layers[2].Mark!.Color), (new Rect(20, 50, 100, 100), Colors.Red), "colour, size and place undo one by one");
+
+        paper.Tool = Tool.Shape;
+        paper.Shape = ShapeKind.Polygon;
+        Drag(new(160, 100), new(220, 100));
+        paper.Press(new Point(220, 160)); paper.Release();
+        Check(paper.IsDrawing, "a polygon goes on with every click");
+        paper.Press(new Point(161, 101)); paper.Release();
+        Same((paper.IsDrawing, doc.Active.Name, doc.Active.Mark!.Closed), (false, "Polygon", true), "until the first corner is clicked");
+        paper.Tool = Tool.Airbrush;
+        Drag(new(250, 150), new(260, 160));
+        Same((doc.Active.Name, doc.Active.Mark?.Image != null), ("Airbrush", true), "airbrush makes an element too");
+
+        paper.Tool = Tool.Select;
+        Drag(new(20, 120), new(60, 180));
+        doc.ActiveIndex = 0;
+        paper.TrimLayer();
+        Same(doc.Layers[0].Mark!.Bounds.Size, new Size(40, 60), "one layer can be cropped alone");
+    }
+
+    static CanvasView Board(params Rect[] boxes)
+    {
+        var paper = new CanvasView { Doc = PaintDocument.Blank(400, 300), Tool = Tool.Move };
+        paper.Doc.AddFirst(boxes.Select((b, i) => ($"box {i + 1}", new Mark { Tool = Tool.Shape, Shape = ShapeKind.Rectangle, Outline = false, Fill = OverlayWindow.QuickColors[i], Color = OverlayWindow.QuickColors[i], Size = i + 1, Points = [b.TopLeft, b.BottomRight] })));
+        return paper;
+    }
+
+    static void Click(CanvasView paper, double x, double y, System.Windows.Input.ModifierKeys keys = default) { paper.Press(new Point(x, y), keys: keys); paper.Release(); }
+    static void Move(CanvasView paper, Point from, Point to, System.Windows.Input.ModifierKeys keys = default, bool shift = false, bool free = false) { paper.Press(from, keys: keys); paper.MoveTo(to, shift, free); paper.Release(); }
+    static string Picks(CanvasView paper) => string.Join(" ", paper.Elements.Select(e => e.Index));
+    static string Boxes(CanvasView paper) => string.Join(" ", paper.Doc.Marks.Select(m => $"{m.Bounds.X},{m.Bounds.Y}"));
+    const System.Windows.Input.ModifierKeys Shift = System.Windows.Input.ModifierKeys.Shift, Ctrl = System.Windows.Input.ModifierKeys.Control, Alt = System.Windows.Input.ModifierKeys.Alt;
+
+    /// <summary>Several elements at once.</summary>
+    static void Together()
+    {
+        var paper = Board(new Rect(20, 20, 40, 40), new Rect(100, 20, 40, 40), new Rect(200, 100, 60, 40));
+        var doc = paper.Doc;
+        Click(paper, 30, 30); Click(paper, 110, 30, Shift);
+        Same(Picks(paper), "1 2", "Shift-click adds");
+        Click(paper, 110, 30, Ctrl);
+        Same(Picks(paper), "1", "Ctrl-click on a picked one takes it out");
+        Move(paper, new Point(5, 5), new Point(150, 70));
+        Same(Picks(paper), "1 2", "a frame picks what it touches");
+        Check(!doc.Dirty && !doc.CanUndo, "picking is not a change");
+        Move(paper, new Point(110, 30), new Point(120, 45));
+        Same(Boxes(paper), "30,35 110,35 200,100", "both move");
+        Same(Picks(paper), "1 2", "and stay picked");
+        doc.Undo();
+        Same((Boxes(paper), doc.Dirty, Picks(paper)), ("20,20 100,20 200,100", false, "1 2"), "in one undo step");
+
+        paper.Color1 = Colors.Teal;
+        paper.ApplyStyle(m => m.Color = paper.Color1, "color");
+        Same((doc.Layers[1].Mark!.Color, doc.Layers[2].Mark!.Color, doc.Layers[1].Mark!.Size, doc.Layers[2].Mark!.Size, doc.Layers[3].Mark!.Color == Colors.Teal), (Colors.Teal, Colors.Teal, 1.0, 2.0, false), "one property changes, the rest stays different");
+        doc.Undo();
+        paper.Nudge(new Vector(1, 0)); paper.Nudge(new Vector(1, 0));
+        Same(Boxes(paper), "22,20 102,20 200,100", "arrow keys move both");
+        doc.Undo();
+        Check(!doc.Dirty, "as one undo step");
+
+        // The shared frame runs from 20,20 to 140,60.
+        Move(paper, new Point(140, 60), new Point(260, 100));
+        Same((doc.Layers[1].Mark!.Bounds, doc.Layers[2].Mark!.Bounds), (new Rect(20, 20, 80, 80), new Rect(180, 20, 80, 80)), "a corner scales all of them together");
+        Same(doc.Layers[2].Mark!.Size, 4.0, "with their lines");
+        doc.Undo();
+        paper.Turn(Turn.Right);
+        Same((doc.Layers[1].Mark!.Bounds, doc.Layers[2].Mark!.Bounds), (new Rect(60, -20, 40, 40), new Rect(60, 60, 40, 40)), "they turn around their common middle");
+        doc.Undo();
+        Same((paper.Copy().PixelWidth, paper.Copy().PixelHeight), (120, 40), "both are copied");
+        paper.Duplicate();
+        Same((doc.Layers.Count, Picks(paper), Boxes(paper)), (6, "3 4", "20,20 100,20 36,36 116,36 200,100"), "duplicates lie above the originals and are picked");
+        paper.Delete();
+        Same(doc.Layers.Count, 4, "both are deleted");
+        doc.Undo(); doc.Undo();
+        Check(!doc.Dirty, "each in one step");
+
+        Click(paper, 210, 110);
+        Move(paper, new Point(210, 110), new Point(230, 160), Alt);
+        Same((doc.Layers.Count, Boxes(paper)), (5, "20,20 100,20 200,100 220,150"), "Alt drags a copy");
+        doc.Undo();
+        Check(!doc.Dirty, "in one undo step");
+        Click(paper, 210, 110);
+        paper.Press(new Point(210, 110), keys: Alt); paper.MoveTo(new Point(230, 160)); paper.Cancel();
+        Same(doc.Layers.Count, 4, "Esc drops the copy again");
+
+        doc.SetLocked([1], true);
+        Click(paper, 30, 30);
+        Same(Picks(paper), "", "a locked element is not picked on the paper");
+        paper.Pick([1, 2]);
+        paper.Nudge(new Vector(5, 0));
+        Same(Boxes(paper), "20,20 105,20 200,100", "nor moved with others");
+        string? hint = null;
+        paper.Hint += t => hint = t;
+        paper.Pick(1);
+        paper.Delete();
+        Same((doc.Layers.Count, hint), (4, "“box 1” is locked. Unlock it first."), "nor deleted");
+    }
+
+    static void Groups()
+    {
+        var paper = Board(new Rect(20, 20, 40, 40), new Rect(100, 20, 40, 40), new Rect(200, 100, 60, 40), new Rect(300, 200, 40, 40));
+        var doc = paper.Doc;
+        string Shape() => string.Join(" ", doc.Layers.Select(l => $"{l.Name.Replace("box ", "")}{(l.Group == null ? "" : ":" + l.Group)}"));
+        // A group must never be torn apart, whatever is done to the layers.
+        void Whole(string what) => Check(doc.Layers.Where((l, i) => l.Group != null && (i == 0 || doc.Layers[i - 1].Group != l.Group)).Select(l => l.Group).ToList() is var starts && starts.Distinct().Count() == starts.Count, $"{what}: {Shape()}");
+        paper.Pick([1, 3]);
+        doc.Group();
+        Same(Shape(), "Background 2 1:Group 3:Group 4", "grouped layers move next to each other");
+        paper.Pick([]);
+        Click(paper, 5, 5);
+        Click(paper, 30, 30);
+        Same(Picks(paper), "2 3", "a click picks the group");
+        Move(paper, new Point(30, 30), new Point(30, 50));
+        Same(Boxes(paper), "100,20 20,40 200,120 300,200", "which moves as one");
+        doc.Undo();
+        Click(paper, 30, 30);
+        Same(Picks(paper), "2", "a second click picks the member");
+        Click(paper, 210, 110, Shift);
+        Same(Picks(paper), "2 3", "adding a member adds its group");
+        doc.Undo();
+        Same(Shape(), "Background 1 2 3 4", "grouping is one undo step");
+        doc.Redo();
+
+        doc.RenameGroup("Group", "Header");
+        Same(Shape(), "Background 2 1:Header 3:Header 4", "renamed group");
+        doc.Select([1, 4]); doc.Group();
+        doc.RenameGroup("Group", "Header");
+        Same(Shape(), "Background 1:Header 3:Header 2:Header (2) 4:Header (2)", "two groups never share a name");
+        doc.Rename(1, "  Logo ");
+        Same((doc.Layers[1].Name, doc.Layers[1].Named), ("Logo", true), "renamed layer");
+        doc.Rename(1, " ");
+        Same(doc.Layers[1].Name, "Logo", "an empty name changes nothing");
+
+        doc.Select([1, 2]); doc.DuplicateLayer();
+        Same(Shape(), "Background Logo:Header 3:Header Logo (2):Header (3) 3 (2):Header (3) 2:Header (2) 4:Header (2)", "a copied group is a group of its own");
+        doc.Undo();
+        doc.ActiveIndex = 1; doc.DuplicateLayer();
+        Same(Shape(), "Background Logo:Header Logo (2):Header 3:Header 2:Header (2) 4:Header (2)", "a copied member stays inside");
+        doc.Undo();
+        doc.ActiveIndex = 1; doc.AddLayer(); Whole("empty layer"); doc.Undo();
+        doc.Select([1, 3]); doc.DuplicateLayer(); Whole("copies from two groups"); doc.Undo();
+        doc.Select([1, 3]); doc.MergeDown(); Whole("merged from two groups"); doc.Undo();
+        doc.Select([2, 3]); doc.MoveLayer(1); Whole("moved from two groups"); doc.Undo();
+        doc.Select([2]); doc.Ungroup();
+        Same(Shape(), "Background Logo 3 2:Header (2) 4:Header (2)", "ungrouped");
+        paper.Color1 = Colors.Red;
+        doc.Fill(new Point(5, 5), Colors.Red, 0); Whole("filled background");
+
+        // Units: a whole group is one thing to line up, a member of it alone is not.
+        paper = Board(new Rect(20, 20, 40, 40), new Rect(100, 50, 40, 40), new Rect(201, 100, 60, 40));
+        doc = paper.Doc;
+        paper.Pick([1, 2]); doc.Group();
+        paper.Pick([1, 2, 3]);
+        paper.Align(Side.Left);
+        Same(Boxes(paper), "20,20 100,50 20,100", "the group keeps its shape");
+        paper.Pick([1, 2]);
+        paper.Align(Side.Right);
+        Same(Boxes(paper), "280,20 360,50 20,100", "a single group goes to the edge of the picture");
+    }
+
+    static void Order()
+    {
+        var paper = Board(new Rect(0, 0, 9, 9), new Rect(20, 0, 9, 9), new Rect(40, 0, 9, 9), new Rect(60, 0, 9, 9), new Rect(80, 0, 9, 9));
+        var doc = paper.Doc;
+        string Shape() => string.Concat(doc.Layers.Skip(1).Select(l => l.Group == null ? l.Name[4..] : $"({l.Name[4..]})"));
+        doc.Select([2, 3]); doc.Group();
+        Same(Shape(), "1(2)(3)45", "a group in the middle");
+        doc.ActiveIndex = 1; doc.MoveLayer(1);
+        Same(Shape(), "(2)(3)145", "a layer steps over a whole group");
+        doc.MoveLayer(-1);
+        Same(Shape(), "1(2)(3)45", "and back");
+        doc.Select([2, 3]); doc.MoveLayer(1);
+        Same(Shape(), "14(2)(3)5", "a group moves as one");
+        doc.ActiveIndex = 3; doc.MoveLayer(1);
+        Same(Shape(), "14(3)(2)5", "a member moves inside its group");
+        doc.MoveLayer(1);
+        Same(Shape(), "14(3)25", "and leaves it at the edge");
+        doc.Select([1, 5]); doc.MoveToEnd(top: true);
+        Same((Shape(), string.Join(" ", doc.Selection)), ("4(3)215", "4 5"), "several go to the front and keep their order");
+        doc.MoveToEnd(top: false);
+        Same((Shape(), doc.Layers[0].Paper), ("154(3)2", true), "or to the back, above the background");
+        doc.ActiveIndex = 5; doc.MoveTo(5, doc.Layers[4].Group);
+        Same(Shape(), "154(3)(2)", "dropped into a group");
+        Same(doc.Active.Name, "box 2", "the moved layer stays active");
+        for (int i = 0; i < 8; i++) doc.Undo();
+        Same(Shape(), "1(2)(3)45", "every move is one undo step");
+
+        paper = Board(new Rect(10, 0, 20, 20), new Rect(41, 0, 20, 20), new Rect(200, 0, 31, 20), new Rect(100, 0, 20, 20));
+        paper.Pick([1, 2, 3, 4]);
+        paper.Distribute(vertical: false);
+        // 221 px from end to end, 91 px of boxes: three spaces of 43.33 px.
+        Same(Boxes(paper), "10,0 73,0 200,0 137,0", "equal spaces, on whole pixels");
+        paper.Doc.Undo();
+        paper.Align(Side.Middle);
+        Check(!paper.Doc.Dirty, "nothing to do is no undo step");
+        paper.Pick(1);
+        paper.Align(Side.Center);
+        Same(paper.Doc.Layers[1].Mark!.Bounds.X, 190.0, "one element is centred on the picture");
+        paper.Place(x: 5, width: 40);
+        Same(paper.SelectionBox, new Rect(5, 0, 40, 20), "a shape can be stretched by numbers");
+        paper.Pick([1, 2]);
+        paper.Place(width: 112);
+        Same(paper.SelectionBox, new Rect(5, 0, 112, 40), "several keep their proportions");
+    }
+
+    static void Snapping()
+    {
+        var paper = Board(new Rect(50, 50, 40, 40), new Rect(200, 150, 61, 41));
+        paper.Aids = Aids.All;
+        var doc = paper.Doc;
+        Rect Drag(double x, double y, bool shift = false, bool free = false) { Move(paper, new Point(210, 160), new Point(210 + x, 160 + y), shift: shift, free: free); var box = doc.Layers[2].Mark!.Bounds; doc.Undo(); return box; }
+        Same(Drag(-147, 0).X, 50.0, "left edge to left edge");
+        Same(Drag(-106, 0).X, 90.0, "left edge to right edge");
+        Same(Drag(-106, 0, free: true).X, 94.0, "Ctrl keeps it free");
+        Same(Drag(0, -147).Y, 0.0, "top edge of the picture");
+        Same(Drag(-34, -24).TopLeft, new Point(170, 130), "middle of the picture, on whole pixels though the box is odd");
+        Same(Drag(-147, -30, shift: true), new Rect(50, 150, 61, 41), "Shift keeps the direction");
+        Same(Drag(20, 13).TopLeft, new Point(220, 163), "nothing near, nothing happens");
+        paper.Aids = Aids.All & ~Aids.SnapToObjects;
+        Same(Drag(-147, 0).X, 53.0, "smart guides off");
+        paper.Aids = Aids.All;
+
+        // Two boxes 30 px apart: the third snaps to the same space behind them.
+        var row = new Snapper([new Rect(0, 0, 20, 20), new Rect(50, 4, 20, 20)], [], [], new Size(400, 300), 6);
+        var (by, lines) = row.Move(new Rect(103, 9, 10, 9));
+        Same((by.X, lines.Count(l => l.Gap)), (-3.0, 2), "equal spaces in a row");
+        Same(row.Move(new Rect(28, 8, 10, 9)).By.X, 2.0, "or in the middle between two");
+
+        Click(paper, 210, 160);
+        paper.Press(new Point(261, 191)); paper.MoveTo(new Point(396, 250)); paper.Release();
+        Same(doc.Layers[2].Mark!.Bounds, new Rect(200, 150, 200, 100), "a dragged corner snaps to the edge of the picture");
+        doc.Undo();
+        paper.Tool = Tool.Shape;
+        paper.Press(new Point(92, 53)); paper.MoveTo(new Point(197, 120)); paper.Release();
+        Same(doc.Active.Mark!.Bounds, new Rect(90, 50, 110, 70), "new shapes snap too");
+
+        doc.Undo();
+        paper.Tool = Tool.Move;
+        paper.Cancel();
+        Move(paper, new Point(407, 307), new Point(265, 194));
+        Same((doc.Width, doc.Height), (261, 191), "the corner of the paper snaps to the elements on it");
+        doc.Undo();
+        Move(paper, new Point(407, 150), new Point(265, 100));
+        Same((doc.Width, doc.Height), (261, 300), "its right edge too, and the height stays");
+        doc.Undo();
+        Move(paper, new Point(407, 150), new Point(265, 100), free: true);
+        Same(doc.Width, 258, "not with Ctrl");
+        doc.Undo();
+
+        // A placed picture must stay exactly as sharp as it was.
+        var noise = Noise(31, 21);
+        paper = new CanvasView { Doc = PaintDocument.Blank(200, 100), Tool = Tool.Move, Aids = Aids.All };
+        paper.Paste(noise, new Point(10, 10));
+        Move(paper, new Point(20, 20), new Point(20 + 73, 20 + 28));
+        var at = paper.Doc.Active.Mark!.Bounds.TopLeft;
+        Check(Imaging.Pixels(Imaging.Crop(paper.Doc.Flatten(), new Int32Rect((int)at.X, (int)at.Y, 31, 21))).SequenceEqual(Imaging.Pixels(noise)), $"a snapped picture is unchanged, pixel for pixel, at {at}");
+        paper.Align(Side.Center); paper.Align(Side.Middle);
+        at = paper.Doc.Active.Mark!.Bounds.TopLeft;
+        Check(Imaging.Pixels(Imaging.Crop(paper.Doc.Flatten(), new Int32Rect((int)at.X, (int)at.Y, 31, 21))).SequenceEqual(Imaging.Pixels(noise)), $"and a centred one, at {at}");
+    }
+
+    static void Guides()
+    {
+        var paper = Board(new Rect(50, 50, 40, 40));
+        paper.Aids = Aids.All;
+        var doc = paper.Doc;
+        string Lines() => string.Join(" ", doc.Guides.Select(g => (g.Vertical ? "x" : "y") + g.At).Order());
+        void Pull(bool vertical, Point to) { paper.PullGuide(vertical); paper.MoveTo(new Point(1, 1)); paper.MoveTo(to); paper.Release(); }
+        var clean = Imaging.Pixels(doc.Flatten());
+        Pull(true, new Point(120, 30)); Pull(false, new Point(30, 130)); Pull(true, new Point(88, 10));
+        Same(Lines(), "x120 x90 y130", "pulled out of the rulers, the last one to the edge of the box");
+        Pull(true, new Point(-9, 10));
+        Same(Lines(), "x120 x90 y130", "dropped beside the paper it is not added");
+        Check(Imaging.Pixels(doc.Flatten()).SequenceEqual(clean), "guides are never part of the picture");
+        Move(paper, new Point(60, 60), new Point(93, 60));
+        Same(doc.Layers[1].Mark!.Bounds.X, 80.0, "a box snaps to a guide with its right edge");
+        doc.Undo();
+        Move(paper, new Point(120, 200), new Point(140, 210));
+        Same(Lines(), "x140 x90 y130", "a guide can be moved");
+        doc.Undo();
+        Same(Lines(), "x120 x90 y130", "and that undone");
+        Move(paper, new Point(120, 200), new Point(500, 210));
+        Same(Lines(), "x90 y130", "or thrown out");
+        doc.Undo();
+
+        doc.Turn(Turn.Right);
+        Same((Lines(), doc.Width), ("x170 y120 y90", 300), "guides turn with the picture");
+        doc.Turn(Turn.Left);
+        Same(Lines(), "x120 x90 y130", "and back");
+        doc.Crop(new Int32Rect(100, 100, 100, 100));
+        Same(Lines(), "x20 y30", "cropping moves them and drops those outside");
+        string path = Path.Combine(Path.GetTempPath(), $"SnipPro check {Guid.NewGuid():N}.snippro");
+        try
+        {
+            doc.Undo();
+            doc.Add(Square(5, Colors.Red)); doc.Select([1, 2]); doc.Group(); doc.RenameGroup("Group", "Köpfe"); doc.Rename(1, "Pfeil"); doc.SetLocked([2], true);
+            ProjectFile.Save(doc, path);
+            var back = ProjectFile.Load(path);
+            Same(string.Join("|", back.Layers.Select(l => $"{l.Name},{l.Group},{l.Locked},{l.Named}")), "Background,,False,False|Pfeil,Köpfe,False,True|Rectangle,Köpfe,True,False", "groups, names and locks are saved");
+            Same(string.Join(" ", back.Guides.Select(g => (g.Vertical ? "x" : "y") + g.At).Order()), Lines(), "guides too");
+            Same((back.Dirty, back.Selection.Count), (false, 1), "nothing extra is picked");
+        }
+        finally { File.Delete(path); }
+    }
+
+    static bool Near(Point a, Point b, double reach = 0.01) => (a - b).Length <= reach;
+    static bool Near(Rect a, Rect b, double reach) => Near(a.TopLeft, b.TopLeft, reach) && Near(a.BottomRight, b.BottomRight, reach);
+
+    /// <summary>Elements turned by any angle.</summary>
+    static void Angles()
+    {
+        Point Grip(Mark m, int handle) => Mark.Spin(Box.Handles(m.Frame).ElementAt(handle), m.Angle, Mark.Middle(m.Frame));
+        Rect Ink(Mark m) => Imaging.Trim(Imaging.Render(300, 300, m.Draw)) is { } ink ? new Rect(ink.At, new Size(ink.Image.PixelWidth, ink.Image.PixelHeight)) : Rect.Empty;
+        Same(Mark.Spin(new Point(10, 0), 90, default), new Point(0, 10), "clockwise");
+        var bar = new Mark { Tool = Tool.Shape, Shape = ShapeKind.Rectangle, Outline = false, Fill = Colors.Red, Points = [new(100, 130), new(200, 170)] };
+        var picture = Mark.Picture(Noise(90, 50), new Point(100, 120));
+        var text = new Mark { Tool = Tool.Text, Text = "Turned text", Font = new TextStyle("Segoe UI", 24), Points = [new(80, 120)] };
+        var star = bar.With(m => (m.Shape, m.Turns) = (ShapeKind.Star5, 1));
+
+        foreach (var (mark, name) in new[] { (bar, "bar"), (picture, "picture"), (text, "text"), (star, "star") })
+        {
+            Check(Imaging.Pixels(Imaging.Render(300, 300, mark.Rotated(90, Mark.Middle(mark.Frame)).Settled().Draw)).SequenceEqual(Imaging.Pixels(Imaging.Render(300, 300, mark.Turned(Turn.Right).Draw))), $"{name}: a quarter turn by hand is the exact one");
+            foreach (double angle in new[] { 17.0, 45, 133, 300 })
+            {
+                var turned = mark.Rotated(angle, Mark.Middle(mark.Frame));
+                Same(turned.Angle, angle, $"{name}: angle");
+                Check(Near(Mark.Middle(turned.Frame), Mark.Middle(mark.Frame)), $"{name}: turned on the spot");
+                Check(Rect.Inflate(turned.Bounds, 1.5, 1.5).Contains(Ink(turned)), $"{name} at {angle}°: drawn {Ink(turned)} inside {turned.Bounds}");
+                if (name is "bar" or "picture") Check(Near(Ink(turned), turned.Bounds, 3), $"{name} at {angle}°: drawn {Ink(turned)}, box {turned.Bounds}");
+                for (int handle = 0; handle < 8; handle++)
+                {
+                    var at = Grip(turned, handle);
+                    bool offered = name != "text" || handle % 2 == 0 || handle % 4 == 3;
+                    Same(turned.HandleAt(at, 1), offered ? handle : -1, $"{name} at {angle}°: grip {handle} is where it is drawn");
+                    if (!offered) continue;
+                    var sized = turned.DragHandle(handle, new Vector(9, 6), false);
+                    // The scaled font and the lines of a text make its box a little different from the one asked for.
+                    int fixedGrip = name == "text" && handle % 2 == 1 ? handle == 3 ? 0 : 2 : (handle + 4) % 8;
+                    Check(Near(Grip(sized, fixedGrip), Grip(turned, fixedGrip), name == "text" ? 4 : 0.01), $"{name} at {angle}°: pulling grip {handle} holds the other side: {Grip(turned, fixedGrip)} became {Grip(sized, fixedGrip)}");
+                }
+                var knob = Mark.Spin(new Point(mark.Frame.X + mark.Frame.Width / 2, mark.Frame.Y - 26), angle, Mark.Middle(mark.Frame));
+                Same(turned.HandleAt(knob, 1), Box.Knob, $"{name} at {angle}°: the knob");
+                // Turning and flipping the whole picture takes a turned element along.
+                foreach (var turn in Enum.GetValues<Turn>())
+                {
+                    var middle = Mark.Middle(turned.Turned(turn, 300, 300).Frame);
+                    var wanted = turn switch { Turn.Right => new Point(300 - 145, 0), _ => default };
+                    var doc = new PaintDocument(300, 300, [new Layer("a", null, turned)]);
+                    var before = Imaging.Transform(doc.Flatten(), turn switch { Turn.Left => new RotateTransform(270), Turn.Right => new RotateTransform(90), Turn.FlipHorizontal => new ScaleTransform(-1, 1), _ => new ScaleTransform(1, -1) });
+                    doc.Turn(turn);
+                    double off = Imaging.Pixels(before).Zip(Imaging.Pixels(doc.Flatten()), (a, b) => Math.Abs((a >>> 24) - (b >>> 24))).Average();
+                    Check(off < 1.2, $"{name} at {angle}°, {turn}: differs by {off:0.00}");
+                }
+            }
+            var big = mark.Rotated(30, Mark.Middle(mark.Frame));
+            var twice = big.Scaled(2, 2);
+            Check(Near(Mark.Middle(twice.Frame), new Point(Mark.Middle(big.Frame).X * 2, Mark.Middle(big.Frame).Y * 2), 1) && Math.Abs(twice.Frame.Width - big.Frame.Width * 2) < 3, $"{name}: scaled {big.Frame} to {twice.Frame}");
+        }
+        var slanted = text.Rotated(30, Mark.Middle(text.Frame));
+        Check(Near(slanted.Edited(m => m.Text += " that goes on").Corner, slanted.Corner), "a turned text grows away from its first letter");
+        Check(!bar.Rotated(45, new Point(150, 150)).Hit(new Point(104, 150), 0) && bar.Rotated(45, new Point(150, 150)).Hit(new Point(180, 180), 0), "it is grabbed where it is seen");
+        var smooth = Imaging.Pixels(Imaging.Render(300, 300, bar.Rotated(20, new Point(150, 150)).Draw));
+        var stripes = Mark.Picture(Imaging.Render(80, 80, dc => { for (int i = 0; i < 80; i += 8) dc.DrawRectangle(i % 16 == 0 ? Brushes.Black : Brushes.White, null, new Rect(i, 0, 8, 80)); }), new Point(100, 100));
+        Check(Imaging.Pixels(Imaging.Render(300, 300, stripes.Rotated(20, new Point(140, 140)).Draw)).Count(p => (p >>> 24) == 255 && (p & 255) is > 30 and < 225) > 300, "a turned picture is smooth, not jagged");
+        var dot = Mark.Dot("1", new Point(100, 100), 30, Colors.Red, 1, 1);
+        Same((dot.Rotated(90, new Point(100, 150)).Frame, dot.Rotated(90, new Point(100, 150)).Angle), (new Rect(135, 135, 30, 30), 0.0), "a dot goes round, its label stays upright");
+        var line = bar.With(m => m.Shape = ShapeKind.Line);
+        Check(Near(line.Rotated(90, new Point(100, 130)).Points[1], new Point(60, 230)) && line.HandleAt(new Point(150, 104), 1) == -1, "a line turns its ends and needs no knob");
+
+        double Turning(double angle, bool steps = false, bool free = false, double start = 0) => Box.Turning(default, new Point(0, -50), Mark.Spin(new Point(0, -50), angle, default), start, steps, free);
+        Same((Turning(20.3), Turning(43), Turning(92), Turning(-46), Turning(22, steps: true), Turning(44.26, free: true), Turning(30, start: 17)), (20.0, 45.0, 90.0, -45.0, 15.0, 44.3, 28.0), "it halts at every 45°, Shift makes steps, Ctrl is free");
+    }
+
+    /// <summary>The part of a white picture that is not white.</summary>
+    static Rect Ink(BitmapSource picture)
+    {
+        var pixels = Imaging.Pixels(picture);
+        var dark = Enumerable.Range(0, pixels.Length).Where(i => pixels[i] != White).Select(i => (X: i % picture.PixelWidth, Y: i / picture.PixelWidth)).ToList();
+        return dark.Count == 0 ? Rect.Empty : new Rect(new Point(dark.Min(p => p.X), dark.Min(p => p.Y)), new Point(dark.Max(p => p.X) + 1, dark.Max(p => p.Y) + 1));
+    }
+
+    /// <summary>What is typed has to break its lines where the finished text will.</summary>
+    static void LineBreaks()
+    {
+        var paper = new CanvasView { Doc = PaintDocument.Blank(900, 700) };
+        foreach (var text in new[] { "The quick brown fox jumps over the lazy dog, twice in a row.", "Donaudampfschifffahrtsgesellschaft und noch ein paar kürzere Wörter", "این یک متن آزمایشی فارسی است که باید در چند خط نوشته شود.", "一段没有空格的中文文字也必须在同一个位置换行才行" })
+            foreach (double width in new[] { 120.0, 200, 333 })
+            {
+                var mark = new Mark { Tool = Tool.Text, Text = text, Wrap = width, Font = new TextStyle("Segoe UI", 22), Points = [new(20, 20)] };
+                var entry = new TextEntry(paper, mark, 1, _ => { });
+                LayOut(paper, new Size(900, 700));
+                double line = mark.With(m => (m.Text, m.Wrap) = ("A", null)).Frame.Height;
+                Same(mark.Frame.Width, width, "the box is as wide as asked for");
+                Check(entry.Input.LineCount > 1 && Math.Abs(entry.Input.ActualHeight - 2 - mark.Frame.Height) < 3, $"{width} px, \"{text}\": typed {entry.Input.ActualHeight - 2:0.#} high in {entry.Input.LineCount} lines, drawn {mark.Frame.Height:0.#} ({mark.Frame.Height / line:0.#} lines)");
+                int end = entry.Input.GetLineText(0).TrimEnd().Length;
+                if (text[0] < 256) Check(Math.Abs(entry.Input.GetRectFromCharacterIndex(end - 1, true).X - 3 - mark.With(m => (m.Text, m.Wrap) = (text[..end], null)).Frame.Width) < 1.5, $"{width} px, \"{text}\": the first line is typed as wide as it is drawn");
+                entry.Commit();
+            }
+
+        // The finished text stands inside its box, at the side where its script starts.
+        foreach (var text in new[] { "Some English words for two lines", "این یک متن آزمایشی فارسی است که باید در چند خط نوشته شود." })
+            foreach (double? width in new double?[] { null, 150, 280 })
+            {
+                var mark = new Mark { Tool = Tool.Text, Text = text, Wrap = width, Color = Colors.Black, Font = new TextStyle("Segoe UI", 22), Points = [new(700, 60)] };
+                var ink = Ink(Imaging.Render(1500, 500, dc => { dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, 1500, 500)); mark.Draw(dc); }));
+                var box = Rect.Inflate(mark.Frame, 3, 3);
+                Check(box.Contains(ink) && (Lang.IsRightToLeft(text) ? box.Right - ink.Right : ink.X - box.X) < 9, $"\"{text}\" {width}: drawn at {ink}, box {mark.Frame}");
+            }
+
+        // The grips while typing.
+        Mark? done = null;
+        var typed = new TextEntry(paper, new Mark { Tool = Tool.Text, Text = "Some words to break", Font = new TextStyle("Segoe UI", 20), Points = [new(100, 100)] }, 1, m => done = m);
+        LayOut(paper, new Size(900, 700));
+        double wide = typed.Mark.Frame.Width, high = typed.Mark.Frame.Height;
+        typed.DragGrip(typed.Mark, 3, new Point(300, 100), new Point(210, 100));
+        Check(typed.Mark.Wrap < wide && typed.Mark.Frame.Height > high && typed.Mark.Corner == new Point(100, 100), $"the right grip breaks the lines: {typed.Mark.Frame}");
+        typed.DragGrip(typed.Mark, Box.Knob, new Point(150, 50), new Point(200, 60));
+        Check(typed.Mark.Angle > 0, "the knob turns it");
+        double angle = typed.Mark.Angle;
+        typed.Input.Text = "Other words that are longer";
+        Same(typed.Mark.Text, "Other words that are longer", "typing goes on");
+        typed.Commit();
+        Same((done!.Text, done.Angle, done.Wrap != null), ("Other words that are longer", angle, true), "all of it arrives");
+        Check(paper.Children.Count == 0, "and nothing stays behind");
+        done = null;
+        new TextEntry(paper, new Mark { Tool = Tool.Text, Text = "Same", Points = [new(10, 10)] }, 1, m => done = m).Commit();
+        Check(done == null, "no change, no undo step");
+    }
+
+    /// <summary>A selected area has grips, and takes its pixels along.</summary>
+    static void Areas()
+    {
+        var paper = new CanvasView { Doc = new PaintDocument(Imaging.Render(200, 150, dc => { dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, 200, 150)); dc.DrawRectangle(Brushes.Red, null, new Rect(40, 40, 20, 20)); })), Tool = Tool.Select };
+        var doc = paper.Doc;
+        void Select() { paper.Press(new Point(30, 30)); paper.MoveTo(new Point(70, 60)); paper.Release(); }
+        Select();
+        Same(paper.SelectionBox, new Rect(30, 30, 40, 30), "selected");
+        paper.Press(new Point(50, 45)); paper.Release();
+        Same((paper.SelectionBox, doc.Dirty, doc.Layers.Count), (new Rect(30, 30, 40, 30), false, 1), "a click inside cuts nothing out yet");
+
+        paper.Press(new Point(70, 60)); paper.MoveTo(new Point(110, 90)); paper.Release();
+        Same((doc.Layers.Count, doc.Layers[1].Mark!.Bounds), (2, new Rect(30, 30, 80, 60)), "a corner scales the area");
+        Same((At(doc.Flatten(), 52, 52), At(doc.Flatten(), 88, 85)), (Red, Red), "with its pixels");
+        paper.Press(new Point(80, 70)); paper.MoveTo(new Point(100, 100)); paper.Release();
+        Same((doc.Layers.Count, doc.Layers[1].Mark!.Bounds.TopLeft), (2, new Point(50, 60)), "it can be grabbed again with the same tool");
+        doc.Undo(); doc.Undo();
+        Same((doc.Dirty, At(doc.Flatten(), 42, 42)), (false, Red), "each drag is one undo step");
+
+        paper.Cancel();
+        Select();
+        paper.Press(new Point(50, 4)); paper.MoveTo(new Point(91, 45)); paper.Release();
+        Same((doc.Layers[1].Mark!.Turns, doc.Layers[1].Mark!.Angle, doc.Layers[1].Mark!.Bounds), (1, 0.0, new Rect(35, 25, 30, 40)), "the knob turns it, and a quarter turn is exact");
+        doc.Undo();
+        paper.Cancel();
+        Select();
+        paper.Press(new Point(50, 4)); paper.MoveTo(new Point(72, 12)); paper.Release();
+        Check(doc.Layers[1].Mark!.Angle is > 20 and < 45, $"or any other angle: {doc.Layers[1].Mark!.Angle}");
+        doc.Undo();
+
+        paper.Cancel();
+        Select();
+        paper.Press(new Point(50, 45)); paper.MoveTo(new Point(100, 100));
+        Same(doc.Layers.Count, 2, "cut out while dragging");
+        paper.Cancel();
+        Same((doc.Layers.Count, doc.Dirty, paper.SelectionBox), (1, false, new Rect(30, 30, 40, 30)), "Esc puts it back and keeps the selection");
+
+        paper.Cancel();
+        paper.Tool = Tool.Lasso;
+        paper.Press(new Point(35, 35)); foreach (var p in new[] { new Point(65, 35), new Point(65, 65), new Point(35, 65) }) paper.MoveTo(p);
+        paper.Release();
+        paper.Press(new Point(50, 50)); paper.MoveTo(new Point(120, 50)); paper.Release();
+        Same((At(doc.Flatten(), 50, 50), At(doc.Flatten(), 120, 50)), (White, Red), "a freeform area too");
+        doc.Undo();
+
+        // Several elements turn around their common middle.
+        paper = Board(new Rect(50, 50, 40, 20), new Rect(150, 50, 40, 20));
+        paper.PickAll();
+        paper.Press(new Point(120, 24)); paper.MoveTo(new Point(200, 60)); paper.Release();
+        Same(string.Join(" ", paper.Doc.Marks.Select(m => m.Bounds)), "110,-10,20,40 110,90,20,40", "two at once");
+        paper.Doc.Undo();
+        Check(!paper.Doc.Dirty, "in one step");
+        paper.Tool = Tool.Shape;
+        paper.Cancel();
+        paper.Press(new Point(60, 60)); paper.Release();
+        Same((Picks(paper), paper.Doc.Layers.Count), ("1", 3), "a click with a shape tool picks what is there");
+        paper.Cancel();
+        paper.Press(new Point(60, 60)); paper.MoveTo(new Point(100, 100)); paper.Release();
+        Same(paper.Doc.Layers.Count, 4, "a drag draws over it");
+    }
+
+    /// <summary>The paper has grips on all sides and can be turned.</summary>
+    static void CanvasEdges()
+    {
+        var paper = Board(new Rect(50, 50, 40, 20));
+        var doc = paper.Doc;
+        doc.SetGuides([new Guide(true, 100), new Guide(false, 30)]);
+        paper.Color2 = Colors.Blue;
+        string State() => $"{doc.Width}x{doc.Height} {doc.Layers[1].Mark!.Bounds} {string.Join(" ", doc.Guides.Select(g => g.At))}";
+        string Drag(Point from, Point to) { Move(paper, from, to); string state = State(); doc.Undo(); return state; }
+        Same(State(), "400x300 50,50,40,20 100 30", "before");
+        Same(Drag(new(-7, 150), new(-27, 150)), "420x300 70,50,40,20 120 30", "the left edge makes room on the left");
+        Same(Drag(new(-7, -7), new(23, 13)), "370x280 20,30,40,20 70 10", "the upper left corner cuts both");
+        Same(Drag(new(200, -7), new(200, -107)), "400x400 50,150,40,20 100 130", "the upper edge");
+        Same(Drag(new(407, -7), new(417, -27)), "410x320 50,70,40,20 100 50", "the upper right corner");
+        Same(Drag(new(-7, 307), new(-17, 317)), "410x310 60,50,40,20 110 30", "the lower left corner");
+        Same(Drag(new(407, 150), new(457, 150)), "450x300 50,50,40,20 100 30", "the right edge");
+        Same(Drag(new(-7, 150), new(900, 150)), "1x300 -349,50,40,20 30", "never gone completely");
+        Move(paper, new(-7, 150), new(-27, 150));
+        Same((At(doc.Flatten(), 5, 5), At(doc.Flatten(), 25, 5)), (Blue, White), "new paper has the second colour");
+        doc.Undo();
+
+        Same(Drag(new(200, -33), new(383, 150)), "300x400 230,50,20,40 100 270", "the knob turns everything by a quarter");
+        paper.Press(new(200, -33)); paper.MoveTo(Mark.Spin(new Point(200, -33), 31, new Point(200, 150)), shift: true);
+        Same(paper.Angle, 30.0, "in steps with Shift");
+        paper.Release();
+        Same((doc.Width, doc.Height, doc.Layers[1].Mark!.Angle, At(doc.Flatten(), 3, 3), At(doc.Flatten(), 248, 230)), (497, 460, 30.0, Blue, White), "or by any angle, with paper in the corners");
+        var ink = Mark.Middle(doc.Layers[1].Mark!.Frame);
+        Same(At(doc.Flatten(), (int)ink.X, (int)ink.Y), unchecked((int)0xFFFF3B30), "elements turn with it");
+        doc.Undo();
+        Same(State(), "400x300 50,50,40,20 100 30", "one undo step");
+        paper.Press(new(200, -33)); paper.MoveTo(new(300, 0)); paper.Cancel(); paper.Release();
+        Same(State(), "400x300 50,50,40,20 100 30", "Esc stops it");
+    }
+
+    /// <summary>Copied elements come back as what they are.</summary>
+    static void Pasting()
+    {
+        var paper = Board(new Rect(50, 50, 40, 20), new Rect(150, 50, 40, 20));
+        var doc = paper.Doc;
+        doc.Add(new Mark { Tool = Tool.Text, Text = "Hello", Color = Colors.Red, Font = new TextStyle("Arial", 30), Angle = 25, Wrap = 90, Points = [new(200, 200)] });
+        paper.Pick([1, 2]);
+        doc.Group();
+        doc.Rename(1, "Mine");
+        paper.PickAll();
+        IReadOnlyList<Layer> Through(PaintDocument picked) => ProjectFile.Unpack(ProjectFile.Pack(picked)).Layers;
+        var copied = Through(paper.CopyElements()!);
+        paper.Paste(copied, new Point(20, 20));
+        Same(string.Join(", ", doc.Layers.Select(l => $"{l.Group}/{l.Name}")), "/Background, Group/Mine, Group/box 2, /Hello, Group (2)/Mine (2), Group (2)/box 2 (2), /Hello (2)", "with names and groups");
+        var text = doc.Layers[6].Mark!;
+        Same((text.IsText, text.Text, text.Color, text.Font, text.Angle, text.Wrap, text.Points[0]), (true, "Hello", Colors.Red, new TextStyle("Arial", 30), 25.0, (double?)90, new Point(216, 216)), "a text stays a text, a little beside the first one");
+        Same(Picks(paper), "4 5 6", "all of it is picked");
+        doc.Undo();
+        Same(doc.Layers.Count, 4, "in one undo step");
+        paper.Pick(2);
+        Same(Through(paper.CopyElements()!)[0].Group, null, "one layer of a group comes alone");
+        paper.Pick(3);
+        copied = Through(paper.CopyElements()!);
+        paper.DeleteLayers();
+        paper.Paste(copied, new Point(20, 20));
+        Same(doc.Active.Mark!.Points[0], new Point(200, 200), "cut and pasted it is back in its place");
+        var small = new CanvasView { Doc = PaintDocument.Blank(100, 80), Tool = Tool.Move };
+        small.Paste(copied, new Point(20, 20));
+        Check(small.Doc.Area.IntersectsWith(small.Doc.Active.Mark!.Bounds) && small.Doc.Width == 100, "on smaller paper it is put where it can be seen");
+        paper.SelectAll();
+        Check(paper.CopyElements() == null, "a selected area is a picture");
+
+        // New snips for the open picture.
+        var before = doc.Layers.Count;
+        paper.AddSnip([new Layer("Snip", null, Mark.Picture(Noise(500, 100), default)), new Layer("Arrow", null, new Mark { Tool = Tool.Shape, Shape = ShapeKind.Arrow, Points = [new(10, 10), new(60, 60)] })], new Point(30, 40));
+        Same((doc.Width, doc.Height, doc.Layers.Count - before), (500, 300, 2), "a wide snip makes the paper wider");
+        Same((doc.Layers[^2].Mark!.Bounds.TopLeft, doc.Layers[^1].Mark!.Points[0]), (new Point(0, 40), new Point(10, 50)), "its drawings stay in place on it");
+        doc.Undo();
+        Same((doc.Width, doc.Layers.Count), (400, before), "one undo step");
+    }
+
+    /// <summary>Drawing, picking and correcting on the frozen screen.</summary>
+    static void Instant()
+    {
+        var overlay = new OverlayWindow(Noise(600, 400), new Int32Rect(0, 0, 600, 400), [], SnipMode.Rectangle, adding: true);
+        void Drag(Point a, Point b, bool shift = false) { overlay.Press(a); overlay.MoveTo(b, shift); overlay.Release(); }
+        ToggleButton Pointer() => ((StackPanel)overlay.FindName("Tools")).Children.OfType<ToggleButton>().First();
+        Drag(new(50, 40), new(449, 339));
+        Check(Pointer().IsChecked == true, "it starts with the pointer");
+        // A click switches the button itself before it is reported.
+        void Click(ToggleButton button) { button.IsChecked = button.IsChecked != true; Press(button); }
+        ToggleButton Arrow() => ((StackPanel)overlay.FindName("Tools")).Children.OfType<ToggleButton>().First(b => b.Tag is ShapeKind.Arrow);
+        Click(Arrow());
+        Check((Pointer().IsChecked, Arrow().IsChecked) == (false, true), "until a tool is taken");
+        Click(Pointer());
+        Check((Pointer().IsChecked, Arrow().IsChecked) == (true, false), "and the pointer button puts it away");
+        Click(Pointer());
+        Check(Pointer().IsChecked == true, "a second click on the pointer changes nothing");
+        Click(Arrow());
+        Drag(new(100, 100), new(200, 150));
+        Drag(new(200, 150), new(260, 180));
+        Same((overlay.Marks.Count, overlay.Marks[0].Points[1]), (1, new Point(260, 180)), "a new arrow has its grips at once");
+        Drag(new(150, 125), new(160, 155));
+        Same((overlay.Marks.Count, overlay.Marks[0].Points[0]), (1, new Point(110, 130)), "and can be moved with the same tool");
+        Drag(new(300, 100), new(400, 100));
+        Same(overlay.Marks.Count, 2, "elsewhere a second one is drawn");
+        overlay.Press(new(110, 130)); overlay.Release();
+        Drag(new(110, 130), new(90, 90));
+        Same((overlay.Marks.Count, overlay.Marks[0].Points[0]), (2, new Point(90, 90)), "a click picks the first one again");
+        overlay.SetTool(ShapeKind.Rectangle);
+        Drag(new(300, 200), new(400, 240));
+        Drag(new(350, 174), new(396, 220));
+        Same((overlay.Marks[2].Turns, overlay.Marks[2].Angle, overlay.Marks[2].Frame), (1, 0.0, new Rect(330, 170, 40, 100)), "the knob turns a rectangle");
+        Drag(new(449, 190), new(499, 190));
+        overlay.SetTool(Tool.Text);
+        overlay.Press(new(120, 250)); overlay.MoveTo(new(220, 260)); overlay.Release();
+        var input = Tree((DependencyObject)overlay.FindName("Surface")).OfType<TextBox>().Single();
+        input.Text = "Words that need two lines";
+        overlay.Press(new(130, 60)); overlay.Release();
+        Same((overlay.Marks.Count, overlay.Marks[3].Wrap), (4, (double?)100), "a dragged text box has that width");
+        overlay.SetTool(null);
+        Check(Pointer().IsChecked == true, "back to the pointer");
+
+        IReadOnlyList<Layer>? parts = null;
+        overlay.AddRequested += p => parts = p;
+        var add = (Button)overlay.FindName("AddNowButton");
+        Check(add.Visibility == Visibility.Visible && ((UIElement)overlay.FindName("AddButton")).Visibility == Visibility.Collapsed, "the main button adds");
+        Press(add);
+        Same(string.Join(", ", parts!.Select(p => p.Name)), "Snip, Arrow, Arrow, Rectangle, Words that need …", "the snip and its drawings as layers");
+        Same(parts![0].Mark!.Bounds, new Rect(0, 0, 450, 300), "with the area that was made wider while something was picked");
+
+        var several = new OverlayWindow(Noise(600, 400), new Int32Rect(0, 0, 600, 400), [], SnipMode.Several, adding: true);
+        ((RadioButton)((StackPanel)several.FindName("Modes")).Children[4]).IsChecked = true;
+        foreach (var x in new[] { 20, 200 }) { several.Press(new(x, 50)); several.MoveTo(new(x + 99, 149)); several.Release(); }
+        parts = null;
+        several.AddRequested += p => parts = p;
+        Press((Button)several.FindName("DoneButton"));
+        Same(string.Join(" ", parts!.Select(p => p.Mark!.Bounds)), "0,0,100,100 180,0,100,100", "several areas come without the paper around them");
+    }
+
+    static void Leave(TextBox box) => box.RaiseEvent(new System.Windows.Input.KeyboardFocusChangedEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, 0, box, null) { RoutedEvent = System.Windows.Input.Keyboard.LostKeyboardFocusEvent });
+    static void Press(ButtonBase button) => button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, button));
+    static void Press(MenuItem item) => item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, item));
+
+    /// <summary>The layer list, the number boxes and the style controls of the editor.</summary>
+    static void Panel()
+    {
+        var editor = new EditorWindow();
+        var content = (FrameworkElement)editor.Content;
+        var paper = (CanvasView)editor.FindName("Paper");
+        var doc = paper.Doc;
+        var list = (ListBox)editor.FindName("LayerList");
+        for (int i = 1; i <= 5; i++) doc.Add(new Mark { Tool = Tool.Shape, Shape = ShapeKind.Rectangle, Color = Colors.Red, Size = i, Points = [new Point(i * 100, 50), new Point(i * 100 + 60, 90)] }, $"box {i}");
+        ((StackPanel)editor.FindName("Tools")).Children.OfType<RadioButton>().First(b => (Tool)b.Tag == Tool.Move).IsChecked = true;
+        LayOut(content, new Size(1200, 900));
+
+        IEnumerable<EditorWindow.LayerRow> All() => list.Items.Cast<EditorWindow.LayerRow>();
+        EditorWindow.LayerRow Row(string name) => All().First(r => r.Name == name);
+        string Rows() => string.Join(" ", All().Select(r => (r.IsGroup ? $"[{r.Name}]" : r.Group != null ? $"-{r.Name}" : r.Name).Replace("box ", "").Replace("Background", "B") + (list.SelectedItems.Contains(r) ? "*" : "")));
+        T Part<T>(string row, string tip = "") where T : FrameworkElement
+        {
+            list.UpdateLayout();
+            return Tree(list.ItemContainerGenerator.ContainerFromItem(Row(row))).OfType<T>().Single(e => tip == "" || tip.Equals(e.ToolTip));
+        }
+
+        Same(Rows(), "5* 4 3 2 1 B", "rows after drawing");
+        list.SelectedItem = Row("box 2");
+        Same((Rows(), Picks(paper)), ("5 4 3 2* 1 B", "2"), "a click in the list");
+        list.SelectedItems.Add(Row("box 3"));
+        Same((Rows(), Picks(paper), doc.ActiveIndex), ("5 4 3* 2* 1 B", "2 3", 3), "a second one with Ctrl");
+        editor.Arrange("Group");
+        Same((Rows(), Picks(paper)), ("5 4 [Group]* -3* -2* 1 B", "2 3"), "a group has a heading");
+        list.SelectedItem = Row("box 3");
+        Same((Rows(), Picks(paper)), ("5 4 [Group] -3* -2 1 B", "3"), "one of the group");
+        list.SelectedItem = Row("Group");
+        Same((Rows(), Picks(paper)), ("5 4 [Group]* -3* -2* 1 B", "2 3"), "the heading stands for the group");
+        list.SelectedItems.Add(Row("box 5"));
+        Same(Picks(paper), "2 3 5", "one more beside the group");
+        list.SelectedItems.Remove(Row("Group"));
+        Same((Rows(), Picks(paper)), ("5* 4 [Group] -3 -2 1 B", "5"), "Ctrl on the heading drops the group");
+        list.SelectedItems.Clear();
+        Same(Rows(), "5* 4 [Group] -3 -2 1 B", "one layer always stays picked");
+
+        Press(Part<ToggleButton>("Group", "Open or close the group"));
+        Same(Rows(), "5* 4 [Group] 1 B", "a closed group");
+        list.SelectedItem = Row("Group");
+        Same((Rows(), Picks(paper)), ("5 4 [Group]* 1 B", "2 3"), "picking a closed group");
+        paper.Pick(2);
+        Same(Rows(), "5 4 [Group] -3 -2* 1 B", "it opens when only one of it is picked");
+        list.SelectedItem = Row("Group");
+        Press(Part<ToggleButton>("Group", "Show or hide layer"));
+        Check(!doc.Layers[2].Visible && !doc.Layers[3].Visible && doc.Layers[1].Visible, "the eye of a group hides all of it");
+        Press(Part<ToggleButton>("Group", "Show or hide layer"));
+        Check(doc.Layers[2].Visible && doc.Layers[3].Visible, "and shows it again");
+
+        // Renaming
+        void Rename(string row, string name)
+        {
+            list.SelectedItem = Row(row);
+            editor.Arrange("Rename");
+            var box = Part<TextBox>(row);
+            Same((box.Visibility, box.Text), (Visibility.Visible, row), "the name opens for typing");
+            box.Text = name;
+            Leave(box);
+            Same(box.Visibility, Visibility.Collapsed, "and closes");
+        }
+        Rename("box 1", " Header ");
+        Same(doc.Layers[1].Name, "Header", "renamed layer");
+        Rename("Header", "  ");
+        Same(doc.Layers[1].Name, "Header", "an empty name is not taken");
+        doc.Undo();
+        Same(doc.Layers[1].Name, "box 1", "renaming is undone in one step");
+        Rename("Group", "Buttons");
+        Same(Rows(), "5 4 [Buttons]* -3* -2* 1 B", "renamed group");
+        Lang.Use("de");
+        Same(Rows(), "5 4 [Buttons]* -3* -2* 1 Hintergrund", "own names stay in every language");
+        Lang.Use("en");
+
+        // Dragging rows
+        string Drop(string what, string on, double part)
+        {
+            list.SelectedItem = Row(what);
+            var (place, group, _) = editor.LandingAt(Row(on), part);
+            doc.MoveTo(place, group);
+            string rows = Rows().Replace("*", "");
+            if (rows != "5 4 [Buttons] -3 -2 1 B") doc.Undo();
+            Same(Rows().Replace("*", ""), "5 4 [Buttons] -3 -2 1 B", $"undone: {what} on {on}");
+            return rows;
+        }
+        Same(Drop("box 1", "box 4", 0.2), "5 1 4 [Buttons] -3 -2 B", "above a row");
+        Same(Drop("box 1", "box 5", 0.8), "5 1 4 [Buttons] -3 -2 B", "below a row");
+        Same(Drop("box 5", "Buttons", 0.5), "4 [Buttons] -5 -3 -2 1 B", "into a group by its heading");
+        Same(Drop("box 5", "box 3", 0.9), "4 [Buttons] -3 -5 -2 1 B", "into a group between its rows");
+        Same(Drop("box 2", "box 5", 0.1), "2 5 4 [Buttons] -3 1 B", "out of a group");
+        Same(Drop("box 2", "Buttons", 0.1), "5 4 2 [Buttons] -3 1 B", "out of a group onto its upper edge");
+        Same(Drop("Buttons", "box 5", 0.1), "[Buttons] -3 -2 5 4 1 B", "a whole group");
+        Same(Drop("box 5", "Background", 0.9), "4 [Buttons] -3 -2 1 5 B", "never below the background");
+        Same(Drop("Buttons", "box 3", 0.2), "5 4 [Buttons] -3 -2 1 B", "a group onto itself changes nothing");
+
+        list.SelectedItem = Row("Background");
+        Check(!editor.CanDrag, "the background can't be dragged");
+        list.SelectedItem = Row("box 5");
+        Check(editor.CanDrag, "all others can");
+
+        // Text that is still being typed becomes a layer, and that must not turn a click on another row into one on the text.
+        foreach (var (name, index) in new[] { ("box 4", 5), ("Buttons", 2) })
+        {
+            paper.Pick(1);
+            var clicked = Row(name);
+            var typed = Tree(paper).OfType<TextBox>().ToHashSet();
+            paper.Tool = Tool.Text;
+            paper.Press(new Point(700, 400));
+            paper.Release();
+            Tree(paper).OfType<TextBox>().Single(b => !typed.Contains(b)).Text = "new";
+            Check(editor.FinishBefore(clicked), "the rows have moved");
+            Same(doc.Layers[doc.Selection[0]].Name, name == "Buttons" ? "box 2" : name, "what was clicked is picked");
+            editor.Arrange("Delete");
+            string left = string.Join(" ", doc.Layers.Select(l => l.Name));
+            Check(left.Contains("new") && !left.Contains(name == "Buttons" ? "box 2" : name), $"the clicked one is deleted, not the text: {left}");
+            doc.Undo();
+            doc.Undo();
+            paper.Tool = Tool.Move;
+            Same(Rows().Replace("*", ""), "5 4 [Buttons] -3 -2 1 B", "undone");
+        }
+
+        // Numbers for place and size
+        TextBox Field(string name) => (TextBox)editor.FindName("Box" + name);
+        void Type(string field, string text) { Field(field).Text = text; Leave(Field(field)); }
+        string Fields() => string.Join(" ", new[] { "X", "Y", "W", "H" }.Select(f => Field(f).Text));
+        list.SelectedItem = Row("box 5");
+        list.SelectedItem = Row("box 1");
+        Same(Fields(), "100 50 60 40", "the boxes show place and size");
+        Type("X", "\u06F1\u06F2\u06F0");
+        Same(paper.Element!.Bounds.X, 120, "Persian digits are numbers too");
+        Type("W", "80");
+        Same(paper.Element!.Bounds, new Rect(120, 50, 80, 40), "a new width");
+        Type("H", "abc");
+        Same(Fields(), "120 50 80 40", "anything else is put back");
+        list.SelectedItem = Row("Buttons");
+        Same(Fields(), "200 50 160 40", "a group as a whole");
+        Type("Y", "70");
+        Same((doc.Layers[2].Mark!.Bounds.Y, doc.Layers[3].Mark!.Bounds.Y), (70, 70), "moves together");
+        paper.Cancel();
+        Same(Fields(), "   ", "empty when nothing is picked");
+        Check(!((UIElement)editor.FindName("AlignButtons")).IsEnabled, "and nothing to line up");
+
+        // One change of style leaves all other differences.
+        doc.Change(1, doc.Layers[1].Mark!.With(m => (m.Color, m.Fill) = (Colors.Blue, Colors.Yellow)));
+        doc.Add(new Mark { Tool = Tool.Text, Text = "Hi", Color = Colors.Green, Font = new TextStyle("Arial", 30, Bold: true), Points = [new Point(20, 300)] });
+        paper.PickAll();
+        string Looks() => string.Join(" ", doc.Marks.Select(m => m.IsText ? $"{m.Color} {m.Font.Family} {m.Font.Size} {m.Font.Bold}" : $"{m.Color}/{m.Size}/{m.Fill}"));
+        string before = Looks();
+        var slider = (Slider)editor.FindName("SizeSlider");
+        slider.Value = 20;
+        slider.Value = 12;
+        Same(Looks(), System.Text.RegularExpressions.Regex.Replace(before, @"/\d+/", "/12/"), "thickness");
+        doc.Undo();
+        Same(Looks(), before, "a drag of the slider is one undo step");
+        paper.Pick(1);
+        Press(Tree(content).OfType<Button>().First(b => b.ToolTip is "Swap colors (X)"));
+        Same((doc.Layers[1].Mark!.Color, doc.Layers[1].Mark!.Fill), (Colors.Yellow, (Color?)Colors.Blue), "swapped colors");
+        doc.Undo();
+        Same(Looks(), before, "in one undo step");
+        paper.PickAll();
+        ((ToggleButton)editor.FindName("ItalicBox")).IsChecked = true;
+        Press((ToggleButton)editor.FindName("ItalicBox"));
+        Same(Looks(), before, "only italics changed");
+        Check(doc.Marks.Last().Font.Italic, "italic");
+        var (outline, fill) = ((CheckBox)editor.FindName("OutlineBox"), (CheckBox)editor.FindName("FillBox"));
+        (outline.IsChecked, fill.IsChecked) = (false, false);
+        Press(outline);
+        Check(fill.IsChecked == true && doc.Marks.Where(m => !m.IsText).All(m => m is { Outline: false, Fill: not null }), "without an outline everything is filled");
+        Same(doc.Layers[1].Mark!.Fill, Colors.Yellow, "its own fill stays");
+
+        editor.Arrange("Lock");
+        Same(Picks(paper), "", "locked layers can't be changed");
+        Check(All().Where(r => r.Index != 0).All(r => r.Locked), "the rows show the lock");
+        Press(Part<ToggleButton>("Buttons", "Unlock"));
+        Check(!doc.Layers[2].Locked && !doc.Layers[3].Locked && doc.Layers[1].Locked, "the lock in the row of a group frees that group");
+
+        foreach (var (scale, step) in new[] { (1.0, 100.0), (8, 10), (32, 2), (0.1, 1000), (0.5, 200) }) Same(Ruler.Step(scale), step, $"ruler at {scale}");
+    }
+
+    /// <summary>The New button with its choices, and the overlay for videos.</summary>
+    static void SnipBar()
+    {
+        var editor = new EditorWindow();
+        MenuItem Item(string button, string tag) => ((Button)editor.FindName(button)).ContextMenu.Items.OfType<MenuItem>().First(i => (string)i.Tag == tag);
+        string Shown() => string.Join(" ", ((Button)editor.FindName("ModeButton")).ContextMenu.Items.OfType<MenuItem>().Where(i => i.Visibility == Visibility.Visible).Where(i => i.Tag != null).Select(i => i.Tag + (i.IsChecked ? "*" : "")));
+        string icon = ((TextBlock)editor.FindName("ModeIcon")).Text;
+        Same(Shown(), "Rectangle* Window Screen Freeform Several", "what can be snipped");
+        Press(Item("ModeButton", "Freeform"));
+        Same(Shown(), "Rectangle Window Screen Freeform* Several", "freeform");
+        Check(((TextBlock)editor.FindName("ModeIcon")).Text != icon, "the button shows the choice");
+        Press((ButtonBase)editor.FindName("VideoButton"));
+        Same(Shown(), "Rectangle* Window Screen", "videos are always rectangles");
+        Press(Item("DelayButton", "5"));
+        Same((((TextBlock)editor.FindName("DelayText")).Text, ((UIElement)editor.FindName("NoDelay")).Visibility), ("5 s", Visibility.Collapsed), "the button shows the delay");
+        Check(((RadioButton)new EditorWindow().FindName("VideoButton")).IsChecked == true, "another window starts with the same choices");
+        Press((ButtonBase)editor.FindName("PhotoButton"));
+        Press(Item("DelayButton", "0"));
+        Same((Shown(), ((TextBlock)editor.FindName("DelayText")).Visibility), ("Rectangle* Window Screen Freeform Several", Visibility.Collapsed), "back to pictures at once");
+
+        var overlay = new OverlayWindow(Noise(600, 400), new Int32Rect(0, 0, 600, 400), [], SnipMode.Rectangle, canAdd: true, record: true);
+        LayOut((FrameworkElement)overlay.Content, new Size(600, 400));
+        Visibility Bar(string name) => ((UIElement)overlay.FindName(name)).Visibility;
+        overlay.Press(new Point(100, 100));
+        overlay.MoveTo(new Point(110, 110));
+        overlay.Release();
+        Same((Bar("RecordBar"), Bar("ToolBar"), Bar("ActionBar")), (Visibility.Visible, Visibility.Collapsed, Visibility.Collapsed), "only recording is offered");
+        var start = (Button)overlay.FindName("StartButton");
+        Check(!start.IsEnabled, "too small for a video");
+        overlay.Select(new Rect(50, 60, 300, 200));
+        Check(start.IsEnabled, "large enough");
+        Int32Rect? area = null;
+        overlay.RecordRequested += a => area = a;
+        Press(start);
+        Same(area, new Int32Rect(50, 60, 300, 200), "the picked area is recorded");
+    }
+
+    static void Numbers()
+    {
+        foreach (var (label, next) in new[] { ("1", "2"), ("9", "10"), ("099", "100"), ("A", "B"), ("Z", "AA"), ("z", "aa"), ("Az", "Ba"), ("ZZ", "AAA"), ("Step 9", "Step 10"), ("2b", "2c"), ("★", "★") })
+            Same(Numbering.After(label), next, "label after " + label);
+
+        var paper = new CanvasView { Doc = PaintDocument.Blank(400, 100), Tool = Tool.Number };
+        string Labels() => string.Join(" ", paper.Doc.Marks.Select(m => m.Text));
+        void Click(double x) { paper.Press(new Point(x, 50)); paper.Release(); }
+        Click(30); Click(80); Click(130);
+        Same(Labels(), "1 2 3", "dots count up");
+        paper.Doc.Undo();
+        Click(180);
+        Same(Labels(), "1 2 3", "an undone dot's number is used again");
+        paper.Doc.Change(3, paper.Doc.Layers[3].Mark!.With(m => m.Text = "7"));
+        Click(230);
+        Same(Labels(), "1 2 7 8", "counting follows a changed label");
+        paper.Numbers.Set("C");
+        Click(280); Click(330);
+        Same(Labels(), "1 2 7 8 C D", "a typed label starts there");
+        paper.Tool = Tool.Move;
+        paper.Tool = Tool.Number;
+        Same(paper.Numbers.Next(paper.Doc.Marks), "1", "picking the tool again starts over");
+        paper.Press(new Point(80, 50)); paper.MoveTo(new Point(80, 70)); paper.Release();
+        Same((paper.Doc.Marks.Count(), paper.Doc.Layers[2].Mark!.Bounds.Y > 40), (6, true), "dragging a dot moves it instead of adding one");
+    }
+
+    static void Collage()
+    {
+        var sizes = new Size[] { new(800, 600), new(300, 900), new(1200, 200), new(400, 400), new(640, 480) };
+        var (places, total) = PaintDocument.Pack(sizes, 16);
+        var boxes = places.Zip(sizes, (p, s) => new Rect(p, s)).ToList();
+        for (int i = 0; i < boxes.Count; i++)
+        {
+            Check(new Rect(total).Contains(boxes[i]), "collage piece inside the paper");
+            for (int j = 0; j < i; j++) Check(!boxes[i].IntersectsWith(boxes[j]), "collage pieces do not overlap");
+        }
+        var doc = PaintDocument.Blank(100, 100);
+        doc.AddFirst([("a", Mark.Picture(Noise(50, 40), new Point(10, 10))), ("b", Mark.Picture(Noise(60, 30), new Point(20, 15)))]);
+        doc.Arrange(Colors.White);
+        Check(!doc.Layers[1].Mark!.Bounds.IntersectsWith(doc.Layers[2].Mark!.Bounds), "overlapping pictures are laid out side by side");
+        Same(doc.Layers[0].Image!.PixelWidth, doc.Width, "the paper fits");
+        doc.Undo();
+        Same((doc.Width, doc.Layers[1].Mark!.Bounds.X), (100, 10.0), "in one undo step");
+
+        // Two annotated pictures: everything drawn on one has to travel with it.
+        doc = PaintDocument.Blank(900, 700);
+        doc.AddFirst([("left", Mark.Picture(Noise(200, 150), new Point(20, 30))), ("dot 1", Mark.Dot("1", new Point(60, 70), 24, Colors.Red, 1, 1)), ("fill", Mark.Picture(Noise(30, 20), new Point(150, 100), Tool.Fill)),
+            ("right", Mark.Picture(Noise(180, 160), new Point(640, 500))), ("dot 2", Mark.Dot("2", new Point(700, 600), 24, Colors.Red, 1, 1))]);
+        Vector Offset(int drawing, int picture) => doc.Layers[drawing].Mark!.Bounds.TopLeft - doc.Layers[picture].Mark!.Bounds.TopLeft;
+        var before = (Offset(2, 1), Offset(3, 1), Offset(5, 4));
+        doc.Arrange(Colors.White);
+        Same((Offset(2, 1), Offset(3, 1), Offset(5, 4)), before, "drawings stay on their picture");
+        Check(doc.Width < 500, $"only pictures count as pieces: {doc.Width} wide");
+        doc.Undo();
+        Check(!doc.Dirty, "arranging is one undo step");
+    }
+
+    static void Files()
+    {
+        string folder = Directory.CreateTempSubdirectory("SnipPro").FullName;
+        try
+        {
+            var image = Imaging.Render(30, 20, Square(5, Color.FromArgb(128, 255, 0, 0)).Draw);
+            Imaging.Save(image, folder + "/a.png");
+            var back = Imaging.Load(folder + "/a.png");
+            Check(Imaging.Pixels(back).Zip(Imaging.Pixels(image)).All(p => Enumerable.Range(0, 4).All(i => Math.Abs((p.First >>> i * 8 & 255) - (p.Second >>> i * 8 & 255)) <= 1)), "PNG keeps transparency");
+            foreach (var ext in new[] { "jpg", "bmp", "gif", "tif" })
+            {
+                Imaging.Save(image, $"{folder}/a.{ext}");
+                back = Imaging.Load($"{folder}/a.{ext}");
+                Same((back.PixelWidth, back.PixelHeight, back.DpiX), (30, 20, 96.0), ext + " size");
+                if (ext != "tif") Check((At(back, 28, 18) & 0xFF) > 250, ext + " turns transparency white, not black");
+            }
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    static void Projects()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"SnipPro check {Guid.NewGuid():N}.snippro");
+        try
+        {
+            var doc = new PaintDocument(Noise(120, 90),
+            [
+                new Mark { Tool = Tool.Shape, Shape = ShapeKind.Star5, Fill = Colors.Yellow, Points = [new Point(5, 5), new Point(45.5, 40)], Turns = 1, Mirror = true },
+                new Mark { Tool = Tool.Text, Text = "Zwei\nZeilen “ü”", Font = new TextStyle("Arial", 13.5, Bold: true), Points = [new Point(50, 10)] },
+                new Mark { Tool = Tool.Brush, Size = 3, Opacity = .5, Points = [new Point(5.25, 80), new Point(60, 70), new Point(110, 85)] },
+                Mark.Dot("12", new Point(90, 60), 26, Colors.Green, 1, 5),
+                Mark.Picture(Noise(20, 10), new Point(70, 70)),
+            ]);
+            doc.SetVisible(1, false); doc.SetVisible(1, true); doc.SetOpacity(.4);
+            ProjectFile.Save(doc, path);
+            var back = ProjectFile.Load(path);
+            Check(Imaging.Pixels(back.Flatten()).SequenceEqual(Imaging.Pixels(doc.Flatten())), "a loaded project looks exactly the same");
+            Same(string.Join("|", back.Layers.Select(l => $"{l.Name},{l.Mark?.Tool},{l.Opacity},{l.Paper}")), string.Join("|", doc.Layers.Select(l => $"{l.Name},{l.Mark?.Tool},{l.Opacity},{l.Paper}")), "with the same layers");
+            Check(back.Layers[2].Mark!.Text == "Zwei\nZeilen “ü”" && !back.Dirty, "text is still text");
+
+            foreach (var (what, bytes) in new[] { ("random bytes", new byte[500]), ("a cut-off file", File.ReadAllBytes(path)[..300]) })
+            {
+                File.WriteAllBytes(path, bytes);
+                try { ProjectFile.Load(path); Check(false, what + " must be refused"); }
+                catch (InvalidDataException) { Check(true, what); }
+            }
+            foreach (var json in new[] { "{}", "null", "[1", """{"Version":1,"Width":99999999,"Height":5,"Active":0,"Layers":[{"Name":"a"}]}""", """{"Version":1,"Width":5,"Height":5,"Active":0,"Layers":[{"Name":"a","Visible":true,"Opacity":1,"Mark":{"Tool":"Shape","Points":[]}}]}""", """{"Version":1,"Width":5,"Height":5,"Active":0,"Layers":[{"Name":"a","Image":"../x.png","Opacity":1}]}""" })
+            {
+                using (var zip = new System.IO.Compression.ZipArchive(File.Create(path), System.IO.Compression.ZipArchiveMode.Create))
+                using (var writer = new StreamWriter(zip.CreateEntry("picture.json").Open())) writer.Write(json);
+                try { ProjectFile.Load(path); Check(false, "must be refused: " + json); }
+                catch (InvalidDataException) { Check(true, json); }
+            }
+        }
+        finally { File.Delete(path); }
+    }
+
+    static void OverlayDrawings()
+    {
+        var overlay = new OverlayWindow(Noise(600, 400), new Int32Rect(0, 0, 600, 400), [], SnipMode.Rectangle);
+        void Drag(Point a, Point b) { overlay.Press(a); overlay.MoveTo(b); overlay.Release(); }
+        Drag(new(50, 40), new(449, 339));
+        overlay.SetTool(ShapeKind.Arrow);
+        Drag(new(100, 100), new(200, 150));
+        overlay.SetTool(Tool.Number);
+        overlay.Press(new(300, 100)); overlay.Release();
+        overlay.Press(new(350, 100)); overlay.Release();
+        overlay.SetTool(null);
+        Drag(new(150, 125), new(170, 155));
+        Same(overlay.Marks[0].Points[0], new Point(120, 130), "an arrow can be moved after drawing");
+        Drag(new(400, 300), new(410, 310));
+        var picture = overlay.Compose();
+        Same(string.Join(", ", picture.Layers.Select(l => l.Name)), "Background, Arrow, Dot 1, Dot 2", "every drawing arrives in the editor as its own layer");
+        // The last drag, on an empty spot, moved the selection by 10,10.
+        Same(picture.Layers[1].Mark!.Points[0], new Point(60, 80), "at the right place");
+        Same((picture.Width, picture.Height), (400, 300), "on the clean snip");
+        Int32Rect? recorded = null;
+        bool ready = false;
+        overlay.Closed += (_, _) => ready = overlay.KeepDesktop;
+        overlay.RecordRequested += r => recorded = r;
+        ((Button)overlay.FindName("RecordButton")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Same((recorded, ready), ((Int32Rect?)new Int32Rect(60, 50, 400, 300), true), "recording gets the area and keeps hidden editors away");
+    }
+
+    static void Pieces()
+    {
+        var screen = Noise(600, 400);
+        var windows = new[] { new WindowInfo(0, new Int32Rect(300, 50, 200, 100), "Front"), new WindowInfo(1, new Int32Rect(20, 30, 150, 120), "Left") };
+        var overlay = new OverlayWindow(screen, new Int32Rect(0, 0, 600, 400), windows, SnipMode.Several);
+        ((RadioButton)((StackPanel)overlay.FindName("Modes")).Children[4]).IsChecked = true;
+        void Drag(Point a, Point b) { overlay.Press(a); overlay.MoveTo(b); overlay.Release(); }
+        PaintDocument? result = null;
+        overlay.EditRequested += p => result = p;
+        overlay.Press(new(350, 100)); overlay.Release();
+        overlay.Press(new(50, 50)); overlay.Release();
+        Drag(new(200, 200), new(259, 249));
+        Drag(new(400, 300), new(420, 320));
+        overlay.Press(new(410, 310)); overlay.Release();
+        ((Button)overlay.FindName("DoneButton")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Same(string.Join(", ", result!.Layers.Select(l => l.Name)), "Background, Front, Left, Area", "two windows and an area; the dropped one is gone");
+        Same((result.Width, result.Height), (480, 220), "paper around all of them");
+        Same(string.Join(" ", result.Marks.Select(m => m.Bounds)), "280,20,200,100 0,0,150,120 180,170,60,50", "where they were on the screen");
+        Check(Imaging.Pixels(result.Layers[2].Mark!.Image!).SequenceEqual(Imaging.Pixels(Imaging.Crop(screen, new Int32Rect(20, 30, 150, 120)))), "pixel for pixel");
+    }
+
+    /// <summary>Scrolls a made-up page with a fixed header and footer and a moving scrollbar, and puts it together again.</summary>
+    static void Stitching()
+    {
+        const int width = 420, view = 300, head = 40, foot = 24, length = 2137;
+        var random = new Random(3);
+        var page = Imaging.Render(width, length, dc =>
+        {
+            dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, width, length));
+            for (int y = 12; y < length - 20; y += 22)
+            {
+                // Paragraphs with long blank stretches, and a repeating table in the middle.
+                if (y is > 500 and < 640) continue;
+                string line = y is > 900 and < 1300 ? "Same row    100    200    300" : string.Join(" ", Enumerable.Range(0, 7).Select(_ => (char)('a' + random.Next(26)) + random.Next(9999).ToString()));
+                new Mark { Tool = Tool.Text, Text = line, Color = Colors.Black, Font = new TextStyle("Segoe UI", 13), Points = [new Point(10, y)] }.Draw(dc);
+            }
+        });
+        var bars = Noise(width, head + foot);
+        BitmapSource View(int top) => Imaging.Render(width, view, dc =>
+        {
+            dc.DrawImage(page, new Rect(0, head - top, width, length));
+            dc.DrawImage(Imaging.Crop(bars, new Int32Rect(0, 0, width, head)), new Rect(0, 0, width, head));
+            dc.DrawImage(Imaging.Crop(bars, new Int32Rect(0, head, width, foot)), new Rect(0, view - foot, width, foot));
+            dc.DrawRectangle(Brushes.Gray, null, new Rect(width - 12, head + top / 10, 12, 30));
+        });
+        int middle = view - head - foot, end = length - middle, at = 0;
+        var stitcher = new Stitcher(View(0), 24);
+        Check(!stitcher.Add(View(0)), "nothing moved, nothing added");
+        while (at < end)
+        {
+            at = Math.Min(end, at + 100);
+            Check(stitcher.Add(View(at), 100), $"step to {at} fits on");
+        }
+        Check(!stitcher.Add(View(at), 100), "the bottom is noticed");
+        var result = stitcher.Result;
+        Same(result.PixelHeight, head + length + foot, "the whole page once, with one header and one footer");
+        if (result.PixelHeight == head + length + foot)
+        {
+            var body = Imaging.Pixels(Imaging.Crop(result, new Int32Rect(0, head, width - 24, length)));
+            Check(body.SequenceEqual(Imaging.Pixels(Imaging.Crop(page, new Int32Rect(0, 0, width - 24, length)))), "every row is right");
+        }
+        Check(!new Stitcher(View(0), 24).Add(Noise(width, view), 100), "an unrelated picture is refused");
+
+        // Text that is smoothed differently once the page has moved, under a header with plain edges.
+        BitmapSource Soft(int top, double blur) => Imaging.Render(width, view, dc =>
+        {
+            dc.DrawImage(page, new Rect(blur, head - top + blur, width, length));
+            dc.DrawRectangle(Brushes.SteelBlue, null, new Rect(0, 0, width, head));
+            new Mark { Tool = Tool.Text, Text = "Header", Color = Colors.White, Points = [new Point(8, 4)] }.Draw(dc);
+        }, smooth: true);
+        stitcher = new Stitcher(Soft(0, 0), 24);
+        Check(stitcher.Add(Soft(98, 0.3)) && stitcher.LastStep == 98, $"softer text still fits on: {stitcher.LastStep}");
+    }
+
+    static BitmapSource Noise(int width, int height)
+    {
+        var random = new Random(1);
+        return Imaging.FromPixels([.. Enumerable.Range(0, width * height).Select(_ => random.Next() | unchecked((int)0xFF000000))], width, height);
+    }
+
+    static void Overlay()
+    {
+        var desktop = new Int32Rect(0, 0, 1200, 500);
+        var screen = Noise(1200, 500);
+        var overlay = new OverlayWindow(screen, desktop, [], SnipMode.Rectangle);
+        foreach (var r in new[] { new Int32Rect(101, 53, 473, 319), new Int32Rect(0, 0, 1200, 500), new Int32Rect(1199, 499, 1, 1) })
+        {
+            overlay.Select(r.ToRect());
+            var snip = overlay.Compose().Flatten();
+            Same((snip.PixelWidth, snip.PixelHeight), (r.Width, r.Height), "snip size");
+            Check(Imaging.Pixels(snip).SequenceEqual(Imaging.Pixels(Imaging.Crop(screen, r))), $"snip {r} equals the screen pixel for pixel");
+        }
+        // A dialog can take the mouse in the middle of a drag, and then the button release never arrives.
+        overlay.Select(new Rect(0, 0, 300, 200));
+        var surface = (UIElement)overlay.FindName("Surface");
+        var actionBar = (UIElement)overlay.FindName("ActionBar");
+        surface.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonDownEvent });
+        Check(actionBar.Visibility == Visibility.Collapsed, "toolbars hide during a drag");
+        surface.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.LostMouseCaptureEvent });
+        Check(actionBar.Visibility == Visibility.Visible, "toolbars return when something else takes the mouse");
+        overlay.Close();
+
+        // Every monitor, and all of them together: both toolbars have to be on screen.
+        var all = Native.VirtualScreen;
+        overlay = new OverlayWindow(Imaging.Render(all.Width, all.Height, _ => { }), all, [], SnipMode.Rectangle);
+        foreach (var area in System.Windows.Forms.Screen.AllScreens.Select(m => new Rect(m.Bounds.X - all.X, m.Bounds.Y - all.Y, m.Bounds.Width, m.Bounds.Height)).Append(new Rect(0, 0, all.Width, all.Height)))
+        {
+            overlay.Select(area);
+            foreach (var name in new[] { "ToolBar", "ActionBar" })
+            {
+                var bar = (FrameworkElement)overlay.FindName(name);
+                var at = new Rect(new Point(Canvas.GetLeft(bar), Canvas.GetTop(bar)), bar.DesiredSize);
+                Check(bar.Visibility == Visibility.Visible && at.Width > 30 && new Rect(0, 0, all.Width, all.Height).Contains(at), $"{name} for {area}: {bar.Visibility} {at}");
+            }
+        }
+        if (Shots != null) Shot((FrameworkElement)overlay.Content, new Size(all.Width, all.Height), Shots + "/all.png", Brushes.Black);
+        overlay.Close();
+    }
+
+    static void Ocr()
+    {
+        var page = Imaging.Render(500, 80, dc =>
+        {
+            dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, 500, 80));
+            new Mark { Tool = Tool.Text, Text = "Invoice total 1234", Color = Colors.Black, Font = new TextStyle("Segoe UI", 22), Points = [new Point(20, 20)] }.Draw(dc);
+        });
+        string? text = Task.Run(() => ImageActions.ReadText(page)).Result;
+        if (text == null) Console.WriteLine("note: no OCR language installed, text recognition not checked");
+        else Check(text.Contains("Invoice") && text.Contains("1234"), $"OCR read '{text}'");
+    }
+
+    /// <summary>Which key presses SnipPro keeps from Windows. The hook itself is not started here.</summary>
+    static void PrintKey()
+    {
+        int snips = 0;
+        var keys = new KeyCatcher(Native.VkSnapshot, () => snips++);
+        string Press(bool down, uint key = Native.VkSnapshot, bool combined = false) => $"{keys.Takes(key, down, combined)} {snips}";
+        Same(Press(true), "True 1", "PrtScn starts a snip");
+        Same(Press(true), "True 1", "holding it starts no second one");
+        Same(Press(false), "True 1", "and Windows does not see it released either");
+        Same(Press(false), "False 1", "a release that was never pressed is not ours");
+        Same((Press(true, combined: true), Press(false)), ("False 1", "False 1"), "Alt+PrtScn, Win+PrtScn stay with Windows");
+        Same((Press(true, 0x41), Press(false, 0x41)), ("False 1", "False 1"), "so do all other keys");
+        Same(Press(true), "True 2", "the next press works again");
+    }
+
+    /// <summary>Choosing the keys that start a snip.</summary>
+    static void ChosenKeys()
+    {
+        var read = (string text) => Shortcut.Parse(text)?.ToString();
+        foreach (var text in new[] { "PrtScn", "Ctrl+PrtScn", "Ctrl+Shift+PrtScn", "Alt+PrtScn", "Ctrl+Shift+S", "Ctrl+Alt+1", "Win+Shift+X", "F9", "Shift+F24", "Pause" }) Same(read(text), text, "saved keys come back");
+        foreach (var text in new[] { null, "", "+", "S", "Ctrl+C", "Shift+7", "Alt+F4", "Ctrl+", "Hyper+F9", "Ctrl+Shift+Space", "None", "44" }) Same(read(text!), null, $"\"{text}\" is no choice");
+        Same(string.Join(" ", Shortcut.Defaults.Select(d => d.ToString())), "PrtScn Ctrl+PrtScn Ctrl+Shift+PrtScn", "without a choice");
+
+        Shortcut? used = null;
+        bool free = false;
+        var dialog = new ShortcutDialog(Shortcut.PrintScreen, keys => { used = keys; return free; });
+        string State() => $"{((TextBlock)dialog.FindName("KeysText")).Text}|{((Button)dialog.FindName("SaveButton")).IsEnabled}|{((TextBlock)dialog.FindName("Problem")).Text != ""}";
+        Same(State(), "PrtScn|True|False", "it starts with the keys in use");
+        dialog.Show(new Shortcut(System.Windows.Input.ModifierKeys.None, System.Windows.Input.Key.S));
+        Same(State(), "S|False|True", "a letter alone is refused");
+        dialog.Show(Shortcut.Parse("Ctrl+Shift+S")!.Value);
+        Same(State(), "Ctrl+Shift+S|True|False", "with two others it is fine");
+        Press((Button)dialog.FindName("SaveButton"));
+        Same((State(), used), ("Ctrl+Shift+S|True|True", Shortcut.Parse("Ctrl+Shift+S")), "taken keys are reported, and the dialog stays");
+        Check(!((Button)new ShortcutDialog(null, _ => true).FindName("SaveButton")).IsEnabled, "nothing to save yet");
+        Lang.Use("de");
+        dialog.Show(used!.Value);
+        Same(State(), "Strg+Umschalt+S|True|False", "with the names on the keyboard");
+        Lang.Use("en");
+    }
+
+    static void Recording()
+    {
+        // A corner of the real screen, kept only for the length of this check.
+        var area = new Int32Rect(0, 0, 401, 301);
+        string path = Path.Combine(Path.GetTempPath(), $"SnipPro check {Guid.NewGuid():N}.mp4");
+        try
+        {
+            var recorder = new Recorder(area, path);
+            var before = Imaging.Pixels(Imaging.Crop(Native.GrabScreen(area), new Int32Rect(0, 0, 400, 300)));
+            var run = Task.Run(recorder.Run);
+            Thread.Sleep(1500);
+            recorder.Stop();
+            Check(run.Wait(10_000), "recording finishes after Stop");
+            var (length, first) = Task.Run(async () =>
+            {
+                var clip = await Windows.Media.Editing.MediaClip.CreateFromFileAsync(await Windows.Storage.StorageFile.GetFileFromPathAsync(path));
+                var film = new Windows.Media.Editing.MediaComposition { Clips = { clip } };
+                using var shot = await film.GetThumbnailAsync(TimeSpan.Zero, 400, 300, Windows.Media.Editing.VideoFramePrecision.NearestFrame);
+                var memory = new MemoryStream();
+                await shot.AsStreamForRead().CopyToAsync(memory);
+                memory.Position = 0;
+                return (clip.OriginalDuration, Imaging.Normalize(BitmapFrame.Create(memory, BitmapCreateOptions.None, BitmapCacheOption.OnLoad)));
+            }).Result;
+            Check(length.TotalSeconds is > 1 and < 3, $"video length matches real time: {length}");
+            Same((first.PixelWidth, first.PixelHeight), (400, 300), "odd sizes are cut to even");
+            double Difference(BitmapSource image) => Imaging.Pixels(image).Zip(before).Average(p => Math.Abs((p.First & 255) - (p.Second & 255)));
+            double upright = Difference(first), upsideDown = Difference(Imaging.Transform(first, new ScaleTransform(1, -1)));
+            Console.WriteLine($"note: video differs from the screen by {upright:0.0} of 255 (upside down: {upsideDown:0.0})");
+            Check(upright <= upsideDown && upright < 25, "video shows the screen the right way up");
+        }
+        finally { File.Delete(path); }
+    }
+
+    // ---- Pictures of the UI, for looking at ----
+
+    static void Shot(FrameworkElement view, Size size, string path, Brush back)
+    {
+        view.Measure(size);
+        view.Arrange(new Rect(size));
+        view.UpdateLayout();
+        // Let bindings and resource lookups settle.
+        view.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+        view.UpdateLayout();
+        Imaging.Save(Imaging.Render((int)size.Width, (int)size.Height, dc =>
+        {
+            dc.DrawRectangle(back, null, new Rect(size));
+            dc.DrawRectangle(new VisualBrush(view) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(size) }, null, new Rect(size));
+        }), path);
+    }
+
+    static string[] Placeholders(string text) => [.. System.Text.RegularExpressions.Regex.Matches(text, @"\{\d\}").Select(m => m.Value).Order()];
+
+    static void Translations()
+    {
+        var keys = Lang.Load("de").Keys.ToHashSet();
+        foreach (var (code, _) in Lang.All.Where(l => l.Code != "en"))
+        {
+            var texts = Lang.Load(code);
+            Check(keys.SetEquals(texts.Keys), $"{code} has the same texts as the others: {string.Join(" | ", keys.Except(texts.Keys).Concat(texts.Keys.Except(keys)))}");
+            foreach (var (key, text) in texts)
+                Check(text.Trim() != "" && Placeholders(key).SequenceEqual(Placeholders(text)), $"{code}: \"{key}\" became \"{text}\"");
+        }
+
+        // Every text the source marks for translation has to be in the files.
+        var literal = new System.Text.RegularExpressions.Regex(@"\{local:T '(?<text>[^']*)'|(?<![\w.])(?:T|Bind|Dated)\((?:[^()""]*\? )?""(?<text>[^""]+)""(?: : ""(?<text>[^""]*)"")?");
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(Path.GetDirectoryName(ThisFile())!, "..", "src")).Where(f => Path.GetExtension(f) is ".cs" or ".xaml"))
+            foreach (System.Text.RegularExpressions.Match match in literal.Matches(File.ReadAllText(file)))
+                foreach (System.Text.RegularExpressions.Capture text in match.Groups["text"].Captures) Check(keys.Contains(text.Value), $"{Path.GetFileName(file)}: \"{text.Value}\" is not translated");
+        var names = Enum.GetValues<ShapeKind>().Select(Shapes.Name).Concat(EditorWindow.PaletteColors.Select(c => c.Name)).Concat(OverlayWindow.QuickNames)
+            .Concat(new[] { Tool.Pencil, Tool.Brush, Tool.Calligraphy, Tool.Highlighter, Tool.Airbrush, Tool.Fill }.Select(t => t.ToString())).Concat(["Background", "Layer", "Area", "Cutout", "Picture", "Snip", "Group"]);
+        foreach (var name in names) Check(keys.Contains(name), $"the name \"{name}\" is not translated");
+        Same(OverlayWindow.QuickNames.Length, OverlayWindow.QuickColors.Length, "each quick color has a name");
+    }
+
+    static string ThisFile([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
+
+    static IEnumerable<DependencyObject> Tree(DependencyObject root)
+    {
+        var seen = new HashSet<DependencyObject>();
+        var todo = new Stack<DependencyObject>([root]);
+        while (todo.TryPop(out var item))
+        {
+            if (!seen.Add(item)) continue;
+            yield return item;
+            foreach (var child in LogicalTreeHelper.GetChildren(item).OfType<DependencyObject>()) todo.Push(child);
+            if (item is Visual) for (int i = 0; i < VisualTreeHelper.GetChildrenCount(item); i++) todo.Push(VisualTreeHelper.GetChild(item, i));
+            if (item is FrameworkElement { ContextMenu: { } menu }) todo.Push(menu);
+        }
+    }
+
+    static void LayOut(FrameworkElement view, Size size)
+    {
+        view.Measure(size);
+        view.Arrange(new Rect(size));
+        view.UpdateLayout();
+        view.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+        view.UpdateLayout();
+    }
+
+    static void ShowOptions(EditorWindow editor, params string[] shown)
+    {
+        foreach (var name in new[] { "ShapeOptions", "TextOptions", "NumberOptions" }) ((UIElement)editor.FindName(name)).Visibility = shown.Contains(name) ? Visibility.Visible : Visibility.Collapsed;
+        LayOut((FrameworkElement)editor.Content, new Size(editor.MinWidth - 16, editor.MinHeight - 39));
+    }
+
+    /// <summary>The windows with everything in them that can hold a text.</summary>
+    static (EditorWindow Editor, OverlayWindow Overlay, Window[] Dialogs) OpenWindows()
+    {
+        var editor = new EditorWindow();
+        // The longest delay makes the bar as wide as it gets.
+        Press(((Button)editor.FindName("DelayButton")).ContextMenu.Items.OfType<MenuItem>().Last());
+        var paper = (CanvasView)editor.FindName("Paper");
+        paper.Doc.Add(new Mark { Tool = Tool.Shape, Points = [new Point(5, 5), new Point(90, 60)] });
+        paper.Doc.Add(new Mark { Tool = Tool.Number, Text = "1", Points = [new Point(50, 50), new Point(80, 80)] });
+        paper.Pick(1);
+        ShowOptions(editor, "ShapeOptions", "TextOptions", "NumberOptions");
+
+        var overlay = new OverlayWindow(Imaging.Render(1152, 648, _ => { }), new Int32Rect(0, 0, 1152, 648), [], SnipMode.Rectangle, canAdd: true);
+        overlay.Select(new Rect(200, 60, 500, 420));
+        overlay.SetTool(Tool.Number);
+        foreach (var name in new[] { "ModeBar", "DoneButton" }) ((UIElement)overlay.FindName(name)).Visibility = Visibility.Visible;
+        LayOut((FrameworkElement)overlay.Content, new Size(1152, 648));
+
+        var dialog = new ResizeDialog(100, 0);
+        ((TextBox)dialog.FindName("WidthBox")).Text = "x";
+        LayOut((FrameworkElement)dialog.Content, new Size(340, 420));
+        // With the longest of its messages.
+        var keys = new ShortcutDialog(new Shortcut(System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Shift, System.Windows.Input.Key.Snapshot), _ => false);
+        Press((Button)keys.FindName("SaveButton"));
+        LayOut((FrameworkElement)keys.Content, new Size(380, 400));
+        return (editor, overlay, [dialog, keys]);
+    }
+
+    /// <summary>With a made-up language that puts brackets around all it knows, any text without brackets was forgotten.</summary>
+    static void EveryText()
+    {
+        Lang.Use("en", Lang.Load("de").Keys.ToDictionary(k => k, k => $"⟦{k}⟧"));
+        var (editor, overlay, dialogs) = OpenWindows();
+        int found = 0;
+        foreach (var window in new Window[] { editor, overlay }.Concat(dialogs))
+            foreach (var item in Tree(window))
+            {
+                // The menu of text boxes is made only once, maybe by an earlier test, and reads its texts again when it opens.
+                if (item is ContextMenu menu && menu.Items.OfType<MenuItem>().Any(i => i.Command != null)) menu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent));
+                // Font names stay as they are, and Windows itself names the arrows of scroll bars.
+                if (item is ComboBoxItem || item is FrameworkElement { TemplatedParent: ComboBox or ScrollBar }) continue;
+                foreach (var text in new object?[]
+                {
+                    (item as TextBlock)?.Text, (item as ContentControl)?.Content, (item as HeaderedItemsControl)?.Header, (item as FrameworkElement)?.ToolTip,
+                    System.Windows.Automation.AutomationProperties.GetName(item), (item as Window)?.Title,
+                }.OfType<string>())
+                {
+                    found++;
+                    string rest = System.Text.RegularExpressions.Regex.Replace(text, "SnipPro|px|#[0-9A-F]{6}|Segoe UI", "");
+                    // Key names in brackets sit inside texts in brackets.
+                    for (int i = 0; i < 2; i++) rest = System.Text.RegularExpressions.Regex.Replace(rest, "⟦[^⟦⟧]*⟧", "");
+                    bool known = Lang.All.Any(l => l.Name == text);
+                    Check(known || !System.Text.RegularExpressions.Regex.IsMatch(rest, "[A-Za-z]{2}"), $"{window.GetType().Name}: \"{text}\" stays English in every language");
+                }
+            }
+        Check(found > 250, $"the windows were searched: {found} texts");
+        Lang.Use("en");
+    }
+
+    /// <summary>No text may be cut off in the smallest window, whatever the language.</summary>
+    static void Languages()
+    {
+        foreach (var (code, _) in Lang.All)
+        {
+            Lang.Use(code);
+            var (editor, overlay, dialogs) = OpenWindows();
+            foreach (var (window, options) in new (Window, string)[] { (editor, "ShapeOptions"), (editor, "TextOptions"), (editor, "NumberOptions"), (overlay, "") }.Concat(dialogs.Select(d => (d, ""))))
+            {
+                if (options != "") ShowOptions(editor, options);
+                foreach (var item in Tree((DependencyObject)window.Content).OfType<FrameworkElement>().Where(e => e is TextBlock { Text.Length: > 0, TextTrimming: TextTrimming.None } or AccessText or ButtonBase))
+                {
+                    for (DependencyObject? up = item; up is FrameworkElement e && up != window.Content; up = VisualTreeHelper.GetParent(up))
+                    {
+                        if (e is ListBox or CanvasView or ComboBox || e.Visibility != Visibility.Visible) break;
+                        if (LayoutInformation.GetLayoutClip(e) is not { } clip || clip.Bounds.Width >= e.ActualWidth - 0.6 && clip.Bounds.Height >= e.ActualHeight - 0.6) continue;
+                        Check(false, $"{code}, {window.GetType().Name}: \"{(item as TextBlock)?.Text ?? (item as ContentControl)?.Content ?? item.Name}\" is cut off by {e.GetType().Name} {e.Name} {options}");
+                        break;
+                    }
+                }
+            }
+            // The longest hints of the status bar, in a window of the usual size.
+            LayOut((FrameworkElement)editor.Content, new Size(editor.Width - 16, editor.Height - 39));
+            var hint = (TextBlock)editor.FindName("HintStatus");
+            var bar = (FrameworkElement)hint.Parent;
+            foreach (var text in new[]
+            {
+                Lang.T("Saved as one flat picture. To edit the pieces later, also save a SnipPro project ({0})", Lang.Keys("Ctrl+Shift+S")),
+                Lang.T("“{0}” is partly erased now. You can still move it, but no longer edit its text, shape or color. Undo brings that back.", Lang.T("Rounded rectangle")),
+            })
+            {
+                var free = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = hint.FontSize, FontFamily = hint.FontFamily, Language = hint.Language };
+                free.Measure(new Size(LayoutInformation.GetLayoutSlot(hint).Width, double.PositiveInfinity));
+                Check(free.DesiredSize.Height <= bar.ActualHeight, $"{code}: hint needs {free.DesiredSize.Height:0} of {bar.ActualHeight:0} px in {LayoutInformation.GetLayoutSlot(hint).Width:0} px: {text}");
+            }
+        }
+        Lang.Use("en");
+
+        // An open editor follows at once. The document itself keeps its English names.
+        var open = new EditorWindow();
+        var paper = (CanvasView)open.FindName("Paper");
+        paper.Doc.Add(new Mark { Tool = Tool.Shape, Shape = ShapeKind.Arrow, Points = [new Point(5, 5), new Point(50, 50)] });
+        paper.Doc.Add(new Mark { Tool = Tool.Shape, Shape = ShapeKind.Arrow, Points = [new Point(9, 9), new Point(50, 50)] });
+        paper.Doc.Add(new Mark { Tool = Tool.Number, Text = "7", Points = [new Point(50, 50), new Point(80, 80)] });
+        paper.Doc.Add(new Mark { Tool = Tool.Text, Text = "Arrow", Points = [new Point(9, 90)] });
+        string Undo() => (string)((Button)open.FindName("UndoButton")).ToolTip;
+        string Layers() => string.Join(", ", ((ListBox)open.FindName("LayerList")).Items.Cast<object>().Select(row => row.GetType().GetProperty("Name")!.GetValue(row)));
+        Same(Undo(), "Undo (Ctrl+Z)", "English tooltip");
+        Lang.Use("de");
+        Same(Undo(), "Rückgängig (Strg+Z)", "German tooltip with German key names");
+        Same(Layers(), "Arrow (3), Punkt 7, Pfeil (2), Pfeil, Hintergrund", "German layer names, but the user's own text stays");
+        Same(paper.Doc.Layers[2].Name, "Arrow (2)", "the document stays neutral");
+        Check(open.Title.Contains("Unbenannt"), "German title: " + open.Title);
+        Same(Lang.Percent(0.5).Replace('\u00A0', ' '), "50 %", "German percent");
+        Lang.Use("tr");
+        Same(Lang.Percent(0.5), "%50", "Turkish percent");
+        Lang.Use("xx");
+        Same((Lang.Current.Code, Undo()), ("en", "Undo (Ctrl+Z)"), "an unknown language gives English");
+    }
+
+    /// <summary>Letters in the icon font, or icons in a text font, show up as empty boxes.</summary>
+    static void ReadableFonts()
+    {
+        static bool IsIcon(string text) => text.All(c => c is >= '\uE000' and <= '\uF8FF');
+        // Windows 11 and Windows 10 each have an icon font of their own.
+        var fonts = new[] { "Segoe Fluent Icons", "Segoe MDL2 Assets" }.Select(name => new Typeface(name).TryGetGlyphTypeface(out var font) ? font : throw new Exception(name)).ToList();
+        var (editor, overlay, dialogs) = OpenWindows();
+        int icons = 0, texts = 0, popups = 0;
+        foreach (var window in new Window[] { editor, overlay }.Concat(dialogs))
+            foreach (var item in Tree(window))
+            {
+                if (item is TextBlock { Text.Length: > 0 } block && VisualTreeHelper.GetParent(block) != null)
+                {
+                    bool icon = IsIcon(block.Text);
+                    if (icon) icons++; else texts++;
+                    Same(block.FontFamily.Source.Contains("Icons"), icon, $"{window.GetType().Name}: font of \"{(icon ? $"U+{(int)block.Text[0]:X4}" : block.Text)}\" is {block.FontFamily.Source}");
+                    if (icon) foreach (var font in fonts) Check(font.CharacterToGlyphMap.ContainsKey(block.Text[0]), $"U+{(int)block.Text[0]:X4} is not in {font.FamilyNames.Values.First()}");
+                }
+                // Tooltips and menus take over the font and size of the element they belong to.
+                if (item is FrameworkElement owner && (owner.ToolTip != null || owner.ContextMenu != null))
+                {
+                    popups++;
+                    var (family, size) = (System.Windows.Documents.TextElement.GetFontFamily(owner).Source, System.Windows.Documents.TextElement.GetFontSize(owner));
+                    Check(!family.Contains("Icons") && size is >= 12 and <= 14, $"{window.GetType().Name}: the popup of {owner.ToolTip ?? owner} would use {family} {size}");
+                }
+            }
+        // The menu of a text box takes over neither the font of the text nor an earlier language.
+        var paper = (CanvasView)editor.FindName("Paper");
+        var typed = new TextEntry(paper, new Mark { Tool = Tool.Text, Font = new TextStyle("Wingdings", 96, Bold: true, Italic: true), Points = [new Point(10, 10)] }, 1, _ => { }).Input;
+        LayOut((FrameworkElement)editor.Content, new Size(1200, 800));
+        var menu = typed.ContextMenu ?? new ContextMenu { Items = { new MenuItem { Command = System.Windows.Input.ApplicationCommands.Copy } } };
+        menu.PlacementTarget = typed;
+        foreach (var (code, copy) in new[] { ("de", "Kopieren"), ("tr", "Kopyala") })
+        {
+            Lang.Use(code);
+            menu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent));
+            Same((menu.FontFamily.Source, menu.FontSize, menu.FontWeight, menu.FontStyle), (editor.FontFamily.Source, editor.FontSize, editor.FontWeight, editor.FontStyle), "font of the menu");
+            Check(menu.Items.OfType<MenuItem>().Any(i => (string)i.Header == copy), $"{code}: {string.Join(", ", menu.Items.OfType<MenuItem>().Select(i => i.Header))}");
+        }
+        Lang.Use("en");
+        Check(!((ComboBox)editor.FindName("FontBox")).Items.Cast<string>().Any(f => f.Contains("Icons")), "icon fonts are not offered for text");
+
+        Check(icons > 40 && texts > 40 && popups > 90, $"looked at {icons} icons, {texts} texts and {popups} popups");
+    }
+
+    static void RightToLeft()
+    {
+        Lang.Use("fa");
+        var (editor, overlay, dialogs) = OpenWindows();
+        foreach (var window in new Window[] { editor, overlay }.Concat(dialogs))
+        {
+            // The menu of text boxes belongs to Windows.
+            foreach (var menu in Tree(window).OfType<ContextMenu>().Where(m => m.Items.OfType<MenuItem>().All(i => i.Command == null))) Same(menu.FlowDirection, FlowDirection.RightToLeft, $"menu in {window.GetType().Name}");
+            foreach (var icon in Tree(window).OfType<System.Windows.Shapes.Path>().Where(p => p.TemplatedParent == null && window == editor)) Same(icon.FlowDirection, FlowDirection.LeftToRight, "icons are not mirrored");
+        }
+        Same(((FrameworkElement)editor.Content).FlowDirection, FlowDirection.RightToLeft, "the editor is mirrored");
+        Same(((FrameworkElement)editor.FindName("Paper")).FlowDirection, FlowDirection.LeftToRight, "but not the picture");
+        Same(((FrameworkElement)overlay.FindName("Surface")).FlowDirection, FlowDirection.LeftToRight, "nor the frozen screen");
+        Check(((TextBlock)editor.FindName("SizeStatus")).Text.StartsWith('\u200E'), "sizes keep width before height");
+        Lang.Use("en");
+
+        // Persian and Arabic on a picture: inside its box, and the full stop at the left end of the line.
+        var stop = new Mark { Tool = Tool.Text, Text = "سلام دنیا.", Color = Colors.Red, Font = new TextStyle("Segoe UI", 40), Points = [new Point(30, 20)] };
+        var plain = stop.With(m => m.Text = "سلام دنیا");
+        Rect Ink(Mark mark) => Imaging.Trim(Imaging.Render(400, 120, mark.Draw)) is { } ink ? new Rect(ink.At.X, ink.At.Y, ink.Image.PixelWidth, ink.Image.PixelHeight) : Rect.Empty;
+        Check(!Ink(stop).IsEmpty && Rect.Inflate(stop.Bounds, 2, 2).Contains(Ink(stop)), $"Persian text {Ink(stop)} stays in its box {stop.Bounds}");
+        Check(Math.Abs(stop.Bounds.Right - Ink(stop).Right - (plain.Bounds.Right - Ink(plain).Right)) < 1.5, "the first word stays at the right edge, so the full stop went to the left");
+    }
+
+    static void Shoot(string folder, string theme)
+    {
+        var editor = new EditorWindow();
+        var paper = (CanvasView)editor.FindName("Paper");
+        int x = 0;
+        foreach (var kind in Enum.GetValues<ShapeKind>())
+        {
+            var at = new Point(20 + x % 8 * 85, 20 + x / 8 * 80);
+            var mark = new Mark { Tool = Tool.Shape, Shape = kind, Size = 3, Color = OverlayWindow.QuickColors[x % 8], Fill = x % 2 == 0 ? Colors.LightYellow : null, Points = [at, at + new Vector(65, 60)] };
+            if (kind is ShapeKind.Curve or ShapeKind.Polygon) mark.Points.Add(at + new Vector(10, 55));
+            paper.Doc.Add(mark);
+            x++;
+        }
+        paper.Doc.MergeAll();
+        var wave = Enumerable.Range(0, 60).Select(i => new Point(30 + i * 10, 300 + 25 * Math.Sin(i / 5.0))).ToList();
+        foreach (var (tool, i) in new[] { Tool.Brush, Tool.Calligraphy, Tool.Highlighter }.Select((t, i) => (t, i)))
+            paper.Doc.Add(new Mark { Tool = tool, Size = 12, Color = OverlayWindow.QuickColors[i + 3], Points = [.. wave.Select(p => p + new Vector(0, i * 50))] });
+        ((StackPanel)editor.FindName("Tools")).Children.OfType<RadioButton>().First(b => (Tool)b.Tag == Tool.Number).IsChecked = true;
+        for (int i = 0; i < 4; i++) { paper.Press(new Point(780, 60 + i * 70)); paper.Release(); }
+        paper.Doc.Add(new Mark { Tool = Tool.Text, Text = "Editable text", Color = Colors.Black, Font = new TextStyle("Segoe UI", 28), Points = [new Point(60, 540)] });
+        paper.Doc.SetGuides([new Guide(true, 744), new Guide(false, 520)]);
+        paper.Pick(paper.Doc.Layers.Count - 1);
+        if (theme is not ("light" or "de"))
+        {
+            ((StackPanel)editor.FindName("Tools")).Children.OfType<RadioButton>().First(b => (Tool)b.Tag == Tool.Move).IsChecked = true;
+            paper.Pick([4, 5, 6, 7]);
+            editor.Arrange("Group");
+            // Stopped in the middle of a drag, so the smart guides show.
+            if (theme == "fr") { paper.Pick(8); paper.Doc.Change(8, paper.Doc.Layers[8].Mark!.With(m => (m.Angle, m.Points) = (330, [new Point(300, 480)]))); }
+            if (theme == "ru") { paper.Tool = Tool.Select; paper.Press(new Point(200, 100)); paper.MoveTo(new Point(420, 260)); paper.Release(); }
+            if (theme == "ja") paper.Cancel();
+            if (theme == "dark") { paper.Pick(8); paper.Press(new Point(100, 560)); paper.MoveTo(new Point(100, 640)); paper.MoveTo(new Point(442, 497)); }
+        }
+        Shot((FrameworkElement)editor.Content, new Size(1280, 820), $"{folder}/editor-{theme}.png", (Brush)editor.FindResource("SolidBackgroundFillColorBaseBrush"));
+
+        var overlay = new OverlayWindow(paper.Doc.Flatten(), new Int32Rect(0, 0, 1152, 648), [], SnipMode.Rectangle, canAdd: true);
+        overlay.Select(new Rect(200, 60, 500, 420));
+        if (theme != "light") overlay.SetTool(Tool.Number);
+        Shot((FrameworkElement)overlay.Content, new Size(1152, 648), $"{folder}/overlay-{theme}.png", Brushes.Black);
+
+        var dialog = new ResizeDialog(1152, 648);
+        Shot((FrameworkElement)dialog.Content, new Size(340, 380), $"{folder}/resize-{theme}.png", (Brush)dialog.FindResource("SolidBackgroundFillColorBaseBrush"));
+        var keys = new ShortcutDialog(theme == "light" ? Shortcut.PrintScreen : Shortcut.Parse("Ctrl+Shift+S"), _ => false);
+        if (theme != "light") Press((Button)keys.FindName("SaveButton"));
+        Shot((FrameworkElement)keys.Content, new Size(380, 330), $"{folder}/shortcut-{theme}.png", (Brush)keys.FindResource("SolidBackgroundFillColorBaseBrush"));
+    }
+}

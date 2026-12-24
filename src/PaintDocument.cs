@@ -1,0 +1,592 @@
+using System.Text.Json.Serialization;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace SnipPro;
+
+/// <summary>
+/// One layer: either pixels as big as the picture, or a single element that stays editable.
+/// </summary>
+/// <param name="Paper">The background. Removed parts and new space show the paper colour instead of nothing.</param>
+/// <param name="Named">The user typed the name, so it is neither translated nor adjusted.</param>
+/// <param name="Group">Name of the group it belongs to. The layers of a group always lie next to each other.</param>
+sealed record Layer(string Name, BitmapSource? Image, Mark? Mark = null, bool Visible = true, double Opacity = 1, bool Paper = false,
+    bool Locked = false, bool Named = false, string? Group = null)
+{
+    /// <summary>Picked, alone or together with others.</summary>
+    [JsonIgnore] public bool Selected { get; init; }
+    /// <summary>An element that can be picked and moved on the paper.</summary>
+    [JsonIgnore] public bool Free => Visible && !Locked && Mark != null;
+}
+
+/// <summary>A line pulled out of a ruler, in picture pixels. It is never part of the finished picture.</summary>
+sealed record Guide(bool Vertical, double At);
+
+/// <summary>
+/// The picture being edited. Every change makes a new immutable state that shares its untouched layers with the old one,
+/// so undo is a matter of going back to an earlier state.
+/// </summary>
+sealed class PaintDocument
+{
+    sealed record State(int Width, int Height, Layer[] Layers, int Active, Guide[] Guides);
+
+    const long UndoBytes = 600L << 20;
+
+    /// <summary>Longest side a picture may have. One layer of 16000 × 16000 takes 1 GB.</summary>
+    public const int MaxSide = 16000;
+
+    State now;
+    State saved;
+    readonly List<State> undo = [], redo = [];
+    object? lastGesture;
+    BitmapSource? flat;
+
+    public event Action? Changed;
+
+    public PaintDocument(int width, int height, IEnumerable<Layer> layers, int? active = null, IEnumerable<Guide>? guides = null)
+    {
+        Layer[] all = [.. layers];
+        now = saved = new State(width, height, all, active ?? all.Length - 1, [.. guides ?? []]);
+    }
+
+    /// <summary>A picture as background, with elements on top.</summary>
+    public PaintDocument(BitmapSource image, IEnumerable<Mark>? marks = null)
+        : this(image.PixelWidth, image.PixelHeight, [new Layer("Background", Imaging.Normalize(image), Paper: true)]) => AddFirst((marks ?? []).Select(m => (m.Describe(), m)));
+
+    public static PaintDocument Blank(int width, int height) =>
+        new(Imaging.Render(width, height, dc => dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, width, height))));
+
+    /// <summary>Puts in the elements a new picture starts with. They are not an undo step.</summary>
+    public void AddFirst(IEnumerable<(string Name, Mark Mark)> marks)
+    {
+        foreach (var (name, mark) in marks)
+            now = now with { Layers = [.. now.Layers, new Layer(FreeName(name), null, mark)] };
+        now = saved = now with { Active = now.Layers.Length - 1 };
+        flat = null;
+    }
+
+    public int Width => now.Width;
+    public int Height => now.Height;
+    public Rect Area => new(0, 0, Width, Height);
+    public IReadOnlyList<Layer> Layers => now.Layers;
+    public Layer Active => now.Layers[now.Active];
+    public int ActiveIndex
+    {
+        get => now.Active;
+        set => Select([value]);
+    }
+
+    /// <summary>The picked layers from bottom to top. The active one is always among them.</summary>
+    public IReadOnlyList<int> Selection => [.. Enumerable.Range(0, now.Layers.Length).Where(i => i == now.Active || now.Layers[i].Selected)];
+
+    /// <summary>Picks layers. That is not an edit: it can't be undone and does not make the picture unsaved.</summary>
+    public void Select(IEnumerable<int> which, int? active = null)
+    {
+        var picked = which.Where(i => i >= 0 && i < now.Layers.Length).ToHashSet();
+        if (picked.Count == 0) return;
+        int front = active is { } a && picked.Contains(a) ? a : picked.Contains(now.Active) ? now.Active : picked.Max();
+        if (front == now.Active && picked.SetEquals(Selection)) return;
+        bool clean = !Dirty;
+        now = Focus(now, front, picked);
+        if (clean) saved = now;
+        lastGesture = null;
+        Changed?.Invoke();
+    }
+
+    static State Focus(State state, int active, IReadOnlySet<int>? picked = null) => state with
+    {
+        Active = active,
+        Layers = [.. state.Layers.Select((l, i) => (picked?.Contains(i) ?? i == active) is var on && l.Selected == on ? l : l with { Selected = on })],
+    };
+
+    public IEnumerable<Mark> Marks => now.Layers.Where(l => l.Mark != null).Select(l => l.Mark!);
+    public bool CanUndo => undo.Count > 0;
+    public bool CanRedo => redo.Count > 0;
+    public bool Dirty => now != saved;
+
+    public void MarkSaved()
+    {
+        saved = now;
+        Changed?.Invoke();
+    }
+
+    /// <param name="gesture">Changes in a row with the same gesture count as one undo step.</param>
+    void Apply(State next, object? gesture = null)
+    {
+        if (gesture == null || !gesture.Equals(lastGesture)) undo.Add(now);
+        lastGesture = gesture;
+        redo.Clear();
+        now = next;
+        flat = null;
+        while (undo.Count > 1 && HistoryBytes() > UndoBytes) undo.RemoveAt(0);
+        Changed?.Invoke();
+    }
+
+    /// <summary>Memory held by the history, counting pictures shared between steps once.</summary>
+    long HistoryBytes() => undo.SelectMany(s => s.Layers).Select(l => l.Image ?? l.Mark!.Image).OfType<BitmapSource>().Distinct().Sum(i => 4L * i.PixelWidth * i.PixelHeight);
+
+    public void Undo() => Step(undo, redo);
+    public void Redo() => Step(redo, undo);
+
+    void Step(List<State> from, List<State> to)
+    {
+        if (from.Count == 0) return;
+        to.Add(now);
+        now = from[^1];
+        from.RemoveAt(from.Count - 1);
+        lastGesture = null;
+        flat = null;
+        Changed?.Invoke();
+    }
+
+    /// <summary>All visible layers merged.</summary>
+    public BitmapSource Flatten() => flat ??= Merge(now.Layers.Where(l => l.Visible));
+
+    BitmapSource Merge(IEnumerable<Layer> layers) => Imaging.Render(Width, Height, dc =>
+    {
+        foreach (var layer in layers) Draw(dc, layer);
+    });
+
+    public void Draw(DrawingContext dc, Layer layer)
+    {
+        dc.PushOpacity(layer.Opacity);
+        if (layer.Image != null) dc.DrawImage(layer.Image, Area);
+        else layer.Mark!.Draw(dc);
+        dc.Pop();
+    }
+
+    State WithLayer(int index, Layer layer)
+    {
+        var layers = now.Layers.ToArray();
+        layers[index] = layer;
+        return now with { Layers = layers };
+    }
+
+    /// <summary>Changes several layers in one step.</summary>
+    void Edit(IEnumerable<int> which, Func<Layer, Layer> change, object? gesture = null)
+    {
+        var layers = now.Layers.ToArray();
+        foreach (int i in which) layers[i] = change(layers[i]);
+        Apply(now with { Layers = layers }, gesture);
+    }
+
+    public IReadOnlyList<Guide> Guides => now.Guides;
+    public void SetGuides(IEnumerable<Guide> guides) => Apply(now with { Guides = [.. guides] });
+
+    // ---- Elements ----------------------------------------------------------------------------------------------
+
+    /// <summary>Adds an element as a new layer, on top unless a place is given, and picks it.</summary>
+    public void Add(Mark mark, string? name = null, object? gesture = null, int? at = null)
+    {
+        int index = at ?? now.Layers.Length;
+        // Between two layers of the same group it belongs to that group.
+        string? group = index > 0 && index < now.Layers.Length && now.Layers[index - 1].Group == now.Layers[index].Group ? now.Layers[index].Group : null;
+        Insert([new Layer(FreeName(name ?? mark.Describe()), null, mark, Group: group)], index, gesture);
+    }
+
+    /// <summary>Puts in new layers and picks them.</summary>
+    void Insert(Layer[] layers, int index, object? gesture = null) => Apply(Focus(now with { Layers = [.. now.Layers[..index], .. layers, .. now.Layers[index..]] },
+        index + layers.Length - 1, Enumerable.Range(index, layers.Length).ToHashSet()), gesture);
+
+    /// <summary>Replaces the element of a layer with an edited copy.</summary>
+    public void Change(int index, Mark mark, object? gesture = null) => Change(new Dictionary<int, Mark> { [index] = mark }, gesture);
+
+    /// <summary>Replaces the elements of several layers in one step.</summary>
+    public void Change(IReadOnlyDictionary<int, Mark> marks, object? gesture = null)
+    {
+        var layers = now.Layers.ToArray();
+        foreach (var (i, mark) in marks)
+        {
+            var layer = layers[i];
+            // Layers named after their text follow it.
+            string name = layer is { Named: false, Mark: { } old } && old.Describe() != mark.Describe() && layer.Name.StartsWith(old.Describe()) ? FreeName(mark.Describe()) : layer.Name;
+            layers[i] = layer with { Mark = mark, Name = name };
+        }
+        Apply(now with { Layers = layers }, gesture);
+    }
+
+    /// <summary>Topmost element at a point that is neither hidden nor locked, or -1.</summary>
+    public int ElementAt(Point p, double reach) => Array.FindLastIndex(now.Layers, l => l.Free && l.Mark!.Hit(p, reach));
+
+    // ---- Pixels ------------------------------------------------------------------------------------------------
+
+    /// <summary>The layer that pixel tools work on: the active one if it holds pixels or a placed picture, or else the closest pixels below it. -1 when there is none.</summary>
+    public int PixelLayer
+    {
+        get
+        {
+            if (Active.Mark?.Image != null) return now.Active;
+            for (int i = now.Active; i >= 0; i--) if (now.Layers[i].Image != null) return i;
+            return -1;
+        }
+    }
+
+    /// <summary>The pixels of a layer. An element is drawn into a picture-sized bitmap.</summary>
+    public BitmapSource PixelsOf(int index) => now.Layers[index].Image ?? Imaging.Render(Width, Height, now.Layers[index].Mark!.Draw);
+
+    /// <summary>
+    /// Gives a layer new pixels. An element stays a movable piece, cut to what is left of it, and disappears when nothing is.
+    /// </summary>
+    public void SetPixels(int index, BitmapSource image, object? gesture = null)
+    {
+        var layer = now.Layers[index];
+        if (layer.Mark is not { } mark) Apply(WithLayer(index, layer with { Image = image }), gesture);
+        else if (Piece(image, mark.IsPicture) is { } rest) Apply(WithLayer(index, layer with { Mark = rest }), gesture);
+        else if (now.Layers.Length > 1) Apply(Focus(now with { Layers = [.. now.Layers.Where((_, i) => i != index)] }, Math.Clamp(now.Active - (now.Active >= index ? 1 : 0), 0, now.Layers.Length - 2)), gesture);
+        else Apply(WithLayer(index, layer with { Image = image, Mark = null }), gesture);
+    }
+
+    /// <summary>An element made of the visible part of picture-sized pixels. Null when there is none.</summary>
+    static Mark? Piece(BitmapSource image, bool picture) =>
+        Imaging.Trim(image) is { } part ? Mark.Picture(part.Image, part.At, picture ? Tool.Move : Tool.Airbrush) : null;
+
+    /// <summary>What erased or removed parts leave behind: paper colour on the background, nothing on other layers.</summary>
+    public Color Behind(int index, Color paper) => now.Layers[index].Paper ? paper : Colors.Transparent;
+
+    /// <summary>Empties an area of a layer.</summary>
+    public void Clear(int index, Geometry area, Color paper, object? gesture = null) => SetPixels(index, Imaging.Render(Width, Height, dc =>
+    {
+        dc.PushClip(new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(Area), area));
+        dc.DrawImage(PixelsOf(index), Area);
+        dc.Pop();
+        dc.DrawGeometry(new SolidColorBrush(Behind(index, paper)), null, area);
+    }), gesture);
+
+    /// <summary>Keeps only an area of a layer. A placed picture stays an element.</summary>
+    public void Trim(int index, Geometry area)
+    {
+        var part = Imaging.Trim(Imaging.Render(Width, Height, dc => { dc.PushClip(area); dc.DrawImage(PixelsOf(index), Area); }));
+        if (part is not { } p) return;
+        Apply(WithLayer(index, now.Layers[index] with { Image = null, Mark = Mark.Picture(p.Image, p.At), Paper = false }));
+    }
+
+    /// <summary>
+    /// Fills at a point. On an element that changes its colour, so it stays one piece. Anywhere else the area found becomes a new element.
+    /// </summary>
+    public void Fill(Point at, Color color, double reach)
+    {
+        int hit = ElementAt(at, reach);
+        if (hit >= 0 && now.Layers[hit].Mark is { Image: null } mark)
+        {
+            Change(hit, mark.With(m => { if (m.Encloses(at) && m.Fill != null) m.Fill = color; else m.Color = color; }));
+            return;
+        }
+        // Inside an outline: fill the shape itself, so both move together.
+        for (int i = now.Layers.Length - 1; i > hit; i--)
+            if (now.Layers[i] is { Free: true, Mark: { } shape } && shape.Encloses(at))
+            {
+                Change(i, shape.With(m => m.Fill = color));
+                return;
+            }
+
+        int x = (int)at.X, y = (int)at.Y;
+        int below = hit >= 0 ? hit : Array.FindLastIndex(now.Layers, l => l.Visible && l.Image != null);
+        var region = Imaging.Region(Imaging.Pixels(Flatten()), Width, x, y);
+        // An open area is taken from the layer itself, or elements on top would leave holes that show once they are moved.
+        if (below >= 0 && Imaging.TouchesEdge(region, Width)) region = Imaging.Region(Imaging.Pixels(PixelsOf(below)), Width, x, y);
+        int ink = Imaging.Premultiplied(color);
+        if (Imaging.Trim(Imaging.FromPixels([.. region.Select(r => r ? ink : 0)], Width, Height)) is { } area)
+            Add(Mark.Picture(area.Image, area.At, Tool.Fill), "Fill", at: below + 1);
+    }
+
+    // ---- Whole picture -----------------------------------------------------------------------------------------
+
+    void Reshape(int width, int height, Func<Layer, BitmapSource> pixels, Func<Mark, Mark> mark, Func<Guide, Guide> guide, object? gesture = null) => Apply(now with
+    {
+        Width = width, Height = height, Guides = Inside(now.Guides.Select(guide), width, height),
+        Layers = [.. now.Layers.Select(l => l.Mark != null ? l with { Mark = mark(l.Mark) } : l with { Image = pixels(l) })],
+    }, gesture);
+
+    static Guide[] Inside(IEnumerable<Guide> guides, int width, int height) => [.. guides.Where(g => g.At >= 0 && g.At <= (g.Vertical ? width : height))];
+
+    public void Crop(Int32Rect r) => Reshape(r.Width, r.Height, l => Imaging.Crop(l.Image!, r), m => m.Moved(new Vector(-r.X, -r.Y)), g => g with { At = g.At - (g.Vertical ? r.X : r.Y) });
+
+    public void Scale(int width, int height) => Reshape(width, height, l => Imaging.Scale(l.Image!, width, height), m => m.Scaled((double)width / Width, (double)height / Height),
+        g => g with { At = Math.Round(g.At * (g.Vertical ? (double)width / Width : (double)height / Height)) });
+
+    /// <summary>Grows or cuts the paper without stretching the picture.</summary>
+    public void ResizeCanvas(int width, int height, Color paper, object? gesture = null) => ResizeCanvas(new Int32Rect(0, 0, width, height), paper, gesture);
+
+    /// <param name="area">What the new paper covers of the old one. It can begin left of it or above it.</param>
+    public void ResizeCanvas(Int32Rect area, Color paper, object? gesture = null) => Reshape(area.Width, area.Height, l => Extend(l, area, paper), m => m.Moved(new Vector(-area.X, -area.Y)),
+        g => g with { At = g.At - (g.Vertical ? area.X : area.Y) }, gesture);
+
+    BitmapSource Extend(Layer layer, Int32Rect area, Color paper) => Imaging.Render(area.Width, area.Height, dc =>
+    {
+        var old = new Rect(-area.X, -area.Y, Width, Height);
+        if (layer.Paper) dc.DrawGeometry(new SolidColorBrush(paper), null, new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(new Rect(0, 0, area.Width, area.Height)), new RectangleGeometry(old)));
+        dc.DrawImage(layer.Image!, old);
+    });
+
+    /// <summary>Turns the whole picture by any angle. The paper grows so that nothing is lost, and its colour fills the new corners.</summary>
+    public void Rotate(double degrees, Color paper)
+    {
+        degrees = (degrees % 360 + 360) % 360;
+        if (degrees % 90 == 0)
+        {
+            var step = new object();
+            for (int i = 0; i < degrees / 90; i++) Turn(SnipPro.Turn.Right, step);
+            return;
+        }
+        var size = new RotateTransform(degrees).TransformBounds(Area).Size;
+        int width = (int)Math.Ceiling(size.Width - 0.01), height = (int)Math.Ceiling(size.Height - 0.01);
+        if (width > MaxSide || height > MaxSide) return;
+        var by = new Vector((width - Width) / 2.0, (height - Height) / 2.0);
+        Reshape(width, height, l => Imaging.Render(width, height, dc =>
+        {
+            if (l.Paper) dc.DrawRectangle(new SolidColorBrush(paper), null, new Rect(0, 0, width, height));
+            dc.PushTransform(new RotateTransform(degrees, width / 2.0, height / 2.0));
+            Imaging.DrawSmooth(dc, l.Image!, Rect.Offset(Area, by));
+        }), m => m.Rotated(degrees, Mark.Middle(Area)).Moved(by).Settled(), g => g with { At = Math.Round(g.At + (g.Vertical ? by.X : by.Y)) });
+    }
+
+    public void Turn(Turn turn, object? gesture = null)
+    {
+        Transform change = turn switch
+        {
+            SnipPro.Turn.Left => new RotateTransform(270),
+            SnipPro.Turn.Right => new RotateTransform(90),
+            SnipPro.Turn.FlipHorizontal => new ScaleTransform(-1, 1),
+            _ => new ScaleTransform(1, -1),
+        };
+        bool sideways = turn is SnipPro.Turn.Left or SnipPro.Turn.Right;
+        Reshape(sideways ? Height : Width, sideways ? Width : Height, l => Imaging.Transform(l.Image!, change), m => m.Turned(turn, Width, Height), g => turn switch
+        {
+            SnipPro.Turn.Left => new Guide(!g.Vertical, g.Vertical ? Width - g.At : g.At),
+            SnipPro.Turn.Right => new Guide(!g.Vertical, g.Vertical ? g.At : Height - g.At),
+            SnipPro.Turn.FlipHorizontal => g.Vertical ? g with { At = Width - g.At } : g,
+            _ => g.Vertical ? g : g with { At = Height - g.At },
+        }, gesture);
+    }
+
+    /// <summary>Visible placed pictures, the pieces of a collage.</summary>
+    int[] Pictures => [.. Enumerable.Range(0, now.Layers.Length).Where(i => now.Layers[i] is { Visible: true, Mark.IsPicture: true })];
+
+    public bool CanArrange => Pictures.Length > 1;
+
+    /// <summary>Lays all visible placed pictures out next to each other and fits the paper around them. What is drawn on a picture moves along.</summary>
+    public void Arrange(Color paper, double gap = 16)
+    {
+        if (!CanArrange) return;
+        var pictures = Pictures;
+        var old = pictures.Select(i => now.Layers[i].Mark!.Bounds).ToArray();
+        var (places, total) = Pack([.. old.Select(b => b.Size)], gap);
+        int width = Math.Min(MaxSide, (int)Math.Ceiling(total.Width)), height = Math.Min(MaxSide, (int)Math.Ceiling(total.Height));
+        Apply(now with { Width = width, Height = height, Guides = Inside(now.Guides, width, height), Layers = [.. now.Layers.Select((layer, i) =>
+        {
+            if (layer.Mark is not { } mark) return layer with { Image = Extend(layer, new Int32Rect(0, 0, width, height), paper) };
+            int piece = Array.IndexOf(pictures, i);
+            if (piece < 0)
+            {
+                // The picture right under the middle of a drawing is the one it belongs to.
+                var box = mark.Bounds;
+                var middle = new Point(box.X + box.Width / 2, box.Y + box.Height / 2);
+                piece = Array.FindLastIndex(pictures, p => p < i && old[Array.IndexOf(pictures, p)].Contains(middle));
+            }
+            return piece < 0 ? layer : layer with { Mark = mark.Moved(places[piece] - old[piece].TopLeft) };
+        })] });
+    }
+
+    /// <summary>Places boxes in rows, in order, so that the whole comes out roughly as wide as a screen.</summary>
+    public static (Point[] Places, Size Total) Pack(Size[] sizes, double gap)
+    {
+        double wanted = Math.Max(sizes.Max(s => s.Width), Math.Sqrt(sizes.Sum(s => (s.Width + gap) * (s.Height + gap)) * 1.6));
+        var places = new Point[sizes.Length];
+        double x = gap, y = gap, row = 0, right = 0;
+        for (int i = 0; i < sizes.Length; i++)
+        {
+            if (x > gap && x + sizes[i].Width > wanted + gap) { x = gap; y += row + gap; row = 0; }
+            places[i] = new Point(Math.Round(x), Math.Round(y));
+            x += sizes[i].Width + gap;
+            row = Math.Max(row, sizes[i].Height);
+            right = Math.Max(right, x);
+        }
+        return (places, new Size(right, y + row + gap));
+    }
+
+    // ---- Layers ------------------------------------------------------------------------------------------------
+
+    /// <summary>Adds an empty pixel layer above the active one.</summary>
+    public void AddLayer() => Insert([new Layer(FreeName("Layer"), Imaging.Render(Width, Height, _ => { }), Group: Active.Group)], now.Active + 1);
+
+    /// <summary>Copies the picked layers and picks the copies. Elements are moved a little, so they can be seen.</summary>
+    public void DuplicateLayer() => Duplicate(new Vector(16, 16));
+
+    public void Duplicate(Vector by, object? gesture = null)
+    {
+        var picked = Selection;
+        var groups = FreeGroups(WholeGroups(picked));
+        int top = picked[^1];
+        string? inside = GroupAround(picked);
+        // Copies of single layers stay in their group; all others go above the whole group.
+        while (inside == null && top + 1 < now.Layers.Length && now.Layers[top].Group is { } g && now.Layers[top + 1].Group == g) top++;
+        Insert(Copies(picked.Select(i => now.Layers[i]), by, group => group != null && groups.TryGetValue(group, out var copy) ? copy : inside), top + 1, gesture);
+    }
+
+    /// <summary>Copies of layers, with names that are not in use yet.</summary>
+    Layer[] Copies(IEnumerable<Layer> layers, Vector by, Func<string?, string?> group)
+    {
+        var names = now.Layers.Select(l => l.Name).ToList();
+        return [.. layers.Select(layer =>
+        {
+            string name = FreeName(layer.Name, names);
+            names.Add(name);
+            return layer with { Name = name, Mark = layer.Mark?.Moved(by), Paper = false, Locked = false, Group = group(layer.Group) };
+        })];
+    }
+
+    /// <summary>New names for copies of groups.</summary>
+    Dictionary<string, string> FreeGroups(IEnumerable<string> groups)
+    {
+        var used = GroupNames.ToList();
+        return groups.ToDictionary(g => g, g => { used.Add(FreeName(g, used)); return used[^1]; });
+    }
+
+    /// <summary>Some layers as a picture of their own. A group that is there as a whole stays one.</summary>
+    public PaintDocument Excerpt(IReadOnlyList<int> which)
+    {
+        var whole = WholeGroups(which);
+        return new(Width, Height, which.Select(i => now.Layers[i]).Select(l => l.Group != null && whole.Contains(l.Group) ? l : l with { Group = null }));
+    }
+
+    /// <summary>Puts elements of another picture on top, moved a little, and picks them.</summary>
+    public void Paste(IReadOnlyList<Layer> layers, Vector by, object? gesture = null)
+    {
+        var groups = FreeGroups(layers.Select(l => l.Group).OfType<string>().Distinct());
+        Insert(Copies(layers, by, group => group == null ? null : groups[group]), now.Layers.Length, gesture);
+    }
+
+    /// <summary>The wanted name, with a number when it is already in use.</summary>
+    static string FreeName(string wanted, IEnumerable<string> used)
+    {
+        if (!used.Contains(wanted)) return wanted;
+        // A copy of "Arrow (2)" is "Arrow (3)", not "Arrow (2) (2)".
+        int number = wanted.LastIndexOf(" (");
+        if (number > 0 && wanted.EndsWith(')') && int.TryParse(wanted[(number + 2)..^1], out _)) wanted = wanted[..number];
+        return Enumerable.Range(2, used.Count() + 1).Select(i => $"{wanted} ({i})").First(n => !used.Contains(n));
+    }
+
+    string FreeName(string wanted) => FreeName(wanted, now.Layers.Select(l => l.Name));
+
+    /// <summary>Deletes the picked layers, except locked ones. One layer always stays.</summary>
+    public void DeleteLayer()
+    {
+        var gone = Selection.Where(i => !now.Layers[i].Locked).ToHashSet();
+        if (gone.Count == now.Layers.Length) gone.Remove(0);
+        if (gone.Count > 0) Apply(Focus(now with { Layers = [.. now.Layers.Where((_, i) => !gone.Contains(i))] }, Math.Max(0, gone.Min() - 1)));
+    }
+
+    /// <summary>
+    /// Puts the picked layers above the first <paramref name="place"/> layers. They join the given group, or else groups that are picked as a whole stay together.
+    /// </summary>
+    public void MoveTo(int place, string? group = null)
+    {
+        var picked = Selection.ToHashSet();
+        var whole = WholeGroups(picked);
+        var moved = Selection.Select(i => now.Layers[i]).Select(l => l with { Group = group ?? (l.Group != null && whole.Contains(l.Group) ? l.Group : null) }).ToList();
+        var rest = now.Layers.Where((_, i) => !picked.Contains(i)).ToList();
+        int at = Enumerable.Range(0, now.Layers.Length).Count(i => i < place && !picked.Contains(i));
+        // Never into the middle of a group they don't belong to.
+        while (at > 0 && at < rest.Count && rest[at].Group is { } g && g != group && rest[at - 1].Group == g) at++;
+        Layer[] layers = [.. rest[..at], .. moved, .. rest[at..]];
+        if (!layers.SequenceEqual(now.Layers)) Apply(now with { Layers = layers, Active = at + Selection.ToList().IndexOf(now.Active) });
+    }
+
+    /// <summary>Moves the picked layers one place up (1) or down (-1). A group counts as one place, and layers at its edge leave it.</summary>
+    public void MoveLayer(int by)
+    {
+        var picked = Selection;
+        string? inside = GroupAround(picked);
+        int next = by > 0 ? picked[^1] + 1 : picked[0] - 1;
+        bool within = next >= 0 && next < now.Layers.Length;
+        if (inside != null && !(within && now.Layers[next].Group == inside)) { MoveTo(by > 0 ? next : next + 1); return; }
+        if (!within) return;
+        if (inside == null) while (now.Layers[next].Group is { } g && next + by >= 0 && next + by < now.Layers.Length && now.Layers[next + by].Group == g) next += by;
+        MoveTo(by > 0 ? next + 1 : next, inside);
+    }
+
+    /// <summary>Moves the picked layers above or below all others, or all others of their group. The background stays at the bottom.</summary>
+    public void MoveToEnd(bool top)
+    {
+        string? inside = GroupAround(Selection);
+        int first = inside == null ? now.Layers[0].Paper ? 1 : 0 : Array.FindIndex(now.Layers, l => l.Group == inside);
+        int last = inside == null ? now.Layers.Length : Array.FindLastIndex(now.Layers, l => l.Group == inside) + 1;
+        MoveTo(top ? last : first, inside);
+    }
+
+    // ---- Groups ------------------------------------------------------------------------------------------------
+
+    IEnumerable<string> GroupNames => now.Layers.Select(l => l.Group).OfType<string>().Distinct();
+
+    public IReadOnlyList<int> Members(string group) => [.. Enumerable.Range(0, now.Layers.Length).Where(i => now.Layers[i].Group == group)];
+
+    /// <summary>The layer, or all layers of its group.</summary>
+    public IReadOnlyList<int> UnitOf(int index) => now.Layers[index].Group is { } group ? Members(group) : [index];
+
+    HashSet<string> WholeGroups(IEnumerable<int> picked) => picked.ToHashSet() is var set ? [.. GroupNames.Where(g => Members(g).All(set.Contains))] : [];
+
+    /// <summary>The group all picked layers belong to, unless they are the whole group.</summary>
+    string? GroupAround(IReadOnlyList<int> picked) => now.Layers[picked[0]].Group is { } g && picked.All(i => now.Layers[i].Group == g) && picked.Count < Members(g).Count ? g : null;
+
+    /// <summary>The given layers as things to arrange. A group counts as one when all that can be moved in it is among them.</summary>
+    public IReadOnlyList<int[]> Units(IReadOnlyList<int> which)
+    {
+        var set = which.ToHashSet();
+        return [.. which.GroupBy(i => now.Layers[i].Group is { } g && Members(g).All(m => set.Contains(m) || !now.Layers[m].Free) ? g : (object)i).Select(u => u.ToArray())];
+    }
+
+    public bool CanGroup => Selection.Count(i => !now.Layers[i].Paper) > 1;
+
+    /// <summary>Joins the picked layers in a new group, at the place of the topmost one.</summary>
+    public void Group()
+    {
+        if (!CanGroup) return;
+        Select(Selection.Where(i => !now.Layers[i].Paper));
+        MoveTo(Selection[^1] + 1, FreeName("Group", GroupNames));
+    }
+
+    /// <summary>Dissolves the groups of the picked layers.</summary>
+    public void Ungroup()
+    {
+        var groups = Selection.Select(i => now.Layers[i].Group).OfType<string>().ToHashSet();
+        if (groups.Count > 0) Edit(Enumerable.Range(0, now.Layers.Length).Where(i => now.Layers[i].Group is { } g && groups.Contains(g)), l => l with { Group = null });
+    }
+
+    public void Rename(int index, string name)
+    {
+        if (name.Trim() is { Length: > 0 } wanted && wanted != now.Layers[index].Name) Edit([index], l => l with { Name = wanted, Named = true });
+    }
+
+    public void RenameGroup(string group, string name)
+    {
+        if (name.Trim() is { Length: > 0 } wanted && wanted != group && FreeName(wanted, GroupNames) is var free) Edit(Members(group), l => l with { Group = free });
+    }
+
+    /// <summary>Joins the picked layers, or the active one with the one below. Elements become one movable piece; with the background they become part of it.</summary>
+    public void MergeDown()
+    {
+        int[] which = Selection.Count > 1 ? [.. Selection] : [now.Active - 1, now.Active];
+        if (which[0] < 0) return;
+        var parts = which.Select(i => now.Layers[i]).ToArray();
+        var pixels = Merge(parts);
+        var piece = parts.All(l => l.Mark != null) ? Piece(pixels, parts.Any(l => l.Mark!.IsPicture)) : null;
+        // Pixels stay at the bottom, or they would cover what lies between. A piece takes the place of the topmost one.
+        int place = piece == null ? which[0] : which[^1];
+        var merged = parts[0] with { Image = piece == null ? pixels : null, Mark = piece, Opacity = 1, Visible = true, Paper = parts.Any(l => l.Paper), Group = now.Layers[place].Group };
+        Apply(Focus(now with { Layers = [.. now.Layers.Select((l, i) => i == place ? merged : l).Where((_, i) => i == place || !which.Contains(i))] }, place - which.Count(i => i < place)));
+    }
+
+    /// <summary>Joins everything visible into one background and drops hidden layers.</summary>
+    public void MergeAll()
+    {
+        if (now.Layers.Length > 1) Apply(now with { Layers = [new Layer("Background", Flatten(), Paper: true)], Active = 0 });
+    }
+
+    public void SetVisible(int index, bool visible) => SetVisible([index], visible);
+    public void SetVisible(IEnumerable<int> which, bool visible) => Edit(which, l => l with { Visible = visible });
+    public void SetLocked(IEnumerable<int> which, bool locked) => Edit(which, l => l with { Locked = locked });
+
+    /// <summary>Dragging the opacity slider reports many values; together they are one undo step.</summary>
+    public void SetOpacity(double opacity) => Edit(Selection, l => l with { Opacity = opacity }, $"opacity {string.Join(' ', Selection)}");
+}

@@ -1,0 +1,11 @@
+bin/
+obj/
+dist/
+dist-new/
+.vs/
+.idea/
+.vscode/
+.claude/
+.codegraph/
+graphify-out/
+*.user

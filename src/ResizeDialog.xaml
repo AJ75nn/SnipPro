@@ -1,0 +1,33 @@
+<Window x:Class="SnipPro.ResizeDialog" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:SnipPro"
+        Title="{local:T 'Resize'}" SizeToContent="WidthAndHeight" ResizeMode="NoResize" ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
+  <StackPanel Margin="20" Width="300" FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}" Language="{Binding Script, Source={x:Static local:Lang.Current}}">
+    <RadioButton x:Name="StretchBox" Content="{local:T 'Stretch the picture'}" IsChecked="True" Click="Mode_Click"/>
+    <RadioButton x:Name="CanvasBox" Content="{local:T 'Only change the paper size'}" Click="Mode_Click"/>
+    <Grid Margin="0,14,0,8">
+      <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
+      <StackPanel>
+        <Label Content="{local:T '_Width (px)'}" Target="{Binding ElementName=WidthBox}" Padding="0,0,0,4"/>
+        <TextBox x:Name="WidthBox" TextChanged="Size_Changed"/>
+      </StackPanel>
+      <StackPanel Grid.Column="2">
+        <Label Content="{local:T '_Height (px)'}" Target="{Binding ElementName=HeightBox}" Padding="0,0,0,4"/>
+        <TextBox x:Name="HeightBox" TextChanged="Size_Changed"/>
+      </StackPanel>
+    </Grid>
+    <CheckBox x:Name="RatioBox" Content="{local:T 'Keep proportions'}" IsChecked="True"/>
+    <UniformGrid x:Name="Presets" Rows="1" Margin="-2,8" ButtonBase.Click="Preset_Click">
+      <Button Tag="0.25" Margin="2" HorizontalAlignment="Stretch"/>
+      <Button Tag="0.5" Margin="2" HorizontalAlignment="Stretch"/>
+      <Button Tag="0.75" Margin="2" HorizontalAlignment="Stretch"/>
+      <Button Tag="2" Margin="2" HorizontalAlignment="Stretch"/>
+    </UniformGrid>
+    <TextBlock x:Name="Problem" Foreground="{DynamicResource SystemFillColorCriticalBrush}" TextWrapping="Wrap" MinHeight="20"/>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+      <Button x:Name="OkButton" Content="{local:T 'Resize'}" Style="{DynamicResource AccentButtonStyle}" IsDefault="True" Click="Ok_Click" MinWidth="90"/>
+      <Button Content="{local:T 'Cancel'}" IsCancel="True" Margin="8,0,0,0" MinWidth="90"/>
+    </StackPanel>
+  </StackPanel>
+</Window>

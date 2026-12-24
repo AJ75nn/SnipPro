@@ -1,0 +1,81 @@
+<div align="center">
+
+<img src="docs/img/icon.png" width="96" alt="">
+
+# SnipPro
+
+**Snip the screen. Every mark stays editable.**
+
+Snip, annotate and paint in one free Windows app: the quick overlay of Lightshot, the capture modes of the Snipping Tool and the drawing tools of Paint.
+
+[![Latest release](https://img.shields.io/github/v/release/AJ75nn/SnipPro?color=ffd60a&label=release)](https://github.com/AJ75nn/SnipPro/releases/latest)
+[![CI](https://github.com/AJ75nn/SnipPro/actions/workflows/ci.yml/badge.svg)](https://github.com/AJ75nn/SnipPro/actions/workflows/ci.yml)
+[![MIT license](https://img.shields.io/badge/license-MIT-2f6bff)](LICENSE)
+
+### [Download](https://github.com/AJ75nn/SnipPro/releases/latest/download/SnipPro.exe) · [Try it in the browser](https://aj75nn.github.io/SnipPro/) · [Manual](MANUAL.md)
+
+<img src="docs/img/demo.gif" width="1000" alt="An area of the screen is selected and marked with an arrow, a frame, a text, numbered dots and a highlighter. In the editor the text is then moved, while a pink line shows what it lines up with.">
+
+</div>
+
+## What it does
+
+| | |
+|---|---|
+| **Snips** | Rectangle, window, full screen, freeform, or several windows at once, each as its own layer. With a delay if you like |
+| **Scrolls** | Joins a page that is longer than the screen into one picture |
+| **Records** | Any area as MP4, without sound |
+| **Annotates** | Arrows, 24 shapes, text, numbered dots, brushes, highlighter, eraser and fill, on the frozen screen or in the editor |
+| **Keeps it editable** | Every mark is a layer: move, resize, turn, retype, recolor, group or lock it at any time, also after saving as a `.snippro` project |
+| **Lines things up** | Smart guides, rulers, align and distribute, exact sizes |
+| **Reads text** | Copies the words out of a picture, on your computer |
+| **Speaks 14 languages** | With Arabic and Persian from right to left |
+| **Uploads nothing** | Your pictures leave the computer only when you share them yourself |
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/editor-dark.webp">
+  <img src="docs/img/editor-light.webp" alt="The SnipPro editor with an annotated snip, the tools on the left and the layers on the right">
+</picture>
+
+## Install
+
+1. Get [`SnipPro.exe`](https://github.com/AJ75nn/SnipPro/releases/latest/download/SnipPro.exe) from the [Releases page](https://github.com/AJ75nn/SnipPro/releases) and put it where you like. There is no installer.
+2. Install the [.NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/10.0) if you do not have it. SnipPro needs Windows 10 (version 2004) or newer.
+3. Start it and press **PrtScn**.
+
+The file is not signed, so Windows may warn the first time. Choose **More info**, then **Run anyway**, or build it yourself.
+
+## Contribute
+
+Bug reports, translations and code are welcome, and nobody needs write access: [fork](https://github.com/AJ75nn/SnipPro/fork), make a branch, open a pull request. GitHub builds it and runs the self-check, a maintainer reviews it. [CONTRIBUTING.md](CONTRIBUTING.md) has the details, and [the issues](https://github.com/AJ75nn/SnipPro/issues) have the work. Translating needs no code: each language is one text file in [`src/Languages`](src/Languages).
+
+## Build
+
+With the [.NET SDK](https://dotnet.microsoft.com/download) 9 or newer:
+
+```powershell
+dotnet publish src -c Release -o dist --no-self-contained -p:PublishSingleFile=true -p:DebugType=none
+```
+
+Self-check (opens no windows): `dotnet run --project tests`
+
+| File in `src` | Holds |
+|---|---|
+| `App.xaml.cs` | Tray, hotkey, flow between overlay and editor |
+| `OverlayWindow` | The snipping overlay |
+| `EditorWindow`, `CanvasView` | Editor window; drawing and picking on the paper |
+| `Snapping.cs`, `Ruler.cs` | Smart guides and snapping; rulers |
+| `Shortcut.cs`, `ShortcutDialog` | The keys that start a snip |
+| `KeyCatcher.cs` | Gets PrtScn before Windows does |
+| `PaintDocument` | Layers, groups, guides, undo, whole-picture changes |
+| `Language.cs`, `Languages` | Translations, message boxes |
+| `Styles.xaml`, `Glyph.cs` | Icon buttons |
+| `Drawing.cs` | Elements, shapes, dots, handles, text entry |
+| `ScrollCapture.cs`, `Recorder.cs` | Long pages, video |
+| `ProjectFile.cs`, `Imaging.cs`, `ImageActions.cs`, `Native.cs` | Files, pixels, copy/save/print/share/OCR, Win32 |
+
+The website is in [`docs`](docs): plain HTML, CSS and JavaScript without a build step.
+
+## License
+
+[MIT](LICENSE). SnipPro is not affiliated with Microsoft or Skillbrains, the makers of Windows and Lightshot.
