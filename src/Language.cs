@@ -22,7 +22,7 @@ namespace SnipPro;
 /// </summary>
 sealed class Lang : INotifyPropertyChanged
 {
-    internal const string SettingsKey = @"HKEY_CURRENT_USER\Software\SnipPro";
+    internal static string SettingsKey = @"HKEY_CURRENT_USER\Software\SnipPro";
 
     // The mark after the bracket keeps it in place in a right-to-left menu.
     public static readonly (string Code, string Name)[] All =

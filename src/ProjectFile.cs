@@ -16,6 +16,7 @@ static class ProjectFile
     const string Json = "picture.json";
 
     // What came later is optional, so older projects still open.
+    sealed record Head(int Version);
     sealed record Contents(int Version, int Width, int Height, int Active, Layer[] Layers, Guide[]? Guides = null);
 
     public static bool Is(string? path) => string.Equals(Path.GetExtension(path), ".snippro", StringComparison.OrdinalIgnoreCase);
@@ -32,7 +33,7 @@ static class ProjectFile
         using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
         {
             // Writing the JSON stores the bitmaps on the way, so it goes in last.
-            string json = JsonSerializer.Serialize(new Contents(1, picture.Width, picture.Height, picture.ActiveIndex, [.. picture.Layers], [.. picture.Guides]), Options(zip));
+            string json = JsonSerializer.Serialize(new Contents(picture.Marks.Any(m => m.Tool == Tool.Redact) ? 2 : 1, picture.Width, picture.Height, picture.ActiveIndex, [.. picture.Layers], [.. picture.Guides]), Options(zip));
             using var writer = new StreamWriter(zip.CreateEntry(Json).Open());
             writer.Write(json);
         }
@@ -52,9 +53,11 @@ static class ProjectFile
         using var zip = new ZipArchive(data, ZipArchiveMode.Read);
         try
         {
-            using var stream = zip.GetEntry(Json)?.Open() ?? throw new InvalidDataException(T("This is not a SnipPro project."));
-            var c = JsonSerializer.Deserialize<Contents>(stream, Options(zip)) ?? throw new InvalidDataException(T("The project is empty."));
-            if (c.Version > 1) throw new InvalidDataException(T("This project was made by a newer SnipPro."));
+            using var stream = new StreamReader(zip.GetEntry(Json)?.Open() ?? throw new InvalidDataException(T("This is not a SnipPro project.")));
+            string json = stream.ReadToEnd();
+            // Looked at first, because what is new in a later version can't be read. Redacted areas came with 2.
+            if (JsonSerializer.Deserialize<Head>(json)?.Version > 2) throw new InvalidDataException(T("This project was made by a newer SnipPro."));
+            var c = JsonSerializer.Deserialize<Contents>(json, Options(zip)) ?? throw new InvalidDataException(T("The project is empty."));
             if (c.Width is < 1 or > PaintDocument.MaxSide || c.Height is < 1 or > PaintDocument.MaxSide || c.Layers is not { Length: > 0 } || c.Active < 0 || c.Active >= c.Layers.Length || !c.Layers.All(l => IsSound(l, c)) || c.Guides?.Contains(null!) == true || !GroupsAreSound(c.Layers))
                 throw new InvalidDataException(T("The project is damaged."));
             return new PaintDocument(c.Width, c.Height, c.Layers, c.Active, c.Guides?.Where(g => g.At >= 0 && g.At <= (g.Vertical ? c.Width : c.Height)));
@@ -68,9 +71,9 @@ static class ProjectFile
         if (layer is not { Name: not null, Opacity: >= 0 and <= 1 } || layer.Image == null == (layer.Mark == null)) return false;
         if (layer.Image is { } pixels) return pixels.PixelWidth == c.Width && pixels.PixelHeight == c.Height;
         var m = layer.Mark!;
-        int needed = m.IsText ? 1 : m.Image != null || m.Tool is Tool.Shape or Tool.Number ? 2 : 1;
+        int needed = m.IsText ? 1 : m.Image != null || m.Tool is Tool.Shape or Tool.Number or Tool.Redact ? 2 : 1;
         return m.Points?.Count >= needed && m.Points.TrueForAll(p => Math.Abs(p.X) < 1e6 && Math.Abs(p.Y) < 1e6)
-            && Enum.IsDefined(m.Tool) && Enum.IsDefined(m.Shape) && m.Text != null && m.Font is { Family: { } family, Size: > 0 and <= 10000 } && family.IndexOfAny(PathMarks) < 0
+            && Enum.IsDefined(m.Tool) && Enum.IsDefined(m.Shape) && Enum.IsDefined(m.Cover) && m.Text != null && m.Font is { Family: { } family, Size: > 0 and <= 10000 } && family.IndexOfAny(PathMarks) < 0
             && m is { Size: > 0 and < 1e6, Opacity: >= 0 and <= 1, Turns: >= 0 and <= 3, Angle: >= 0 and < 360, Wrap: null or (> 0 and < 1e6) };
     }
 

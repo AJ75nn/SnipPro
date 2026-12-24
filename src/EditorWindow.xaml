@@ -5,16 +5,6 @@
         Title="SnipPro" Icon="/SnipPro;component/app.ico" Width="1280" Height="880" MinWidth="1230" MinHeight="740"
         WindowStartupLocation="CenterScreen" UseLayoutRounding="True">
   <Window.Resources>
-    <Style x:Key="Heading" TargetType="TextBlock">
-      <Setter Property="FontWeight" Value="SemiBold"/>
-      <Setter Property="Margin" Value="0,14,0,6"/>
-      <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
-    </Style>
-    <Style x:Key="Small" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="12"/>
-      <Setter Property="VerticalAlignment" Value="Center"/>
-      <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
-    </Style>
     <Style x:Key="IconPath" TargetType="Path">
       <Setter Property="Stroke" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ButtonBase}}"/>
       <Setter Property="StrokeThickness" Value="1.4"/>
@@ -84,24 +74,7 @@
     <!-- Commands -->
     <Border DockPanel.Dock="Top" Padding="8,6" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}">
       <DockPanel>
-      <Button x:Name="LanguageButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" local:Glyph.Size="20" Content="&#xF2B7;" ToolTip="{local:T 'Language'}" Click="Menu_Click">
-        <Button.ContextMenu><ContextMenu FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}"/></Button.ContextMenu>
-      </Button>
-      <Button x:Name="ViewButton" Style="{StaticResource DropButton}" ToolTip="{local:T 'Rulers, guides and snapping'}" Click="Menu_Click" DockPanel.Dock="Right">
-          <Button.ContextMenu>
-            <ContextMenu MenuItem.Click="View_Click" Opened="ViewMenu_Opened" FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}">
-              <MenuItem Header="{local:T 'Rulers'}" Tag="Rulers" IsCheckable="True"/>
-              <MenuItem Header="{local:T 'Guides'}" Tag="Guides" IsCheckable="True"/>
-              <Separator/>
-              <MenuItem Header="{local:T 'Snap to other elements'}" Tag="SnapToObjects" IsCheckable="True"/>
-              <MenuItem Header="{local:T 'Snap to guides'}" Tag="SnapToGuides" IsCheckable="True"/>
-              <MenuItem Header="{local:T 'Snap to picture edges'}" Tag="SnapToPicture" IsCheckable="True"/>
-              <Separator/>
-              <MenuItem Header="{local:T 'Remove all guides'}" Tag="Clear"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xE74D;"/></MenuItem.Icon></MenuItem>
-            </ContextMenu>
-          </Button.ContextMenu>
-          <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Symbol}" Text="&#xED5E;"/><TextBlock Style="{StaticResource Chevron}"/></StackPanel>
-        </Button>
+      <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE713;" ToolTip="{local:T 'Settings'}" Click="Settings_Click"/>
       <StackPanel Orientation="Horizontal">
         <Button Style="{DynamicResource AccentButtonStyle}" Click="Snip_Click" ToolTip="{local:T 'Hide this window and snip the screen'}" AutomationProperties.Name="{local:T 'New snip'}" Height="36" Margin="2,0,6,0">
           <StackPanel Orientation="Horizontal">
@@ -129,8 +102,7 @@
               <MenuItem Header="{local:T 'Full screen'}" Tag="Screen" IsCheckable="True"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xE7F4;"/></MenuItem.Icon></MenuItem>
               <MenuItem Header="{local:T 'Freeform'}" Tag="Freeform" IsCheckable="True"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xF408;"/></MenuItem.Icon></MenuItem>
               <MenuItem Header="{local:T 'Several windows or areas'}" Tag="Several" IsCheckable="True"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xE7C4;"/></MenuItem.Icon></MenuItem>
-              <Separator/>
-              <MenuItem x:Name="ShortcutItem" Header="{local:T 'Change shortcut…'}" Click="Shortcut_Click"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xE765;"/></MenuItem.Icon></MenuItem>
+              <MenuItem Header="{local:T 'Last area'}" Tag="Last" IsCheckable="True"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xE8EE;"/></MenuItem.Icon></MenuItem>
             </ContextMenu>
           </Button.ContextMenu>
           <StackPanel Orientation="Horizontal"><TextBlock x:Name="ModeIcon" Style="{StaticResource Symbol}"/><TextBlock Style="{StaticResource Chevron}"/></StackPanel>
@@ -195,6 +167,8 @@
               <MenuItem Header="{local:T 'Unlock'}" Tag="Unlock"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xE785;"/></MenuItem.Icon></MenuItem>
               <Separator/>
               <MenuItem Header="{local:T 'Arrange two or more placed pictures as a collage'}" Tag="Collage"><MenuItem.Icon><Path Style="{StaticResource MenuPath}" Data="M1,1 H8 V11 H1 Z M11,1 H17 V6 H11 Z M11,9 H17 V17 H11 Z M1,14 H8 V17 H1 Z"/></MenuItem.Icon></MenuItem>
+              <MenuItem Header="{local:T 'Make redacted areas permanent'}" Tag="Permanent"><MenuItem.Icon><Path Data="{StaticResource RedactBars}" FlowDirection="LeftToRight" Fill="{Binding Path=(TextElement.Foreground), RelativeSource={RelativeSource Self}}" Stretch="Uniform" Width="15"/></MenuItem.Icon></MenuItem>
+              <MenuItem Header="{local:T 'Remove all guides'}" Tag="NoGuides"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xE74D;"/></MenuItem.Icon></MenuItem>
             </ContextMenu>
           </Button.ContextMenu>
           <StackPanel Orientation="Horizontal"><Path Style="{StaticResource IconPath}" Data="{StaticResource LeftLines}" VerticalAlignment="Center"/><TextBlock Style="{StaticResource Chevron}"/></StackPanel>
@@ -207,6 +181,7 @@
           <Button.ContextMenu>
             <ContextMenu FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}">
               <MenuItem Header="{local:T 'Share'}" Click="Share_Click"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xE72D;"/></MenuItem.Icon></MenuItem>
+              <MenuItem Header="{local:T 'Pin to the screen'}" Click="Pin_Click"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xE718;"/></MenuItem.Icon></MenuItem>
               <MenuItem Header="{local:T 'Print'}" Click="Print_Click" InputGestureText="{local:Keys 'Ctrl+P'}"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xE749;"/></MenuItem.Icon></MenuItem>
               <MenuItem Header="{local:T 'Search with Google Lens (copies the picture; paste it on the page)'}" Click="Search_Click"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xF6FA;"/></MenuItem.Icon></MenuItem>
             </ContextMenu>
@@ -273,6 +248,9 @@
               <TextBlock Text="1" FontFamily="Segoe UI" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
             </Grid>
           </RadioButton>
+          <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:Tool.Redact}" ToolTip="{local:T 'Redact: hide private parts', Keys='R'}">
+            <Path Data="{StaticResource RedactBars}" FlowDirection="LeftToRight" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+          </RadioButton>
           <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:Tool.Zoom}" Content="&#xE71E;" ToolTip="{local:T 'Magnifier ({0}). Right-click zooms out', Keys='Z'}"/>
         </StackPanel>
       </ScrollViewer>
@@ -319,16 +297,18 @@
           </DockPanel>
           <UniformGrid x:Name="Palette" Columns="10" Margin="0,8,0,0"/>
 
-          <DockPanel Margin="0,12,0,0">
-            <TextBlock x:Name="SizeText" DockPanel.Dock="Right" Style="{StaticResource Small}"/>
-            <TextBlock Text="{local:T 'Size'}" Style="{StaticResource Small}"/>
-          </DockPanel>
-          <Slider x:Name="SizeSlider" Minimum="1" Maximum="100" Value="5" IsMoveToPointEnabled="True" ValueChanged="Stroke_Changed" AutomationProperties.Name="{local:T 'Size'}"/>
-          <DockPanel>
-            <TextBlock x:Name="OpacityText" DockPanel.Dock="Right" Style="{StaticResource Small}"/>
-            <TextBlock Text="{local:T 'Opacity'}" Style="{StaticResource Small}"/>
-          </DockPanel>
-          <Slider x:Name="OpacitySlider" Minimum="5" Maximum="100" Value="100" IsMoveToPointEnabled="True" ValueChanged="Stroke_Changed" AutomationProperties.Name="{local:T 'Opacity'}"/>
+          <StackPanel x:Name="StrokeOptions">
+            <DockPanel Margin="0,12,0,0">
+              <TextBlock x:Name="SizeText" DockPanel.Dock="Right" Style="{StaticResource Small}"/>
+              <TextBlock Text="{local:T 'Size'}" Style="{StaticResource Small}"/>
+            </DockPanel>
+            <Slider x:Name="SizeSlider" Minimum="1" Maximum="100" Value="5" IsMoveToPointEnabled="True" ValueChanged="Stroke_Changed" AutomationProperties.Name="{local:T 'Size'}"/>
+            <DockPanel>
+              <TextBlock x:Name="OpacityText" DockPanel.Dock="Right" Style="{StaticResource Small}"/>
+              <TextBlock Text="{local:T 'Opacity'}" Style="{StaticResource Small}"/>
+            </DockPanel>
+            <Slider x:Name="OpacitySlider" Minimum="5" Maximum="100" Value="100" IsMoveToPointEnabled="True" ValueChanged="Stroke_Changed" AutomationProperties.Name="{local:T 'Opacity'}"/>
+          </StackPanel>
 
           <StackPanel x:Name="ShapeOptions">
             <TextBlock Text="{local:T 'Shape'}" Style="{StaticResource Heading}"/>
@@ -350,6 +330,15 @@
             </StackPanel>
           </StackPanel>
 
+          <StackPanel x:Name="RedactOptions">
+            <TextBlock Text="{local:T 'Redact'}" Style="{StaticResource Heading}"/>
+            <StackPanel x:Name="Covers" ButtonBase.Click="Cover_Click">
+              <RadioButton Content="{local:T 'Solid color'}" Tag="{x:Static local:Cover.Solid}" HorizontalAlignment="Stretch" IsChecked="True"/>
+              <RadioButton Content="{local:T 'Pixelate'}" Tag="{x:Static local:Cover.Pixelate}" HorizontalAlignment="Stretch"/>
+              <RadioButton Content="{local:T 'Blur'}" Tag="{x:Static local:Cover.Blur}" HorizontalAlignment="Stretch"/>
+            </StackPanel>
+            <TextBlock Text="{local:T 'Solid is the safe choice. Text that is pixelated or blurred can sometimes be recovered.'}" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+          </StackPanel>
           <StackPanel x:Name="NumberOptions">
             <TextBlock Text="{local:T 'Numbered dots'}" Style="{StaticResource Heading}"/>
             <TextBlock Text="{local:T 'Next label'}" Style="{StaticResource Small}" Margin="0,0,0,4"/>

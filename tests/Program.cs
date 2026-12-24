@@ -40,13 +40,14 @@ static class Tests
     public static int Run(string? shots, string[]? only)
     {
         Shots = shots;
+        Motion.Forced = false;
         // A plain Application: SnipPro's own App would register the hotkey and tray icon.
         var app = new Application { ThemeMode = ThemeMode.Light, ShutdownMode = ShutdownMode.OnExplicitShutdown, Resources = new ResourceDictionary { Source = new Uri("/SnipPro;component/Styles.xaml", UriKind.Relative) } };
         foreach (var (name, test) in new (string, Action)[]
         {
             ("boxes", Boxes), ("toolbars", Toolbars), ("fill", Fill), ("eraser", Eraser), ("marks", Marks), ("shapes", AllShapes),
             ("undo", UndoRedo), ("picture", WholePicture), ("turning", Turning), ("layers", Layers), ("filling", Filling), ("canvas", CanvasPieces), ("elements", Elements),
-            ("together", Together), ("groups", Groups), ("order", Order), ("snapping", Snapping), ("guides", Guides), ("panel", Panel), ("snip bar", SnipBar), ("angles", Angles), ("breaks", LineBreaks), ("areas", Areas), ("edges", CanvasEdges), ("pasting", Pasting), ("instant", Instant), ("numbers", Numbers), ("collage", Collage), ("files", Files), ("projects", Projects), ("overlay", Overlay), ("overlay drawings", OverlayDrawings), ("pieces", Pieces),
+            ("together", Together), ("groups", Groups), ("order", Order), ("snapping", Snapping), ("guides", Guides), ("panel", Panel), ("snip bar", SnipBar), ("last area", LastArea), ("angles", Angles), ("breaks", LineBreaks), ("areas", Areas), ("edges", CanvasEdges), ("pasting", Pasting), ("instant", Instant), ("numbers", Numbers), ("collage", Collage), ("files", Files), ("projects", Projects), ("overlay", Overlay), ("overlay drawings", OverlayDrawings), ("pieces", Pieces), ("cards", Cards), ("handed out", HandedOut), ("settings", Settings), ("pins", Pins), ("redact", Redact),
             ("stitching", Stitching), ("ocr", Ocr), ("recording", Recording), ("print key", PrintKey), ("shortcut", ChosenKeys), ("translations", Translations), ("every text", EveryText), ("languages", Languages), ("fonts", ReadableFonts), ("right to left", RightToLeft),
         })
             try { if (only == null || only.Contains(name)) test(); }
@@ -1205,18 +1206,18 @@ static class Tests
         MenuItem Item(string button, string tag) => ((Button)editor.FindName(button)).ContextMenu.Items.OfType<MenuItem>().First(i => (string)i.Tag == tag);
         string Shown() => string.Join(" ", ((Button)editor.FindName("ModeButton")).ContextMenu.Items.OfType<MenuItem>().Where(i => i.Visibility == Visibility.Visible).Where(i => i.Tag != null).Select(i => i.Tag + (i.IsChecked ? "*" : "")));
         string icon = ((TextBlock)editor.FindName("ModeIcon")).Text;
-        Same(Shown(), "Rectangle* Window Screen Freeform Several", "what can be snipped");
+        Same(Shown(), "Rectangle* Window Screen Freeform Several Last", "what can be snipped");
         Press(Item("ModeButton", "Freeform"));
-        Same(Shown(), "Rectangle Window Screen Freeform* Several", "freeform");
+        Same(Shown(), "Rectangle Window Screen Freeform* Several Last", "freeform");
         Check(((TextBlock)editor.FindName("ModeIcon")).Text != icon, "the button shows the choice");
         Press((ButtonBase)editor.FindName("VideoButton"));
-        Same(Shown(), "Rectangle* Window Screen", "videos are always rectangles");
+        Same(Shown(), "Rectangle* Window Screen Last", "videos are always rectangles");
         Press(Item("DelayButton", "5"));
         Same((((TextBlock)editor.FindName("DelayText")).Text, ((UIElement)editor.FindName("NoDelay")).Visibility), ("5 s", Visibility.Collapsed), "the button shows the delay");
         Check(((RadioButton)new EditorWindow().FindName("VideoButton")).IsChecked == true, "another window starts with the same choices");
         Press((ButtonBase)editor.FindName("PhotoButton"));
         Press(Item("DelayButton", "0"));
-        Same((Shown(), ((TextBlock)editor.FindName("DelayText")).Visibility), ("Rectangle* Window Screen Freeform Several", Visibility.Collapsed), "back to pictures at once");
+        Same((Shown(), ((TextBlock)editor.FindName("DelayText")).Visibility), ("Rectangle* Window Screen Freeform Several Last", Visibility.Collapsed), "back to pictures at once");
 
         var overlay = new OverlayWindow(Noise(600, 400), new Int32Rect(0, 0, 600, 400), [], SnipMode.Rectangle, canAdd: true, record: true);
         LayOut((FrameworkElement)overlay.Content, new Size(600, 400));
@@ -1233,6 +1234,49 @@ static class Tests
         overlay.RecordRequested += a => area = a;
         Press(start);
         Same(area, new Int32Rect(50, 60, 300, 200), "the picked area is recorded");
+    }
+
+    static void LastArea()
+    {
+        // Two monitors, the right one lower. The bottom left and top right corners of the desktop belong to none.
+        Rect full = new(0, 0, 3840, 1400), left = new(0, 0, 1920, 1080), right = new(1920, 320, 1920, 1080);
+        Rect Again(double x, double y, double w, double h, params Rect[] monitors) => OverlayWindow.Again(new Rect(x, y, w, h), monitors.Aggregate(Rect.Union), monitors);
+        Same(Again(100, 200, 300, 150, left, right), new Rect(100, 200, 300, 150), "the same place");
+        Same(Again(1800, 500, 300, 150, left, right), new Rect(1800, 500, 300, 150), "also across two monitors");
+        Same(Again(0, 0, 3840, 1400, left, right), full, "and all of them");
+        Same(Again(2500, 700, 300, 150, left), new Rect(1620, 700, 300, 150), "without its monitor it moves to the one that is left, with its size");
+        Same(Again(-900, 100, 300, 150, left), new Rect(0, 100, 300, 150), "from the left side too");
+        Same(Again(2500, 700, 2500, 1300, left), left, "and shrinks only when there is no room");
+        Same(Again(100, 1200, 300, 150, left, right), new Rect(100, 930, 300, 150), "out of a corner that no monitor shows");
+        Check(OverlayWindow.Again(new Rect(9000, 9000, 50, 50), new Rect(0, 0, 600, 400), []) == new Rect(550, 350, 50, 50), "or into the desktop when no monitor is known");
+
+        // On the overlay, on a desktop that begins left of the first monitor.
+        var desktop = new Int32Rect(-200, -100, 600, 400);
+        OverlayWindow Open(Int32Rect? last, bool record = false) => new(Noise(600, 400), desktop, [], SnipMode.Rectangle, canAdd: true, record: record, last: last);
+        RadioButton Button(OverlayWindow window) => ((StackPanel)window.FindName("Modes")).Children.OfType<RadioButton>().Single(b => (SnipMode)b.Tag == SnipMode.Last);
+        Same((Button(Open(null)).Visibility, Button(Open(new Int32Rect(1, 2, 30, 40))).Visibility, Button(Open(new Int32Rect(1, 2, 30, 40), record: true)).Visibility), (Visibility.Collapsed, Visibility.Visible, Visibility.Visible), "the button is there once there is an area, also for videos");
+        var first = Open(null);
+        first.Press(new Point(250, 150)); first.MoveTo(new Point(349, 209)); first.Release();
+        Check(first.Taken == null, "a picked area alone is not remembered");
+        IReadOnlyList<Layer>? parts = null;
+        first.AddRequested += p => parts = p;
+        Press((Button)first.FindName("AddButton"));
+        Same(first.Taken, new Int32Rect(50, 50, 100, 60), "a taken one is, where it was on the screen");
+        var second = Open(first.Taken);
+        Button(second).IsChecked = true;
+        var picture = second.Compose();
+        Same((picture.Width, picture.Height), (100, 60), "one click picks it again");
+        Check(Imaging.Pixels(picture.Flatten()).SequenceEqual(Imaging.Pixels(Imaging.Crop(Noise(600, 400), new Int32Rect(250, 150, 100, 60)))), "the very same pixels");
+        Check(((RadioButton)((StackPanel)second.FindName("Modes")).Children[0]).IsChecked == true && Button(second).IsChecked == false, "and goes on as a rectangle, so it can be picked again");
+        second.Press(new Point(300, 180)); second.MoveTo(new Point(310, 185)); second.Release();
+        Press((Button)second.FindName("AddButton"));
+        Same(second.Taken, new Int32Rect(60, 55, 100, 60), "moved, the new place counts");
+
+        var free = new OverlayWindow(Noise(600, 400), desktop, [], SnipMode.Rectangle, canAdd: true);
+        ((RadioButton)((StackPanel)free.FindName("Modes")).Children[3]).IsChecked = true;
+        free.Press(new Point(50, 50)); free.MoveTo(new Point(150, 50)); free.MoveTo(new Point(100, 150)); free.Release();
+        Press((Button)free.FindName("AddButton"));
+        Check(parts != null && free.Taken == null, "a freeform snip has no rectangle to repeat");
     }
 
     static void Numbers()
@@ -1653,7 +1697,7 @@ static class Tests
             foreach (System.Text.RegularExpressions.Match match in literal.Matches(File.ReadAllText(file)))
                 foreach (System.Text.RegularExpressions.Capture text in match.Groups["text"].Captures) Check(keys.Contains(text.Value), $"{Path.GetFileName(file)}: \"{text.Value}\" is not translated");
         var names = Enum.GetValues<ShapeKind>().Select(Shapes.Name).Concat(EditorWindow.PaletteColors.Select(c => c.Name)).Concat(OverlayWindow.QuickNames)
-            .Concat(new[] { Tool.Pencil, Tool.Brush, Tool.Calligraphy, Tool.Highlighter, Tool.Airbrush, Tool.Fill }.Select(t => t.ToString())).Concat(["Background", "Layer", "Area", "Cutout", "Picture", "Snip", "Group"]);
+            .Concat(new[] { Tool.Pencil, Tool.Brush, Tool.Calligraphy, Tool.Highlighter, Tool.Airbrush, Tool.Fill, Tool.Redact }.Select(t => t.ToString())).Concat(["Background", "Layer", "Area", "Cutout", "Picture", "Snip", "Group"]);
         foreach (var name in names) Check(keys.Contains(name), $"the name \"{name}\" is not translated");
         Same(OverlayWindow.QuickNames.Length, OverlayWindow.QuickColors.Length, "each quick color has a name");
     }
@@ -1685,7 +1729,7 @@ static class Tests
 
     static void ShowOptions(EditorWindow editor, params string[] shown)
     {
-        foreach (var name in new[] { "ShapeOptions", "TextOptions", "NumberOptions" }) ((UIElement)editor.FindName(name)).Visibility = shown.Contains(name) ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var name in new[] { "ShapeOptions", "TextOptions", "NumberOptions", "RedactOptions" }) ((UIElement)editor.FindName(name)).Visibility = shown.Contains(name) ? Visibility.Visible : Visibility.Collapsed;
         LayOut((FrameworkElement)editor.Content, new Size(editor.MinWidth - 16, editor.MinHeight - 39));
     }
 
@@ -1699,13 +1743,19 @@ static class Tests
         paper.Doc.Add(new Mark { Tool = Tool.Shape, Points = [new Point(5, 5), new Point(90, 60)] });
         paper.Doc.Add(new Mark { Tool = Tool.Number, Text = "1", Points = [new Point(50, 50), new Point(80, 80)] });
         paper.Pick(1);
-        ShowOptions(editor, "ShapeOptions", "TextOptions", "NumberOptions");
+        ShowOptions(editor, "ShapeOptions", "TextOptions", "NumberOptions", "RedactOptions");
 
-        var overlay = new OverlayWindow(Imaging.Render(1152, 648, _ => { }), new Int32Rect(0, 0, 1152, 648), [], SnipMode.Rectangle, canAdd: true);
-        overlay.Select(new Rect(200, 60, 500, 420));
-        overlay.SetTool(Tool.Number);
-        foreach (var name in new[] { "ModeBar", "DoneButton" }) ((UIElement)overlay.FindName(name)).Visibility = Visibility.Visible;
-        LayOut((FrameworkElement)overlay.Content, new Size(1152, 648));
+        // Each of these tools opens the panel with options of its own.
+        OverlayWindow Snipping(Tool tool)
+        {
+            var overlay = new OverlayWindow(Imaging.Render(1152, 648, _ => { }), new Int32Rect(0, 0, 1152, 648), [], SnipMode.Rectangle, canAdd: true);
+            overlay.Select(new Rect(200, 60, 500, 420));
+            overlay.SetTool(tool);
+            foreach (var name in new[] { "ModeBar", "DoneButton" }) ((UIElement)overlay.FindName(name)).Visibility = Visibility.Visible;
+            LayOut((FrameworkElement)overlay.Content, new Size(1152, 648));
+            return overlay;
+        }
+        var overlay = Snipping(Tool.Number);
 
         var dialog = new ResizeDialog(100, 0);
         ((TextBox)dialog.FindName("WidthBox")).Text = "x";
@@ -1714,7 +1764,14 @@ static class Tests
         var keys = new ShortcutDialog(new Shortcut(System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Shift, System.Windows.Input.Key.Snapshot), _ => false);
         Press((Button)keys.FindName("SaveButton"));
         LayOut((FrameworkElement)keys.Content, new Size(380, 400));
-        return (editor, overlay, [dialog, keys]);
+        var cards = new CardWindow();
+        cards.Put(new PaintDocument(Noise(300, 200)));
+        LayOut((FrameworkElement)cards.Content, new Size(cards.Width, 600));
+        var settings = new SettingsWindow();
+        LayOut((FrameworkElement)settings.Content, new Size(settings.Width - 16, 620));
+        var pin = new PinWindow(new PaintDocument(Noise(300, 200)));
+        LayOut((FrameworkElement)pin.Content, new Size(340, 240));
+        return (editor, overlay, [dialog, keys, cards, settings, pin, Snipping(Tool.Redact)]);
     }
 
     /// <summary>With a made-up language that puts brackets around all it knows, any text without brackets was forgotten.</summary>
@@ -1755,7 +1812,7 @@ static class Tests
         {
             Lang.Use(code);
             var (editor, overlay, dialogs) = OpenWindows();
-            foreach (var (window, options) in new (Window, string)[] { (editor, "ShapeOptions"), (editor, "TextOptions"), (editor, "NumberOptions"), (overlay, "") }.Concat(dialogs.Select(d => (d, ""))))
+            foreach (var (window, options) in new (Window, string)[] { (editor, "ShapeOptions"), (editor, "TextOptions"), (editor, "NumberOptions"), (editor, "RedactOptions"), (overlay, "") }.Concat(dialogs.Select(d => (d, ""))))
             {
                 if (options != "") ShowOptions(editor, options);
                 foreach (var item in Tree((DependencyObject)window.Content).OfType<FrameworkElement>().Where(e => e is TextBlock { Text.Length: > 0, TextTrimming: TextTrimming.None } or AccessText or ButtonBase))
@@ -1864,6 +1921,10 @@ static class Tests
             foreach (var icon in Tree(window).OfType<System.Windows.Shapes.Path>().Where(p => p.TemplatedParent == null && window == editor)) Same(icon.FlowDirection, FlowDirection.LeftToRight, "icons are not mirrored");
         }
         Same(((FrameworkElement)editor.Content).FlowDirection, FlowDirection.RightToLeft, "the editor is mirrored");
+        ((StackPanel)editor.FindName("Tools")).Children.OfType<RadioButton>().First(b => (Tool)b.Tag == Tool.Redact).IsChecked = true;
+        LayOut((FrameworkElement)editor.Content, new Size(1280, 820));
+        // The style of Windows would put them on the wrong side.
+        foreach (var choice in ((StackPanel)editor.FindName("Covers")).Children.OfType<RadioButton>()) Same(VisualTreeHelper.GetOffset(choice).X, 0.0, $"{choice.Content} starts where the line starts");
         Same(((FrameworkElement)editor.FindName("Paper")).FlowDirection, FlowDirection.LeftToRight, "but not the picture");
         Same(((FrameworkElement)overlay.FindName("Surface")).FlowDirection, FlowDirection.LeftToRight, "nor the frozen screen");
         Check(((TextBlock)editor.FindName("SizeStatus")).Text.StartsWith('\u200E'), "sizes keep width before height");
@@ -1875,6 +1936,431 @@ static class Tests
         Rect Ink(Mark mark) => Imaging.Trim(Imaging.Render(400, 120, mark.Draw)) is { } ink ? new Rect(ink.At.X, ink.At.Y, ink.Image.PixelWidth, ink.Image.PixelHeight) : Rect.Empty;
         Check(!Ink(stop).IsEmpty && Rect.Inflate(stop.Bounds, 2, 2).Contains(Ink(stop)), $"Persian text {Ink(stop)} stays in its box {stop.Bounds}");
         Check(Math.Abs(stop.Bounds.Right - Ink(stop).Right - (plain.Bounds.Right - Ink(plain).Right)) < 1.5, "the first word stays at the right edge, so the full stop went to the left");
+    }
+
+    /// <summary>Lets the program run on for a while.</summary>
+    static void Wait(double time)
+    {
+        var frame = new System.Windows.Threading.DispatcherFrame();
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(time) };
+        timer.Tick += (_, _) => { timer.Stop(); frame.Continue = false; };
+        timer.Start();
+        System.Windows.Threading.Dispatcher.PushFrame(frame);
+    }
+
+    static void Cards()
+    {
+        foreach (var (spring, least, most) in new[] { (Motion.Lively, 1.03, 1.06), (Motion.Calm, 1.001, 1.02) })
+        {
+            var way = Enumerable.Range(0, 101).Select(i => spring.Ease(i / 100.0)).ToList();
+            Same((way[0], way[100]), (0.0, 1.0), "a spring goes from start to end");
+            Check(way.Max() > least && way.Max() < most, $"it goes a little too far: {way.Max()}");
+            Check(Math.Abs(way[99] - 1) < 0.005, $"it does not jump at the end: {way[99]}");
+        }
+
+        var cards = new CardWindow();
+        Check(!cards.CanBringBack, "nothing to bring back at first");
+        var pictures = Enumerable.Range(1, 4).Select(i => new PaintDocument(Noise(100 * i, 80))).ToList();
+        foreach (var picture in pictures) cards.Put(picture);
+        string Widths() => string.Join(" ", cards.Cards.Select(c => c.Picture.Width));
+        Same(Widths(), "400 300 200", "the newest card is on top, the oldest went when there was no more room");
+        cards.Cards.ElementAt(1).Press(System.Windows.Input.Key.Delete, 0);
+        Same(Widths(), "400 200", "Del closes a card");
+        Check(cards.Cards.All(c => c.RenderTransform.Value.IsIdentity), "the others are in their places");
+
+        cards.HideCards();
+        Check(cards.AreHidden && cards.Cards.Count() == 2, "hidden cards are kept");
+        cards.ShowAgain();
+        Check(!cards.AreHidden, "and come back");
+
+        var card = cards.Cards.First();
+        card.Say("Saved", keep: true);
+        Check(card.Press(System.Windows.Input.Key.Delete, 0) && Widths() == "400 200", "no keys while it says something");
+        Wait(Motion.Message + 200);
+        Same(Widths(), "400 200", "a card can be kept after its message");
+        card.Say("Saved", keep: false);
+        Wait(Motion.Message + 200);
+        Same(Widths(), "200", "otherwise it goes");
+        cards.Cards.First().Leave();
+        Check(cards.CanBringBack && !cards.Cards.Any(), "the last one can be brought back");
+
+        // The last card may go by itself while the cards are hidden.
+        cards.Put(pictures[0]);
+        cards.HideCards();
+        cards.Cards.First().Leave();
+        cards.Put(pictures[1]);
+        var stack = (FrameworkElement)((Panel)cards.Content).Children[0];
+        Check(!cards.AreHidden && stack.Visibility == Visibility.Visible && stack.RenderTransform.Value.IsIdentity, "the next one is in sight");
+    }
+
+    /// <summary>Nothing of what lies below a redacted area may come out, whichever way a picture leaves.</summary>
+    static void Redact()
+    {
+        const int Black = unchecked((int)0xFF000000);
+        var secret = Noise(200, 160);
+        Mark Area(Cover cover, double x, double y, double right, double bottom) => Mark.Redaction(cover, new Point(x, y)).With(m => m.Points[1] = new Point(right, bottom));
+        static int[] Inside(BitmapSource image, Int32Rect r) => Imaging.Pixels(Imaging.Crop(image, r));
+        // Rare colors of the noise, so one of them in a picture means that something came through.
+        bool Shows(BitmapSource image, Int32Rect r) => Inside(image, r).Intersect(Inside(secret, r)).Count() > 2;
+        var hidden = new Int32Rect(20, 30, 71, 51);
+
+        // Solid, with everything set to see-through that can be.
+        var doc = new PaintDocument(secret);
+        doc.Add(Area(Cover.Solid, 20.4, 30.6, 90.2, 80.3).With(m => (m.Opacity, m.Color) = (0.3, Color.FromArgb(40, 0, 0, 0))));
+        doc.SetOpacity(0.5);
+        Check(Inside(doc.Flatten(), hidden).All(p => p == Black), "a solid area is plain up to its edges, whatever the opacities say");
+        Check(At(doc.Flatten(), 19, 50) == At(secret, 19, 50) && At(doc.Flatten(), 91, 50) == At(secret, 91, 50), "and no larger than whole pixels");
+        doc.Change(1, doc.Layers[1].Mark!.Rotated(30, new Point(55, 55)));
+        bool Plain(Mark area)
+        {
+            var flat = Imaging.Pixels(doc.Flatten());
+            var within = Enumerable.Range(0, flat.Length).Where(i => area.Frame.Contains(Mark.Spin(new Point(i % doc.Width + .5, i / doc.Width + .5), -area.Angle, Mark.Middle(area.Frame)))).ToList();
+            return within.Count > 3000 && within.All(i => flat[i] == Black);
+        }
+        Check(doc.Layers[1].Mark!.Angle != 0 && Plain(doc.Layers[1].Mark!), "also when it is turned");
+        doc.Scale(300, 240);
+        Check(Plain(doc.Layers[1].Mark!), "and when the picture gets another size");
+        doc.Rotate(20, Colors.White);
+        Check(Plain(doc.Layers[1].Mark!), "or is turned as a whole");
+        var last = doc.Layers[1].Mark!;
+        doc.MergeDown();
+        Check(doc.Layers.Count == 1 && Plain(last), "merging makes it part of the background");
+
+        // Pixelated and blurred, also on a picture that is see-through.
+        foreach (var cover in new[] { Cover.Pixelate, Cover.Blur })
+            foreach (bool clear in new[] { false, true })
+            {
+                doc = new PaintDocument(clear ? Imaging.Render(200, 160, dc => { dc.PushOpacity(0.5); dc.DrawImage(secret, new Rect(0, 0, 200, 160)); }) : secret);
+                doc.Add(Area(cover, 20.4, 30.6, 90.2, 80.3));
+                var seen = Inside(doc.Flatten(), hidden);
+                Check(seen.All(p => p >>> 24 == 255), $"{cover} lets nothing through{(clear ? " on a see-through picture" : "")}");
+                Check(!Shows(doc.Flatten(), hidden) && (cover == Cover.Blur || seen.Distinct().Count() <= 5 * 4), $"{cover} leaves a few mixed colors: {seen.Distinct().Count()}");
+                Check(seen.Average(p => p & 255) is > 100 and < 220, $"which are the average of what is below: {seen.Average(p => p & 255):0}");
+            }
+        // It follows what is below it.
+        doc = PaintDocument.Blank(200, 160);
+        doc.Add(new Mark { Tool = Tool.Shape, Shape = ShapeKind.Rectangle, Outline = false, Fill = Colors.Red, Color = Colors.Red, Points = [new Point(0, 0), new Point(100, 160)] });
+        doc.Add(Area(Cover.Pixelate, 20, 20, 80, 80));
+        Same(At(doc.Flatten(), 50, 50), Red, "it takes its colors from below");
+        doc.Change(1, doc.Layers[1].Mark!.With(m => m.Fill = Colors.Blue));
+        Same(At(doc.Flatten(), 50, 50), Blue, "and follows a change there");
+        doc.ActiveIndex = 2;
+        for (int i = 0; i < 40; i++) doc.DuplicateLayer();
+        Same(At(doc.Flatten(), 50, 50), Blue, "forty on top of each other are no trouble");
+
+        // Copying a picked picture that an area lies on.
+        var paper = new CanvasView { Doc = PaintDocument.Blank(300, 260), Tool = Tool.Move };
+        paper.Doc.Add(Mark.Picture(secret, default));
+        paper.Doc.Add(Area(Cover.Solid, 20, 30, 91, 81));
+        paper.Pick(1);
+        Check(paper.Copy() is { PixelWidth: 200, PixelHeight: 160 } copied && !Shows(copied, hidden) && At(copied, 5, 5) == At(secret, 5, 5), "a picked picture is copied with the area on it");
+        Check(paper.CopyElements() == null, "and only as a picture, because its elements could be taken apart");
+        paper.Pick(2);
+        Check(paper.CopyElements() != null, "the area alone stays an element");
+        paper.Tool = Tool.Eraser;
+        paper.Press(new Point(50, 50)); paper.MoveTo(new Point(80, 70)); paper.Release();
+        Check(paper.Doc.Layers[2].Mark!.IsCover && !Shows(paper.Doc.Flatten(), hidden), "the eraser does not touch it");
+
+        // Taking a selected area away, which holds what lies under the redacted one.
+        foreach (var cover in Enum.GetValues<Cover>())
+        {
+            paper = new CanvasView { Doc = new PaintDocument(secret), Tool = Tool.Move };
+            paper.Doc.Add(Area(cover, 20, 30, 91, 81));
+            paper.Tool = Tool.Select;
+            paper.Press(new Point(10, 25)); paper.MoveTo(new Point(70, 70)); paper.Release();
+            paper.Press(new Point(40, 50)); paper.MoveTo(new Point(140, 120)); paper.Release();
+            paper.Commit();
+            var taken = paper.Doc.Layers[^1].Mark!;
+            // Moved by 100 and 70, so the covered part begins at 120, 100.
+            var there = Inside(paper.Doc.Flatten(), new Int32Rect(120, 100, 50, 40));
+            Check(taken.IsPicture && there.Intersect(Inside(secret, new Int32Rect(20, 30, 50, 40))).Count() <= 2, $"a dragged area keeps what it shows ({cover})");
+            Check(At(paper.Doc.Flatten(), 112, 97) == At(secret, 12, 27) && paper.Doc.HasCovers, "and the rest of it moves as always");
+            paper = new CanvasView { Doc = new PaintDocument(secret), Tool = Tool.Move };
+            paper.Doc.Add(Area(cover, 20, 30, 91, 81));
+            paper.Tool = Tool.Select;
+            paper.Press(new Point(30, 40)); paper.MoveTo(new Point(60, 60)); paper.Release();
+            paper.Delete();
+            Check(paper.Doc.HasCovers && paper.Doc.HidesContent, "emptying a part below it does not make it an ordinary picture");
+        }
+
+        // Projects.
+        static string Json(PaintDocument picture)
+        {
+            using var zip = new System.IO.Compression.ZipArchive(ProjectFile.Pack(picture));
+            using var reader = new StreamReader(zip.GetEntry("picture.json")!.Open());
+            return reader.ReadToEnd();
+        }
+        doc = new PaintDocument(secret);
+        Check(Json(doc).Contains("\"Version\": 1"), "projects without redacted areas still open in older copies");
+        doc.Add(Mark.Picture(secret, default));
+        doc.SetVisible(1, false);
+        doc.Add(new Mark { Tool = Tool.Text, Text = "Password", Color = Colors.Red, Font = new TextStyle("Segoe UI", 16), Points = [new Point(25, 40)] });
+        doc.Add(new Mark { Tool = Tool.Text, Text = "Beside", Color = Colors.Red, Font = new TextStyle("Segoe UI", 16), Points = [new Point(120, 110)] });
+        Check(!doc.HidesContent, "nothing is hidden yet");
+        doc.Add(Area(Cover.Solid, 20, 30, 91, 81));
+        doc.Add(Area(Cover.Pixelate, 120, 20, 180, 80));
+        Check(doc.HidesContent && Json(doc).Contains("\"Version\": 2") && Json(doc).Contains("Password"), "a project holds what is below, and says so");
+        var look = Imaging.Pixels(doc.Flatten());
+        doc.MakePermanent();
+        Check(!doc.HidesContent, "made permanent, there is nothing left below");
+        Check(Imaging.Pixels(doc.Flatten()).Zip(look).All(p => Enumerable.Range(0, 4).All(c => Math.Abs((p.First >>> c * 8 & 255) - (p.Second >>> c * 8 & 255)) <= 2)), "and it looks the same");
+        var back = ProjectFile.Unpack(ProjectFile.Pack(doc));
+        Check(!Json(doc).Contains("Password") && Json(doc).Contains("Beside"), "the covered text is gone, the one beside it is still a text");
+        for (int i = 0; i < back.Layers.Count; i++)
+            if (back.Layers[i].Mark is not { IsCover: true })
+                Check(!Shows(back.PixelsOf(i), hidden) && !Shows(back.PixelsOf(i), new Int32Rect(120, 20, 60, 60)), $"layer {i} ({back.Layers[i].Name}) holds nothing of it");
+        Check(back.Layers.Any(l => l is { Visible: false, Mark.Image: not null }) && back.Layers.Any(l => l.Mark is { IsCover: true }), "hidden layers and solid areas stay");
+        doc.Undo();
+        Check(doc.HidesContent && Json(doc).Contains("Password"), "one step takes it back");
+        doc.MakePermanent();
+        doc.SetVisible(doc.Layers.Count - 2, false);
+        Check(!doc.HasCovers, "an area in a hidden layer hides nothing");
+        // The only secret lies in a hidden layer, and a text is covered in part only.
+        doc = PaintDocument.Blank(200, 160);
+        doc.Add(Mark.Picture(secret, default));
+        doc.SetVisible(1, false);
+        doc.Add(Area(Cover.Solid, 20, 30, 91, 81));
+        Check(doc.HidesContent, "a hidden layer below an area counts too");
+        doc.ActiveIndex = 1;
+        doc.DeleteLayer();
+        Check(!doc.HidesContent, "plain paper does not");
+        doc.Add(new Mark { Tool = Tool.Text, Text = "Confidential", Color = Colors.Red, Font = new TextStyle("Segoe UI", 16), Points = [new Point(70, 40)] }, at: 1);
+        Check(doc.Layers[1].Name.Contains("Confidential") && doc.HidesContent, "a text is named after what it says");
+        doc.MakePermanent();
+        Check(doc.Layers.Count == 3 && doc.Layers[1].Mark is { Image: not null, IsText: false } && !Json(doc).Contains("Confidential"), "covered in part, it leaves neither its words nor its name");
+        // Words that outlive their text, as the name of a layer.
+        Mark Words(double x, double y) => new() { Tool = Tool.Text, Text = "Confidential", Color = Colors.Red, Font = new TextStyle("Segoe UI", 16), Points = [new Point(x, y)] };
+        paper = new CanvasView { Doc = PaintDocument.Blank(300, 200), Tool = Tool.Eraser, StrokeSize = 6 };
+        paper.Doc.Add(Words(70, 40));
+        paper.Press(new Point(150, 50)); paper.MoveTo(new Point(152, 52)); paper.Release();
+        paper.Doc.Add(Area(Cover.Solid, 60, 30, 110, 80));
+        Check(paper.Doc.Layers[1] is { Name: "Confidential", Mark.IsText: false }, "a partly erased text keeps its name");
+        paper.Doc.MakePermanent();
+        Check(paper.Doc.Layers.Count == 3 && !Json(paper.Doc).Contains("Confidential"), "but not when it was redacted");
+        foreach (bool below in new[] { false, true })
+        {
+            doc = PaintDocument.Blank(300, 200);
+            if (below) doc.AddLayer();
+            doc.Add(Words(20, 20), at: 1);
+            doc.Add(Area(Cover.Solid, 10, 10, 150, 60));
+            doc.Select([.. Enumerable.Range(1, doc.Layers.Count - 1)]);
+            doc.MergeDown();
+            Check(doc.Layers.Count == 2 && !Json(doc).Contains("Confidential"), $"nor when it was merged with the area: {doc.Layers[1].Name}");
+        }
+        // What was cropped away is still in a project.
+        doc = PaintDocument.Blank(300, 200);
+        doc.Add(Words(20, 20));
+        doc.Add(Area(Cover.Solid, 10, 10, 150, 60));
+        doc.Crop(new Int32Rect(0, 100, 300, 100));
+        Check(doc.HidesContent && Json(doc).Contains("Confidential"), "a redacted text beside the paper counts too");
+        doc.MakePermanent();
+        Check(!doc.HidesContent && !Json(doc).Contains("Confidential"), "and can be deleted for good");
+        // Another size, also with other proportions.
+        foreach (var (w, h) in new[] { (600, 400), (451, 300), (97, 65), (600, 200), (150, 200), (300, 400), (300, 100) })
+            foreach (double turn in new[] { 0.0, 30, 100 })
+            {
+                var middle = new Point(150, 100);
+                foreach (var what in new[]
+                {
+                    Words(100, 90), Words(100, 90).Rotated(20, middle), Mark.Picture(PaintDocument.Blank(90, 50).Flatten(), new Point(105, 75)).Rotated(45, middle),
+                    new Mark { Tool = Tool.Brush, Size = 14, Color = Colors.Red, Points = [new Point(110, 100), new Point(190, 100)] },
+                    new Mark { Tool = Tool.Shape, Shape = ShapeKind.Rectangle, Outline = false, Fill = Colors.Red, Color = Colors.Red, Points = [new Point(110, 75), new Point(190, 125)] },
+                })
+                {
+                    doc = new PaintDocument(Imaging.Render(300, 200, dc => dc.DrawRectangle(Brushes.Blue, null, new Rect(0, 0, 300, 200))));
+                    doc.Add(what);
+                    // Just large enough, seen along its own sides.
+                    var ink = Imaging.Trim(Imaging.Render(300, 200, dc => { dc.PushTransform(new RotateTransform(-turn, 150, 100)); what.Draw(dc); }))!.Value;
+                    doc.Add(Area(Cover.Solid, ink.At.X - 1, ink.At.Y - 1, ink.At.X + ink.Image.PixelWidth + 1, ink.At.Y + ink.Image.PixelHeight + 1) is var over && turn != 0 ? over.With(m =>
+                    {
+                        var center = Mark.Spin(Mark.Middle(over.Frame), turn, middle) - Mark.Middle(over.Frame);
+                        (m.Points, m.Angle) = ([.. over.Points.Select(p => p + center)], turn);
+                    }) : over);
+                    int Out() => Imaging.Pixels(doc.Flatten()).Count(p => (p >> 16 & 255) > 60);
+                    Check(Out() == 0, $"covered at first: {what.Describe()} {turn}");
+                    doc.Scale(w, h);
+                    Check(Out() == 0 && doc.HidesContent, $"{what.Describe()} below an area turned by {turn} stays hidden at {w} x {h}: {Out()}");
+                    if (w * 200 == h * 300 && what.IsText) Check(doc.Layers[1].Mark!.IsText, "with the same proportions a text stays a text");
+                }
+            }
+        // Beside the paper, and on a long page where rounding alone is a lot.
+        doc = PaintDocument.Blank(300, 200);
+        doc.Add(Words(-110, 90));
+        doc.Add(Area(Cover.Solid, -112, 88, -8, 115));
+        doc.Scale(30, 200);
+        Check(Imaging.Pixels(doc.Flatten()).All(p => (p & 255) > 200) && doc.HidesContent, "stretching brings nothing back from beside the paper");
+        doc = PaintDocument.Blank(3000, 60);
+        doc.Add(Words(20, 20).With(m => m.Text = string.Concat(Enumerable.Repeat("Confidential ", 32))));
+        var line = Imaging.Trim(doc.PixelsOf(1))!.Value;
+        doc.Add(Area(Cover.Solid, line.At.X - 1, line.At.Y - 1, line.At.X + line.Image.PixelWidth + 1, line.At.Y + line.Image.PixelHeight + 1));
+        foreach (var (w, h) in new[] { (1525, 30), (1475, 30), (1485, 30) })
+        {
+            doc.Scale(w, h);
+            Same(Imaging.Pixels(doc.Flatten()).Count(p => (p >> 16 & 255) - (p & 255) > 60), 0, $"nothing sticks out of a long line at {w} x {h}");
+            doc.Undo();
+        }
+        using (var file = new MemoryStream())
+        {
+            using (var zip = new System.IO.Compression.ZipArchive(file, System.IO.Compression.ZipArchiveMode.Create, true))
+            using (var writer = new StreamWriter(zip.CreateEntry("picture.json").Open())) writer.Write("""{"Version":3,"Layers":[{"Mark":{"Tool":"Later"}}]}""");
+            try { ProjectFile.Unpack(file); Check(false, "a newer project must be refused"); }
+            catch (InvalidDataException e) { Same(e.Message, Lang.T("This project was made by a newer SnipPro."), "a newer project says so"); }
+        }
+
+        // On the frozen screen.
+        var overlay = new OverlayWindow(secret, new Int32Rect(0, 0, 200, 160), [], SnipMode.Rectangle);
+        overlay.Select(new Rect(0, 0, 200, 160));
+        overlay.SetTool(Tool.Redact);
+        void Drag(Point a, Point b) { overlay.Press(a); overlay.MoveTo(b); overlay.Release(); }
+        Drag(new(20, 30), new(91, 81));
+        overlay.Press(new(150, 100)); overlay.Release();
+        Same(overlay.Marks.Count, 1, "a click alone leaves no empty area");
+        Check(overlay.Marks[0] is { IsCover: true, Cover: Cover.Solid } && Inside(overlay.Compose().Flatten(), hidden).All(p => p == Black), "drawn on the overlay it is black at first");
+        overlay.SetTool(ShapeKind.Arrow);
+        Drag(new(100, 100), new(150, 140));
+        Check(overlay.Marks[^1].Color != Colors.Black, "the pen keeps its color");
+    }
+
+    static void Pins()
+    {
+        // Places and sizes, without a window.
+        var work = new Rect(1920, 0, 1920, 1032);
+        Same(PinWindow.First(400, 300, work, 0), new Rect(2680, 366, 400, 300), "a pin starts in the middle at its real size");
+        Same(PinWindow.First(400, 300, work, 2).TopLeft, new Point(2728, 414), "the next ones beside it");
+        foreach (var (w, h) in new[] { (1920, 1080), (1200, 16000), (16000, 20), (3840, 2160) })
+            Check(work.Contains(PinWindow.First(w, h, work, 4)), $"{w} x {h} fits on the screen: {PinWindow.First(w, h, work, 4)}");
+        var spot = PinWindow.Around(new Rect(100, 100, 200, 100), 2, new Point(150, 125));
+        Same(spot, new Rect(50, 75, 400, 200), "the point below the mouse stays");
+        foreach (var (w, h) in new[] { (300, 200), (1, 1), (4, 16000), (16000, 16000), (1200, 16000) })
+        {
+            double least = PinWindow.Limit(0, w, h), most = PinWindow.Limit(99, w, h);
+            Check(least > 0 && least <= most && most <= 5 && Math.Max(w, h) * most <= 30000 && w * most * h * most <= 16.1e6, $"{w} x {h} goes from {least} to {most}");
+        }
+
+        // Pulling an edge or a corner. The pin keeps its proportions, and the other side its place.
+        var square = new Rect(100, 100, 200, 100);
+        Same(PinWindow.Pulled(square, new Vector(1, 0), new Point(300, 150), new Point(400, 900)), (1.5, new Point(100, 150)), "the right side follows the mouse to the right only");
+        Same(PinWindow.Pulled(square, new Vector(-1, -1), new Point(100, 100), new Point(200, 150)), (0.5, new Point(300, 200)), "a corner halfway in halves it");
+        Same(PinWindow.Pulled(square, new Vector(0, 1), new Point(200, 200), new Point(0, 300)), (2.0, new Point(200, 100)), "the lower side twice as far doubles it");
+        Check(PinWindow.Pulled(square, new Vector(1, 1), new Point(300, 200), new Point(0, 0)).Times < 0, "past the other side it would turn over, which the limit prevents");
+
+        var pin = new PinWindow(new PaintDocument(Noise(300, 200)), new Int32Rect(40, 50, 300, 200));
+        Same(pin.Spot, new Rect(40, 50, 300, 200), "a pin from the overlay lies where the snip was");
+        Check(new PinWindow(new PaintDocument(Noise(300, 200)), new Int32Rect(40, 50, 310, 200)).Spot.Location != new Point(40, 50), "but not with another size");
+        LayOut((FrameworkElement)pin.Content, new Size(340, 240));
+        var body = (Panel)pin.Content;
+        // The border reaches 6 out of the picture, which starts at 20.
+        Same((pin.SideAt(new Point(3, 100)), pin.SideAt(new Point(309, 209)), pin.SideAt(new Point(150, 2))), (new Vector(-1, 0), new Vector(1, 1), new Vector(0, -1)), "sides and corners of the border");
+        // As if the pointer were on it.
+        body.Children[1].IsHitTestVisible = true;
+        string Under(double x, double y) => VisualTreeHelper.HitTest(body, new Point(x, y))?.VisualHit is { } hit ? (hit == body.Children[2] ? "edge" : Tree(body.Children[1]).Contains(hit) ? "button" : "picture") : "nothing";
+        Same(string.Join(" ", Under(3, 100), Under(-4, -4), Under(21, 21), Under(279, 21), Under(150, 100), Under(150, 198)), "edge edge button button picture edge", "the border does not cover the buttons");
+        bool Key(System.Windows.Input.Key key, System.Windows.Input.ModifierKeys held = 0) => pin.Press(key, held);
+        Key(System.Windows.Input.Key.Right);
+        Key(System.Windows.Input.Key.Up, System.Windows.Input.ModifierKeys.Shift);
+        Same(pin.Spot.Location, new Point(41, 40), "arrow keys move it");
+        Check(!Key(System.Windows.Input.Key.Left, System.Windows.Input.ModifierKeys.Alt), "not with other keys held");
+        pin.ZoomTo(1.05);
+        pin.ZoomTo(0.95);
+        Same((pin.Zoom, pin.Spot), (1.0, new Rect(41, 40, 300, 200)), "it stops at the actual size on the way, in the same place");
+        foreach (double start in Enumerable.Range(3, 60).Select(i => i / 70.0))
+        {
+            pin.ZoomTo(start);
+            pin.ZoomTo(1);
+            pin.ZoomTo(1.1);
+            if (Math.Abs(pin.Zoom - 1.1) > 1e-9) { Check(false, $"stuck at the actual size after {start}: {pin.Zoom:R}"); break; }
+            pin.ZoomTo(1);
+        }
+        pin.Lock(true);
+        Check(pin.Locked && !Key(System.Windows.Input.Key.Delete), "a locked pin takes no keys");
+        pin.Lock(false);
+        bool closed = false;
+        pin.Closed += (_, _) => closed = true;
+        Check(Key(System.Windows.Input.Key.Delete) && closed, "Del closes it");
+    }
+
+    /// <summary>Each setting works at once and is remembered. Start with Windows is only read here, because it would really be switched.</summary>
+    static void Settings()
+    {
+        var (usual, view) = (Lang.SettingsKey, EditorWindow.View);
+        const string own = @"Software\SnipPro self-check";
+        Lang.SettingsKey = @"HKEY_CURRENT_USER\" + own;
+        try
+        {
+            EditorWindow.View = Aids.All;
+            var (settings, editor, cards) = (new SettingsWindow(), new EditorWindow(), new CardWindow());
+            T Find<T>(string name) => (T)settings.FindName(name);
+            void Click(CheckBox box) { box.IsChecked = !box.IsChecked; Press(box); }
+            object? Kept(string name) => Microsoft.Win32.Registry.GetValue(Lang.SettingsKey, name, null);
+            bool closed = false;
+            cards.Closed += (_, _) => closed = true;
+
+            Check(Find<CheckBox>("CardsBox").IsChecked == true, "cards are on at first");
+            Click(Find<CheckBox>("CardsBox"));
+            Check(!App.LeavesCards && closed && Kept("Cards") is 0, "switched off, also the open cards go");
+            Click(Find<CheckBox>("CardsBox"));
+            Check(App.LeavesCards, "and on again");
+
+            Check(App.LastArea == null, "no last area at first");
+            App.LastArea = new Int32Rect(-1920, 40, 800, 600);
+            Same((App.LastArea, Kept("LastArea")), (new Int32Rect(-1920, 40, 800, 600), (object)"-1920,40,800,600"), "the last area is kept");
+            App.LastArea = null;
+            Check(App.LastArea != null, "a cancelled snip leaves it as it is");
+            foreach (var broken in new object[] { "", "1,2,3", "1,2,0,5", "1,2,-3,5", "a,b,c,d", "1,2,3,4,5", "1,2,99999999999,4", 7 })
+            {
+                Microsoft.Win32.Registry.SetValue(Lang.SettingsKey, "LastArea", broken);
+                Check(App.LastArea == null, $"no area: {broken}");
+            }
+
+            var boxes = Find<StackPanel>("ViewBoxes").Children.OfType<CheckBox>().ToList();
+            Check(boxes.All(b => b.IsChecked == true) && boxes.Count == 5, "every helper has its box");
+            Click(boxes[0]);
+            Same((EditorWindow.View, Kept("View")), (Aids.All & ~Aids.Rulers, (object)(int)(Aids.All & ~Aids.Rulers)), "rulers off");
+            Same(((FrameworkElement)editor.FindName("TopRuler")).Visibility, Visibility.Collapsed, "also in an open editor");
+            var doc = ((CanvasView)editor.FindName("Paper")).Doc;
+            doc.SetGuides([new Guide(true, 20)]);
+            editor.Arrange("NoGuides");
+            Same(doc.Guides.Count, 0, "the arrange menu removes the guides");
+
+            var list = Find<ComboBox>("LanguageBox");
+            Same((list.Items.Count, list.SelectedIndex), (Lang.All.Length + 1, 0), "the language follows Windows at first");
+            list.SelectedIndex = 1 + Array.FindIndex(Lang.All, l => l.Code == "de");
+            Wait(50);
+            Same((Lang.Current.Code, Kept("Language"), settings.Title), ("de", "de", "Einstellungen"), "another language");
+            Same((list.SelectedItem, list.Items[0]), ("Deutsch", "Wie Windows"), "the list follows and keeps its choice");
+        }
+        finally
+        {
+            Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(own, false);
+            (Lang.SettingsKey, EditorWindow.View) = (usual, view);
+            Lang.Use("en");
+        }
+    }
+
+    /// <summary>What a program gets when a card is dropped on it.</summary>
+    static void HandedOut()
+    {
+        string usual = ImageActions.TempFolder;
+        ImageActions.TempFolder = Directory.CreateTempSubdirectory("SnipPro").FullName;
+        try
+        {
+            var picture = new PaintDocument(Noise(120, 90));
+            picture.Add(new Mark { Tool = Tool.Shape, Size = 5, Color = Colors.Red, Points = [new Point(10, 10), new Point(60, 50)] });
+            var files = (string[])new CardWindow().Put(picture).Data().GetData(DataFormats.FileDrop)!;
+            Check(files.Length == 1 && Path.GetFileName(files[0]).StartsWith("Snip "), "one file with a readable name: " + string.Join(", ", files));
+            Check(Imaging.Pixels(Imaging.Load(files[0])).SequenceEqual(Imaging.Pixels(picture.Flatten())), "with the whole picture");
+
+            string busy = ImageActions.TempFile(ImageActions.Png(picture.Flatten()));
+            using (File.Open(busy, FileMode.Open, FileAccess.Read, FileShare.Read)) ImageActions.DeleteTempFiles();
+            Check(!File.Exists(files[0]) && File.Exists(busy), "files still being read stay");
+            ImageActions.DeleteTempFiles();
+            Check(!Directory.EnumerateFileSystemEntries(ImageActions.TempFolder).Any(), "until the next time");
+        }
+        finally
+        {
+            Directory.Delete(ImageActions.TempFolder, true);
+            ImageActions.TempFolder = usual;
+        }
     }
 
     static void Shoot(string folder, string theme)
@@ -1908,13 +2394,23 @@ static class Tests
             if (theme == "fr") { paper.Pick(8); paper.Doc.Change(8, paper.Doc.Layers[8].Mark!.With(m => (m.Angle, m.Points) = (330, [new Point(300, 480)]))); }
             if (theme == "ru") { paper.Tool = Tool.Select; paper.Press(new Point(200, 100)); paper.MoveTo(new Point(420, 260)); paper.Release(); }
             if (theme == "ja") paper.Cancel();
+            if (theme is "ja" or "fa") ((StackPanel)editor.FindName("Tools")).Children.OfType<RadioButton>().First(b => (Tool)b.Tag == Tool.Redact).IsChecked = true;
             if (theme == "dark") { paper.Pick(8); paper.Press(new Point(100, 560)); paper.MoveTo(new Point(100, 640)); paper.MoveTo(new Point(442, 497)); }
         }
         Shot((FrameworkElement)editor.Content, new Size(1280, 820), $"{folder}/editor-{theme}.png", (Brush)editor.FindResource("SolidBackgroundFillColorBaseBrush"));
 
+        var words = PaintDocument.Blank(520, 200);
+        foreach (var (cover, i) in Enum.GetValues<Cover>().Select((c, i) => (c, i)))
+        {
+            words.Add(new Mark { Tool = Tool.Text, Text = $"{cover}: anna.smith@example.com, 0171 5550 123", Color = Colors.Black, Font = new TextStyle("Segoe UI", 20), Points = [new Point(20, 20 + i * 60)] });
+            words.Add(Mark.Redaction(cover, new Point(110, 18 + i * 60)).With(m => m.Points[1] = new Point(360, 50 + i * 60)));
+        }
+        Imaging.Save(words.Flatten(), $"{folder}/redact-{theme}.png");
+
         var overlay = new OverlayWindow(paper.Doc.Flatten(), new Int32Rect(0, 0, 1152, 648), [], SnipMode.Rectangle, canAdd: true);
         overlay.Select(new Rect(200, 60, 500, 420));
-        if (theme != "light") overlay.SetTool(Tool.Number);
+        if (theme != "light") overlay.SetTool(theme is "dark" or "ru" or "fa" ? Tool.Redact : Tool.Number);
+        if (theme is "dark" or "ru" or "fa") { overlay.Press(new Point(230, 80)); overlay.MoveTo(new Point(520, 250)); overlay.Release(); }
         Shot((FrameworkElement)overlay.Content, new Size(1152, 648), $"{folder}/overlay-{theme}.png", Brushes.Black);
 
         var dialog = new ResizeDialog(1152, 648);
@@ -1922,5 +2418,23 @@ static class Tests
         var keys = new ShortcutDialog(theme == "light" ? Shortcut.PrintScreen : Shortcut.Parse("Ctrl+Shift+S"), _ => false);
         if (theme != "light") Press((Button)keys.FindName("SaveButton"));
         Shot((FrameworkElement)keys.Content, new Size(380, 330), $"{folder}/shortcut-{theme}.png", (Brush)keys.FindResource("SolidBackgroundFillColorBaseBrush"));
+
+        var settings = new SettingsWindow();
+        Shot((FrameworkElement)settings.Content, new Size(444, 560), $"{folder}/settings-{theme}.png", (Brush)settings.FindResource("SolidBackgroundFillColorBaseBrush"));
+
+        var pin = new PinWindow(paper.Doc);
+        LayOut((FrameworkElement)pin.Content, new Size(520, 310));
+        // As if the pointer were on it.
+        ((UIElement)((Panel)pin.Content).Children[1]).Opacity = 1;
+        Shot((FrameworkElement)pin.Content, new Size(520, 310), $"{folder}/pin-{theme}.png", Brushes.SteelBlue);
+
+        var cards = new CardWindow { Height = 720 };
+        cards.Put(new PaintDocument(Noise(90, 60)));
+        cards.Put(paper.Doc).Say(Lang.T("Copied the picture"), keep: true);
+        // As if the pointer were on it.
+        var near = cards.Put(paper.Doc);
+        foreach (var part in new[] { ((Grid)near.Children[1]).Children[1], near.Children[3] }) part.Opacity = 1;
+        cards.Put(paper.Doc);
+        Shot((FrameworkElement)cards.Content, new Size(cards.Width, cards.Height), $"{folder}/cards-{theme}.png", Brushes.SteelBlue);
     }
 }

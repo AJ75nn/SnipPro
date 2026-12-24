@@ -60,6 +60,7 @@ sealed class CanvasView : Canvas
     public Color Color1 = Colors.Black, Color2 = Colors.White;
     public double StrokeSize = 5, StrokeOpacity = 1;
     public ShapeKind Shape = ShapeKind.Rectangle;
+    public Cover Cover;
     public bool Outline = true, Filled;
     public TextStyle Font = new("Segoe UI", 24);
     public readonly Numbering Numbers = new();
@@ -190,16 +191,18 @@ sealed class CanvasView : Canvas
         var paper = new RectangleGeometry(doc.Area);
         dc.DrawGeometry(Checker, null, paper);
         dc.PushClip(paper);
+        var layers = new List<Layer>();
         for (int i = 0; i < doc.Layers.Count; i++)
         {
             var layer = doc.Layers[i];
-            if (!layer.Visible || i == retyping) continue;
+            if (i == retyping) continue;
             if (working != null && workingLayer == i) layer = layer with { Image = working };
             else if (moving != null && moving.TryGetValue(i, out var live)) layer = layer with { Mark = live };
-            doc.Draw(dc, layer);
+            layers.Add(layer);
         }
-        if (working != null && workingLayer < 0) dc.DrawImage(working, doc.Area);
-        drawing?.Draw(dc);
+        if (working != null && workingLayer < 0) layers.Add(new Layer("", working));
+        if (drawing != null) layers.Add(new Layer("", null, drawing));
+        PaintDocument.Draw(dc, doc.Area, layers);
         dc.Pop();
         DrawGuides(dc);
 
@@ -464,7 +467,7 @@ sealed class CanvasView : Canvas
     {
         int layer = CutLayer();
         if (layer < 0) return false;
-        var piece = Mark.Picture(Cut(doc.PixelsOf(layer)), selection.TopLeft);
+        var piece = Mark.Picture(Cut(doc.RedactedPixelsOf(layer)), selection.TopLeft);
         var shape = SelectionShape();
         lifted = (selection, lasso);
         selection = Rect.Empty;
@@ -477,7 +480,11 @@ sealed class CanvasView : Canvas
     }
 
     /// <summary>The picked elements as a picture of their own, or null.</summary>
-    public PaintDocument? CopyElements() => Elements is { Count: > 0 } some ? doc.Excerpt([.. some.Select(e => e.Index)]) : null;
+    public PaintDocument? CopyElements() => Elements is { Count: > 0 } some && CoversOver(some).Count == 0 ? doc.Excerpt([.. some.Select(e => e.Index)]) : null;
+
+    /// <summary>The redacted areas that hide something of these elements, picked themselves or not. Copied without them, it would be out in the open.</summary>
+    List<int> CoversOver(IReadOnlyList<(int Index, Mark Mark)> elements) => [.. Enumerable.Range(0, doc.Layers.Count).Where(i => doc.Layers[i] is { Visible: true, Mark: { IsCover: true } cover }
+        && elements.Any(e => e.Index < i && !e.Mark.IsCover && e.Mark.Extent.IntersectsWith(cover.Extent)))];
 
     /// <summary>The picked element, the selected area as seen, or the whole picture.</summary>
     public BitmapSource Copy()
@@ -486,17 +493,11 @@ sealed class CanvasView : Canvas
         if (Elements is { Count: > 0 } elements)
         {
             var box = Rect.Empty;
-            foreach (var (_, mark) in elements)
-            {
-                var own = mark.Bounds;
-                // Outlines reach past the points they run through.
-                if (mark.Image == null && !mark.IsText && !mark.IsNumber) own.Inflate(mark.Size * 2 + 8, mark.Size * 2 + 8);
-                box.Union(own);
-            }
+            foreach (var (_, mark) in elements) box.Union(mark.Extent);
             var alone = Imaging.Render((int)Math.Ceiling(box.Width), (int)Math.Ceiling(box.Height), dc =>
             {
                 dc.PushTransform(new TranslateTransform(-box.X, -box.Y));
-                foreach (var (_, mark) in elements) mark.Draw(dc);
+                foreach (int i in elements.Select(e => e.Index).Union(CoversOver(elements)).Order()) PaintDocument.Draw(dc, doc.Area, doc.Layers, i);
             });
             return Imaging.Trim(alone)?.Image ?? alone;
         }
@@ -800,7 +801,7 @@ sealed class CanvasView : Canvas
             Tool.Move => doc.ElementAt(p, 5 * Px),
             Tool.Text => doc.ElementAt(p, 0) is >= 0 and var t && doc.Layers[t].Mark!.IsText ? t : -1,
             Tool.Number => doc.ElementAt(p, 0) is >= 0 and var n && doc.Layers[n].Mark!.IsNumber ? n : -1,
-            Tool.Shape or Tool.Select or Tool.Lasso => Element?.Hit(p, 3 * Px) == true ? doc.ActiveIndex : -1,
+            Tool.Shape or Tool.Redact or Tool.Select or Tool.Lasso => Element?.Hit(p, 3 * Px) == true ? doc.ActiveIndex : -1,
             _ => -1,
         };
         if (hit >= 0)
@@ -884,6 +885,10 @@ sealed class CanvasView : Canvas
                 if (Filled && right) drawing.Fill = Color1;
                 drag = Drag.Shape;
                 break;
+            case Tool.Redact:
+                drawing = Mark.Redaction(Cover, SnapPoint(at, keys.HasFlag(ModifierKeys.Control)));
+                drag = Drag.Shape;
+                break;
             case Tool.Pencil or Tool.Brush or Tool.Calligraphy or Tool.Highlighter:
                 drawing = new Mark { Tool = tool, Color = ink, Size = StrokeSize, Opacity = StrokeOpacity, Points = [StrokePoint(p)] };
                 drag = Drag.Stroke;
@@ -955,6 +960,8 @@ sealed class CanvasView : Canvas
         int layer = doc.ElementAt(p, StrokeSize / 2);
         if (layer < 0) layer = CutLayer();
         if (layer < 0) return;
+        // A half erased one would be an ordinary picture that nobody recognises as hiding something.
+        if (doc.Layers[layer].Mark is { IsCover: true }) { Hint?.Invoke(T("Redacted areas can't be erased. Make them smaller or delete them.")); return; }
         if (doc.Layers[layer].Mark is { Image: null }) Hint?.Invoke(T("“{0}” is partly erased now. You can still move it, but no longer edit its text, shape or color. Undo brings that back.", NameOf(doc.Layers[layer])));
         doc.ActiveIndex = layer;
         working = new WriteableBitmap(doc.PixelsOf(layer));

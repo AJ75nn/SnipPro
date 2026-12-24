@@ -29,6 +29,7 @@
           <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:SnipMode.Screen}" Content="&#xE7F4;" ToolTip="{local:T 'Full screen', Keys='3'}"/>
           <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:SnipMode.Freeform}" Content="&#xF408;" ToolTip="{local:T 'Freeform', Keys='4'}"/>
           <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:SnipMode.Several}" Content="&#xE7C4;" ToolTip="{local:T 'Several windows or areas, each as its own layer', Keys='5'}"/>
+          <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:SnipMode.Last}" Content="&#xE8EE;" ToolTip="{local:T 'Last area', Keys='6'}"/>
         </StackPanel>
         <Button x:Name="DoneButton" Style="{DynamicResource AccentButtonStyle}" Click="Done_Click" Margin="8,0,2,0" Visibility="Collapsed"/>
         <Border Style="{StaticResource Divider}"/>
@@ -59,6 +60,14 @@
               <Button Style="{StaticResource IconButton}" Tag="a" ToolTip="{local:T 'Count {0}', Keys='a, b, c'}"><TextBlock Text="a" FontSize="13"/></Button>
             </StackPanel>
           </StackPanel>
+          <StackPanel x:Name="RedactOptions" Visibility="Collapsed" Margin="2,0,2,10">
+            <StackPanel x:Name="Covers" ButtonBase.Click="Cover_Click">
+              <RadioButton Content="{local:T 'Solid color'}" Tag="{x:Static local:Cover.Solid}" HorizontalAlignment="Stretch"/>
+              <RadioButton Content="{local:T 'Pixelate'}" Tag="{x:Static local:Cover.Pixelate}" HorizontalAlignment="Stretch"/>
+              <RadioButton Content="{local:T 'Blur'}" Tag="{x:Static local:Cover.Blur}" HorizontalAlignment="Stretch"/>
+            </StackPanel>
+            <TextBlock Text="{local:T 'Solid is the safe choice. Text that is pixelated or blurred can sometimes be recovered.'}" Foreground="White" Opacity="0.75" FontSize="12" TextWrapping="Wrap" MaxWidth="150" HorizontalAlignment="Left"/>
+          </StackPanel>
           <TextBlock x:Name="SizeText" Foreground="White" Margin="2,0" FontSize="12"/>
           <Slider x:Name="SizeSlider" Minimum="1" Maximum="40" ValueChanged="Size_Changed" AutomationProperties.Name="{local:T 'Thickness'}"/>
         </StackPanel>
@@ -86,6 +95,9 @@
               <TextBlock Text="1" FontFamily="Segoe UI" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/>
             </Grid>
           </ToggleButton>
+          <ToggleButton Style="{StaticResource IconButton}" Tag="{x:Static local:Tool.Redact}" ToolTip="{local:T 'Redact: hide private parts'}">
+            <Path Data="{StaticResource RedactBars}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/>
+          </ToggleButton>
           <Button Style="{StaticResource IconButton}" ToolTip="{local:T 'Color and thickness'}" Click="Palette_Click">
             <Border x:Name="ColorChip" Width="18" Height="18" CornerRadius="9" BorderBrush="White" BorderThickness="2"/>
           </Button>
@@ -101,6 +113,7 @@
         <Button x:Name="AddButton" Style="{StaticResource IconButton}" Content="&#xE81E;" ToolTip="{local:T 'Add to the open picture as a new layer', Keys='Ctrl+L'}" Click="Add_Click"/>
         <Button Style="{StaticResource IconButton}" Content="&#xE8C8;" ToolTip="{local:T 'Copy ({0} or {1})', Keys='Ctrl+C|Enter'}" Click="Copy_Click"/>
         <Button Style="{StaticResource IconButton}" Content="&#xE74E;" ToolTip="{local:T 'Save', Keys='Ctrl+S'}" Click="Save_Click"/>
+        <Button Style="{StaticResource IconButton}" Content="&#xE718;" ToolTip="{local:T 'Pin to the screen'}" Click="Pin_Click"/>
         <Border Style="{StaticResource Divider}"/>
         <Button Style="{StaticResource IconButton}" ToolTip="{local:T 'Get text from picture', Keys='Ctrl+T'}" Click="Text_Click">
           <Path Data="{StaticResource ScanText}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.4"/>
