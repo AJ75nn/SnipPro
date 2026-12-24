@@ -724,6 +724,8 @@ static class Box
             new Rect(at.X - 4 * px, at.Y - 4 * px, 8 * px, 8 * px), 2 * px, 2 * px);
 }
 
+// The Mac app shares this file, except for the text box.
+#if WINDOWS
 /// <summary>
 /// Text typed straight onto the picture, used by both the overlay and the editor.
 /// Its frame has the grips of a finished text, so it can already be sized and turned while typing.
@@ -885,6 +887,7 @@ sealed class TextEntry
         </ControlTemplate>
         """);
 }
+#endif
 
 /// <summary>Works out the label of the next numbered dot.</summary>
 sealed class Numbering

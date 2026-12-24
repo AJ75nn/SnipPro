@@ -1,0 +1,49 @@
+name: Mac
+on:
+  push:
+    branches: [main, mac-version]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    name: Self-check on a Mac
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet run --project mac/tests -c Release
+      - name: Try the overlay, the clipboard and the hotkey for real
+        if: always()
+        timeout-minutes: 3
+        run: dotnet run --project mac/tests -c Release -- --live pictures
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pictures
+          path: pictures
+  # On its own, so that there is an app to try even when a check fails.
+  package:
+    name: Mac app
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: bash mac/package.sh arm64
+      - run: bash mac/package.sh x64
+      - uses: actions/upload-artifact@v7
+        with:
+          name: SnipPro-mac
+          path: dist/SnipPro-mac-*.zip
+      - name: Start the app once
+        run: |
+          open dist/mac-arm64/SnipPro.app
+          sleep 8
+          pgrep -x SnipPro
+          pkill -x SnipPro

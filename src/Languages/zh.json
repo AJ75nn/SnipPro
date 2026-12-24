@@ -266,5 +266,7 @@
   "Press the keys that should start a snip.": "请按下用于开始截图的按键。",
   "With other keys, PrtScn opens the Snipping Tool of Windows again.": "选择其他按键后，PrtScn 会重新打开 Windows 的截图工具。",
   "Other programs need these keys. Add Ctrl, Alt or Shift.": "其他程序需要这些按键。请加上 Ctrl、Alt 或 Shift。",
-  "Windows or another program already uses {0}. Choose other keys.": "{0} 已被 Windows 或其他程序使用。请选择其他按键。"
+  "Windows or another program already uses {0}. Choose other keys.": "{0} 已被 Windows 或其他程序使用。请选择其他按键。",
+  "macOS does not let SnipPro see the screen yet. Switch SnipPro on in System Settings under screen recording, then start it again.": "macOS 尚未允许 SnipPro 查看屏幕。请在“系统设置”的录屏权限中打开 SnipPro，然后重新启动它。",
+  "Open System Settings": "打开系统设置"
 }

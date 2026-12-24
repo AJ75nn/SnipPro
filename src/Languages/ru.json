@@ -266,5 +266,7 @@
   "Press the keys that should start a snip.": "Нажмите клавиши, которые должны запускать снимок.",
   "With other keys, PrtScn opens the Snipping Tool of Windows again.": "Если выбрать другие клавиши, PrtScn снова будет открывать «Ножницы» Windows.",
   "Other programs need these keys. Add Ctrl, Alt or Shift.": "Эти клавиши нужны другим программам. Добавьте Ctrl, Alt или Shift.",
-  "Windows or another program already uses {0}. Choose other keys.": "{0} уже используется Windows или другой программой. Выберите другие клавиши."
+  "Windows or another program already uses {0}. Choose other keys.": "{0} уже используется Windows или другой программой. Выберите другие клавиши.",
+  "macOS does not let SnipPro see the screen yet. Switch SnipPro on in System Settings under screen recording, then start it again.": "macOS пока не разрешает SnipPro видеть экран. Включите SnipPro в Системных настройках в разделе записи экрана, затем запустите его снова.",
+  "Open System Settings": "Открыть Системные настройки"
 }

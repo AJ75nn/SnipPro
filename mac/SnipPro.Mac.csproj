@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>SnipPro</AssemblyName>
+    <RootNamespace>SnipPro</RootNamespace>
+    <RollForward>Major</RollForward>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Version>1.0.0</Version>
+    <Product>SnipPro</Product>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="*.cs" />
+    <!-- The same files as in the Windows app. Wpf.cs has the WPF types they use. -->
+    <Compile Include="..\src\Drawing.cs;..\src\PaintDocument.cs;..\src\Imaging.cs;..\src\ProjectFile.cs" LinkBase="Shared" />
+    <EmbeddedResource Include="..\src\Languages\*.json" WithCulture="false" LogicalName="SnipPro.Languages.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\docs\img\icon.png" LogicalName="SnipPro.icon.png" />
+    <InternalsVisibleTo Include="SnipPro.Mac.Tests" />
+  </ItemGroup>
+</Project>

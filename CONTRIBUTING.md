@@ -33,6 +33,19 @@ It opens no windows. The views are laid out and drawn in memory. To run single t
 
 A new feature or a fixed bug should come with a check in `tests/Program.cs`.
 
+## The Mac app
+
+It is in [`mac`](mac) and not released yet. It snips, draws, copies and saves; scrolling capture, video, text reading, sharing and the list of layers are only in the Windows app.
+
+Four files of `src` belong to both apps: `Drawing.cs`, `PaintDocument.cs`, `Imaging.cs` and `ProjectFile.cs`. They are written for WPF, and `mac/Wpf.cs` and `mac/WpfBitmaps.cs` give them the same types on a Mac, on top of [Avalonia](https://avaloniaui.net). A change to them has to pass both self-checks:
+
+```powershell
+dotnet run --project tests
+dotnet run --project mac/tests
+```
+
+The second one runs on Windows too and opens no windows. What only a Mac can do is tried with `dotnet run --project mac/tests -- --live pictures`, which covers the screen for a few seconds. `bash mac/package.sh arm64` (or `x64`) makes the app on a Mac.
+
 ## Adding or improving a language
 
 Each language is one file in `src/Languages`, with the English text on the left and the translation on the right. To correct a text, edit it there. To add a language:
@@ -43,7 +56,7 @@ Each language is one file in `src/Languages`, with the English text on the left 
 
 ## Style
 
-- Follow the code around your change. SnipPro has no NuGet packages, and it should stay that way.
+- Follow the code around your change. The Windows app has no NuGet packages, and it should stay that way. The Mac app has only Avalonia.
 - Comments say why something is done, not what.
 - Any text a user can see goes through `T("…")` in code or `{local:T '…'}` in XAML, so it can be translated.
 

@@ -266,5 +266,7 @@
   "Press the keys that should start a snip.": "Pressione as teclas que devem iniciar uma captura.",
   "With other keys, PrtScn opens the Snipping Tool of Windows again.": "Com outras teclas, Print Screen volta a abrir a Ferramenta de Captura do Windows.",
   "Other programs need these keys. Add Ctrl, Alt or Shift.": "Outros programas precisam dessas teclas. Adicione Ctrl, Alt ou Shift.",
-  "Windows or another program already uses {0}. Choose other keys.": "O Windows ou outro programa já usa {0}. Escolha outras teclas."
+  "Windows or another program already uses {0}. Choose other keys.": "O Windows ou outro programa já usa {0}. Escolha outras teclas.",
+  "macOS does not let SnipPro see the screen yet. Switch SnipPro on in System Settings under screen recording, then start it again.": "O macOS ainda não permite que o SnipPro veja a tela. Ative o SnipPro nos Ajustes do Sistema, em gravação de tela, e inicie-o novamente.",
+  "Open System Settings": "Abrir Ajustes do Sistema"
 }
