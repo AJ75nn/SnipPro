@@ -26,6 +26,7 @@ static class Native
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(IntPtr hwnd, uint affinity);
+    [DllImport("user32.dll")] static extern bool GetWindowDisplayAffinity(IntPtr hwnd, out uint affinity);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
     [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr hwnd, int index);
@@ -56,6 +57,9 @@ static class Native
     /// <summary>Whether Shift, Ctrl, Alt or a Windows key is down right now.</summary>
     public static bool ModifierHeld => new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C }.Any(key => GetAsyncKeyState(key) < 0);
 
+    /// <summary>Also right when another program has the keyboard.</summary>
+    public static bool CtrlHeld => GetAsyncKeyState(0x11) < 0;
+
     public static void PressKey(uint key)
     {
         const uint up = 2;
@@ -79,6 +83,13 @@ static class Native
         const int exStyle = -20, transparent = 0x20, noActivate = 0x08000000;
         var hwnd = new WindowInteropHelper(window).Handle;
         SetWindowLong(hwnd, exStyle, GetWindowLong(hwnd, exStyle) | transparent | noActivate);
+    }
+
+    /// <summary>Keeps a window that stays open out of Alt+Tab.</summary>
+    public static void HideFromSwitcher(IntPtr hwnd)
+    {
+        const int exStyle = -20, toolWindow = 0x80;
+        SetWindowLong(hwnd, exStyle, GetWindowLong(hwnd, exStyle) | toolWindow);
     }
 
     /// <summary>The rectangle around all monitors. Its origin is negative when a monitor sits left of or above the main one.</summary>
@@ -118,6 +129,8 @@ static class Native
             if (!IsWindowVisible(hwnd) || IsIconic(hwnd) || (GetWindowLong(hwnd, exStyle) & transparent) != 0) return true;
             // Windows parked on other virtual desktops count as visible but are cloaked.
             if (DwmGetWindowAttribute(hwnd, cloaked, out int hidden, 4) == 0 && hidden != 0) return true;
+            // What does not show in screen pictures, such as SnipPro's cards, can't be snipped either.
+            if (GetWindowDisplayAffinity(hwnd, out uint affinity) && affinity == ExcludeFromCapture) return true;
             var text = new StringBuilder(256);
             GetClassName(hwnd, text, 256);
             if (text.ToString() is "Progman" or "WorkerW") return true;

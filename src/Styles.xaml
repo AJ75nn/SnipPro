@@ -25,6 +25,16 @@
       </Trigger>
     </ControlTemplate.Triggers>
   </ControlTemplate>
+  <Style x:Key="Heading" TargetType="TextBlock">
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Margin" Value="0,14,0,6"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+  </Style>
+  <Style x:Key="Small" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
+  </Style>
   <Style x:Key="FocusRing">
     <Setter Property="Control.Template">
       <Setter.Value>
@@ -58,6 +68,83 @@
   <Geometry x:Key="BottomLines">M0,15 H16 M3,2 V12 H7 V2 Z M10,6 V12 H14 V6 Z</Geometry>
   <Geometry x:Key="SpreadXLines">M1,0 V16 M15,0 V16 M6,3 H10 V13 H6 Z</Geometry>
   <Geometry x:Key="SpreadYLines">M0,1 H16 M0,15 H16 M3,6 V10 H13 V6 Z</Geometry>
+
+  <!-- Light buttons on the darkened picture of a card. They never take the focus, because the card must not either. -->
+  <Style x:Key="CardWord" TargetType="Button">
+    <Setter Property="Focusable" Value="False"/>
+    <Setter Property="Background" Value="#F0F2F2F2"/>
+    <Setter Property="Foreground" Value="#111111"/>
+    <Setter Property="FontSize" Value="14"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Height" Value="30"/>
+    <Setter Property="MinWidth" Value="76"/>
+    <Setter Property="Padding" Value="16,0"/>
+    <Setter Property="Cursor" Value="Arrow"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Back" Background="{TemplateBinding Background}" CornerRadius="15" Padding="{TemplateBinding Padding}">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="False"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Back" Property="Background" Value="White"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Back" Property="Background" Value="#C8C8C8"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <!-- The circle is 28 wide, but a larger area around it can be clicked. -->
+  <Style x:Key="CardIcon" TargetType="Button">
+    <Setter Property="Focusable" Value="False"/>
+    <Setter Property="Background" Value="#F0F2F2F2"/>
+    <Setter Property="Foreground" Value="#111111"/>
+    <Setter Property="Width" Value="42"/>
+    <Setter Property="Height" Value="42"/>
+    <Setter Property="Cursor" Value="Arrow"/>
+    <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Grid Background="Transparent">
+            <Border x:Name="Back" Background="{TemplateBinding Background}" Width="28" Height="28" CornerRadius="14">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="False" TextElement.FontFamily="{StaticResource Icons}" TextElement.FontSize="13"/>
+            </Border>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Back" Property="Background" Value="White"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Back" Property="Background" Value="#C8C8C8"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <!-- What is left on the edge of the screen of hidden cards. -->
+  <Style x:Key="CardTab" TargetType="Button" BasedOn="{StaticResource CardWord}">
+    <Setter Property="Height" Value="26"/>
+    <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Back" Background="{TemplateBinding Background}" CornerRadius="12,12,0,0">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="False" TextElement.FontFamily="{StaticResource Icons}" TextElement.FontSize="14"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Back" Property="Background" Value="White"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="CardFocus">
+    <Setter Property="Control.Template">
+      <Setter.Value>
+        <ControlTemplate>
+          <Rectangle RadiusX="16" RadiusY="16" Margin="-3" StrokeThickness="3" Stroke="#2F6BFF"/>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
   <Style x:Key="Divider" TargetType="Border">
     <Setter Property="Background" Value="{DynamicResource DividerStrokeColorDefaultBrush}"/>
     <Setter Property="Width" Value="1"/>

@@ -266,5 +266,14 @@
   "Press the keys that should start a snip.": "Pulsa las teclas con las que quieres iniciar un recorte.",
   "With other keys, PrtScn opens the Snipping Tool of Windows again.": "Con otras teclas, Impr Pant vuelve a abrir la herramienta Recortes de Windows.",
   "Other programs need these keys. Add Ctrl, Alt or Shift.": "Otros programas necesitan estas teclas. Añade Ctrl, Alt o Mayús.",
-  "Windows or another program already uses {0}. Choose other keys.": "Windows u otro programa ya usa {0}. Elige otras teclas."
+  "Windows or another program already uses {0}. Choose other keys.": "Windows u otro programa ya usa {0}. Elige otras teclas.",
+  "Show a card after each snip": "Mostrar una tarjeta después de cada recorte",
+  "Bring back the last card": "Recuperar la última tarjeta",
+  "Show the cards": "Mostrar las tarjetas",
+  "Hide the cards": "Ocultar las tarjetas",
+  "Drag the picture into another program. {0} keeps the card.": "Arrastra la imagen a otro programa. {0} conserva la tarjeta.",
+  "Settings": "Configuración",
+  "General": "General",
+  "Cards": "Tarjetas",
+  "It stays in a corner of the screen. Copy, save, share or edit the snip there, or drag it into another program.": "Se queda en una esquina de la pantalla. Desde ahí puedes copiar, guardar, compartir o editar el recorte, o arrastrarlo a otro programa."
 }

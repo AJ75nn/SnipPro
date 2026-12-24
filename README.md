@@ -26,6 +26,7 @@ Snip, annotate and paint in one free Windows app: the quick overlay of Lightshot
 | **Scrolls** | Joins a page that is longer than the screen into one picture |
 | **Records** | Any area as MP4, without sound |
 | **Annotates** | Arrows, 24 shapes, text, numbered dots, brushes, highlighter, eraser and fill, on the frozen screen or in the editor |
+| **Stays at hand** | Each snip leaves a card in the corner of the screen. Drag it into a mail, a chat or a folder |
 | **Keeps it editable** | Every mark is a layer: move, resize, turn, retype, recolor, group or lock it at any time, also after saving as a `.snippro` project |
 | **Lines things up** | Smart guides, rulers, align and distribute, exact sizes |
 | **Reads text** | Copies the words out of a picture, on your computer |
@@ -64,8 +65,10 @@ Self-check (opens no windows): `dotnet run --project tests`
 |---|---|
 | `App.xaml.cs` | Tray, hotkey, flow between overlay and editor |
 | `OverlayWindow` | The snipping overlay |
+| `SnipCard.cs`, `Motion.cs` | The cards in the corner and dragging them out; how things move |
 | `EditorWindow`, `CanvasView` | Editor window; drawing and picking on the paper |
 | `Snapping.cs`, `Ruler.cs` | Smart guides and snapping; rulers |
+| `SettingsWindow` | All settings |
 | `Shortcut.cs`, `ShortcutDialog` | The keys that start a snip |
 | `KeyCatcher.cs` | Gets PrtScn before Windows does |
 | `PaintDocument` | Layers, groups, guides, undo, whole-picture changes |

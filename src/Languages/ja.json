@@ -266,5 +266,14 @@
   "Press the keys that should start a snip.": "キャプチャを開始するキーを押してください。",
   "With other keys, PrtScn opens the Snipping Tool of Windows again.": "ほかのキーにすると、PrtScn は再び Windows の Snipping Tool を開きます。",
   "Other programs need these keys. Add Ctrl, Alt or Shift.": "このキーはほかのプログラムで必要です。Ctrl、Alt、Shift のいずれかを加えてください。",
-  "Windows or another program already uses {0}. Choose other keys.": "{0} は Windows またはほかのプログラムが使用しています。別のキーを選んでください。"
+  "Windows or another program already uses {0}. Choose other keys.": "{0} は Windows またはほかのプログラムが使用しています。別のキーを選んでください。",
+  "Show a card after each snip": "キャプチャのたびにカードを表示",
+  "Bring back the last card": "最後のカードを戻す",
+  "Show the cards": "カードを表示",
+  "Hide the cards": "カードを隠す",
+  "Drag the picture into another program. {0} keeps the card.": "画像をほかのプログラムにドラッグできます。{0} を押すとカードが残ります。",
+  "Settings": "設定",
+  "General": "全般",
+  "Cards": "カード",
+  "It stays in a corner of the screen. Copy, save, share or edit the snip there, or drag it into another program.": "カードは画面の隅に残ります。そこからキャプチャをコピー、保存、共有、編集したり、ほかのプログラムにドラッグしたりできます。"
 }

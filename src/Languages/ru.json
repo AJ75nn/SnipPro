@@ -266,5 +266,14 @@
   "Press the keys that should start a snip.": "Нажмите клавиши, которые должны запускать снимок.",
   "With other keys, PrtScn opens the Snipping Tool of Windows again.": "Если выбрать другие клавиши, PrtScn снова будет открывать «Ножницы» Windows.",
   "Other programs need these keys. Add Ctrl, Alt or Shift.": "Эти клавиши нужны другим программам. Добавьте Ctrl, Alt или Shift.",
-  "Windows or another program already uses {0}. Choose other keys.": "{0} уже используется Windows или другой программой. Выберите другие клавиши."
+  "Windows or another program already uses {0}. Choose other keys.": "{0} уже используется Windows или другой программой. Выберите другие клавиши.",
+  "Show a card after each snip": "Показывать карточку после каждого снимка",
+  "Bring back the last card": "Вернуть последнюю карточку",
+  "Show the cards": "Показать карточки",
+  "Hide the cards": "Скрыть карточки",
+  "Drag the picture into another program. {0} keeps the card.": "Перетащите изображение в другую программу. {0} сохраняет карточку на экране.",
+  "Settings": "Параметры",
+  "General": "Общие",
+  "Cards": "Карточки",
+  "It stays in a corner of the screen. Copy, save, share or edit the snip there, or drag it into another program.": "Карточка остаётся в углу экрана. Снимок можно скопировать, сохранить или изменить, им можно поделиться или перетащить его в другую программу."
 }

@@ -83,6 +83,8 @@ sealed partial class OverlayWindow : Window
     public event Action<IReadOnlyList<Layer>>? AddRequested;
     /// <summary>The user wants the snip in the Windows share sheet.</summary>
     public event Action<PaintDocument>? ShareRequested;
+    /// <summary>The snip was copied or saved, and the overlay is closed.</summary>
+    public event Action<PaintDocument>? Finished;
     public event Action<SnipMode, int>? DelayRequested;
     /// <summary>The user wants this screen area recorded.</summary>
     public event Action<Int32Rect>? RecordRequested;
@@ -783,7 +785,11 @@ sealed partial class OverlayWindow : Window
 
     void Copy_Click(object sender, RoutedEventArgs e)
     {
-        if (!selection.IsEmpty && ImageActions.Copy(Compose().Flatten())) Close();
+        if (selection.IsEmpty) return;
+        var picture = Compose();
+        if (!ImageActions.Copy(picture.Flatten())) return;
+        Close();
+        Finished?.Invoke(picture);
     }
 
     void Save_Click(object sender, RoutedEventArgs e)
@@ -792,8 +798,9 @@ sealed partial class OverlayWindow : Window
         var picture = Compose();
         // The overlay spans all monitors, so a dialog centred on it could end up across two of them.
         Hide();
-        if (ImageActions.SaveAs(picture) != null) Close();
-        else { Show(); Activate(); }
+        if (ImageActions.SaveAs(picture) == null) { Show(); Activate(); return; }
+        Close();
+        Finished?.Invoke(picture);
     }
 
     void Record_Click(object sender, RoutedEventArgs e)

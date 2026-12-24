@@ -19,6 +19,7 @@ public partial class App : Application
     Forms.NotifyIcon? tray;
     OverlayWindow? overlay;
     KeyCatcher? keys;
+    CardWindow? cards;
     bool busy;
 
     const int HotkeyId = 1, SignalId = 2;
@@ -56,6 +57,7 @@ public partial class App : Application
 
         // Not in App.xaml: there the application's own resources would replace the theme's.
         ThemeMode = ThemeMode.System;
+        ImageActions.DeleteTempFiles();
         RegisterHotkey();
         CreateTray();
         if (!e.Args.Contains("--tray")) OpenEditor();
@@ -92,12 +94,45 @@ public partial class App : Application
         if (hotkey == Shortcut.PrintScreen || Windows.OfType<ShortcutDialog>().Any()) keys?.Start(); else keys?.Stop();
     }
 
-    internal void ChangeShortcut(Window? owner = null)
+    /// <summary>Opens the settings, over an editor or in the middle of the screen. They hold nothing unsaved, so an open window is replaced.</summary>
+    internal void ShowSettings(Window? owner = null)
     {
-        if (Windows.OfType<ShortcutDialog>().FirstOrDefault() is { } open) { open.Activate(); return; }
-        var dialog = new ShortcutDialog(hotkey, UseKeys) { Owner = owner, ShowInTaskbar = owner == null };
+        Windows.OfType<SettingsWindow>().FirstOrDefault()?.Close();
+        var settings = new SettingsWindow { Owner = owner, ShowInTaskbar = owner == null, WindowStartupLocation = owner == null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner };
+        settings.Show();
+        settings.Activate();
+    }
+
+    internal static bool StartsWithWindows
+    {
+        get
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(RunKey);
+            return key?.GetValue("SnipPro") != null;
+        }
+        set
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(RunKey);
+            if (value) key.SetValue("SnipPro", $"\"{Environment.ProcessPath}\" --tray");
+            else key.DeleteValue("SnipPro", false);
+        }
+    }
+
+    /// <summary>Whether each snip leaves a card. Switching it off also takes away the ones that are there.</summary>
+    internal static bool LeavesCards
+    {
+        get => Registry.GetValue(Lang.SettingsKey, "Cards", null) is not 0;
+        set
+        {
+            Registry.SetValue(Lang.SettingsKey, "Cards", value ? 1 : 0);
+            if (!value) foreach (var open in Application.Current.Windows.OfType<CardWindow>().ToList()) open.Close();
+        }
+    }
+
+    internal void ChangeShortcut(Window owner)
+    {
+        var dialog = new ShortcutDialog(hotkey, UseKeys) { Owner = owner };
         CatchPrintScreen();
-        if (owner == null) dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
         if (dialog.ShowDialog() == true)
         {
             Registry.SetValue(Lang.SettingsKey, "Shortcut", HotkeyName!);
@@ -123,21 +158,10 @@ public partial class App : Application
         menu.Items.Add(T("Snip a window"), null, (_, _) => Capture(SnipMode.Window));
         menu.Items.Add(T("Snip the full screen"), null, (_, _) => Capture(SnipMode.Screen));
         menu.Items.Add(T("Open editor"), null, (_, _) => OpenEditor());
+        var back = menu.Items.Add(T("Bring back the last card"), null, (_, _) => cards!.BringBack());
+        menu.Opening += (_, _) => (back.Visible, back.Enabled) = (LeavesCards, cards?.CanBringBack == true);
         menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add(new Forms.ToolStripMenuItem(T("Change shortcut…"), null, (_, _) => ChangeShortcut()) { ShortcutKeyDisplayString = HotkeyName == null ? "" : Keys(HotkeyName) });
-        var autostart = new Forms.ToolStripMenuItem(T("Start with Windows")) { CheckOnClick = true };
-        using (var key = Registry.CurrentUser.OpenSubKey(RunKey)) autostart.Checked = key?.GetValue("SnipPro") != null;
-        autostart.CheckedChanged += (_, _) =>
-        {
-            using var key = Registry.CurrentUser.CreateSubKey(RunKey);
-            if (autostart.Checked) key.SetValue("SnipPro", $"\"{Environment.ProcessPath}\" --tray");
-            else key.DeleteValue("SnipPro", false);
-        };
-        menu.Items.Add(autostart);
-        var languages = new Forms.ToolStripMenuItem(T("Language"));
-        foreach (var (code, name) in Choices)
-            languages.DropDownItems.Add(new Forms.ToolStripMenuItem(name, null, (_, _) => Lang.Choice = code) { Checked = code == Lang.Choice });
-        menu.Items.Add(languages);
+        menu.Items.Add(T("Settings"), null, (_, _) => ShowSettings());
         menu.Items.Add(T("Exit"), null, (_, _) => Exit_Click());
         tray!.ContextMenuStrip = menu;
         tray.Text = HotkeyName == null ? "SnipPro" : $"SnipPro\n{T("Press {0} anywhere to snip", Keys(HotkeyName))}";
@@ -161,6 +185,8 @@ public partial class App : Application
         tray?.Dispose();
         if (hotkey != null) Native.UnregisterHotKey(0, HotkeyId);
         if (keys != null) Native.UnregisterHotKey(0, SignalId);
+        // The tray icon is only there in the copy that runs, not in one that just woke it.
+        if (tray != null) ImageActions.DeleteTempFiles();
         base.OnExit(e);
     }
 
@@ -183,6 +209,18 @@ public partial class App : Application
         tray.ShowBalloonTip(3000, T("SnipPro is still running"), HotkeyName == null ? T("Click the tray icon to snip.") : T("Press {0} or click the tray icon to snip.", Keys(HotkeyName)), Forms.ToolTipIcon.None);
     }
 
+    void ShowCard(PaintDocument picture)
+    {
+        if (!LeavesCards) return;
+        if (cards == null)
+        {
+            cards = new CardWindow();
+            // Alt+F4 closes it for good.
+            cards.Closed += (_, _) => cards = null;
+        }
+        cards.Add(picture);
+    }
+
     /// <summary>The editor that new snips can be added to: the last one with something in it.</summary>
     EditorWindow? OpenPicture => Windows.OfType<EditorWindow>().LastOrDefault(w => !w.IsUntouched);
 
@@ -192,13 +230,13 @@ public partial class App : Application
     {
         if (busy || overlay != null) return;
         busy = true;
-        var hidden = new List<EditorWindow>();
+        var hidden = new List<Window>();
         try
         {
             if (delay > 0) await CountDown(delay);
             if (hideEditors)
             {
-                hidden = [.. Windows.OfType<EditorWindow>().Where(w => w.IsVisible && w.WindowState != WindowState.Minimized)];
+                hidden = [.. Windows.OfType<Window>().Where(w => w is EditorWindow or SettingsWindow && w.IsVisible && w.WindowState != WindowState.Minimized)];
                 foreach (var w in hidden) w.Hide();
                 // Give the desktop time to finish the closing animation, or the window is still in the shot.
                 await Task.Delay(250);
@@ -209,7 +247,7 @@ public partial class App : Application
         finally
         {
             busy = false;
-            if (overlay == null) foreach (var w in hidden) w.Show();
+            if (overlay == null) ShowAgain();
         }
         var closing = overlay;
         overlay.Closed += (_, _) =>
@@ -217,8 +255,10 @@ public partial class App : Application
             overlay = null;
             if (!closing.KeepDesktop) ShowAgain();
         };
-        void ShowAgain() { foreach (var w in hidden) w.Show(); }
+        // One of them may have been closed meanwhile, such as the settings when they were opened anew.
+        void ShowAgain() { foreach (var w in hidden.Where(w => Windows.OfType<Window>().Contains(w))) w.Show(); }
         overlay.EditRequested += picture => OpenEditor(picture);
+        overlay.Finished += ShowCard;
         overlay.AddRequested += Add;
         void Add(IReadOnlyList<Layer> parts)
         {
@@ -234,10 +274,12 @@ public partial class App : Application
             BitmapSource page;
             try
             {
+                // A card above the page would get the wheel.
+                cards?.StepAside(true);
                 await Task.Delay(200);
                 page = await ScrollCapture.Run(area);
             }
-            finally { ShowAgain(); }
+            finally { cards?.StepAside(false); ShowAgain(); }
             if (addTo != null) Add([new Layer("Snip", null, Mark.Picture(page, default))]);
             else OpenEditor(new PaintDocument(page));
         };

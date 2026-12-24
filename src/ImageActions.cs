@@ -30,16 +30,41 @@ static class ImageActions
     /// <param name="elements">What the image shows, when that is made of elements.</param>
     public static bool Copy(BitmapSource image, PaintDocument? elements = null)
     {
+        var data = new DataObject();
+        data.SetImage(Imaging.OnWhite(image));
+        // Programs that read the PNG version keep the transparency.
+        data.SetData("PNG", new MemoryStream(Png(image)));
+        if (elements != null) data.SetData(ElementsFormat, ProjectFile.Pack(elements));
+        return ToClipboard(() => Clipboard.SetDataObject(data, copy: true));
+    }
+
+    public static byte[] Png(BitmapSource image)
+    {
         var png = new MemoryStream();
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(image));
         encoder.Save(png);
-        var data = new DataObject();
-        data.SetImage(Imaging.OnWhite(image));
-        // Programs that read the PNG version keep the transparency.
-        data.SetData("PNG", png);
-        if (elements != null) data.SetData(ElementsFormat, ProjectFile.Pack(elements));
-        return ToClipboard(() => Clipboard.SetDataObject(data, copy: true));
+        return png.ToArray();
+    }
+
+    internal static string TempFolder = Path.Combine(Path.GetTempPath(), "SnipPro pictures");
+
+    /// <summary>Writes a picture to a file for another program, which may read it a while later. It is gone after the next start or exit.</summary>
+    public static string TempFile(byte[] png)
+    {
+        // A folder for each, so that the file can have a plain name.
+        string path = Path.Combine(Directory.CreateDirectory(Path.Combine(TempFolder, Guid.NewGuid().ToString("N"))).FullName, DefaultName() + ".png");
+        File.WriteAllBytes(path, png);
+        return path;
+    }
+
+    /// <summary>Deletes the pictures that were handed to other programs, except those still being read.</summary>
+    public static void DeleteTempFiles()
+    {
+        if (!Directory.Exists(TempFolder)) return;
+        foreach (var folder in Directory.EnumerateDirectories(TempFolder))
+            try { Directory.Delete(folder, recursive: true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     static bool ToClipboard(Action write)
@@ -133,9 +158,7 @@ static class ImageActions
     /// <summary>Opens the Windows share sheet.</summary>
     public static async Task Share(BitmapSource image, Window owner)
     {
-        string path = Path.Combine(Path.GetTempPath(), DefaultName() + ".png");
-        Imaging.Save(image, path);
-        var file = await StorageFile.GetFileFromPathAsync(path);
+        var file = await StorageFile.GetFileFromPathAsync(TempFile(Png(image)));
         var hwnd = new WindowInteropHelper(owner).Handle;
         var manager = DataTransferManagerInterop.GetForWindow(hwnd);
         void Fill(DataTransferManager sender, DataRequestedEventArgs e)

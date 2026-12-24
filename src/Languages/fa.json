@@ -266,5 +266,14 @@
   "Press the keys that should start a snip.": "کلیدهایی را بزنید که باید گرفتن اسکرین‌شات را شروع کنند.",
   "With other keys, PrtScn opens the Snipping Tool of Windows again.": "اگر کلیدهای دیگری انتخاب کنید، PrtScn دوباره Snipping Tool ویندوز را باز می‌کند.",
   "Other programs need these keys. Add Ctrl, Alt or Shift.": "برنامه‌های دیگر به این کلیدها نیاز دارند. Ctrl، Alt یا Shift را اضافه کنید.",
-  "Windows or another program already uses {0}. Choose other keys.": "ویندوز یا برنامهٔ دیگری از {0} استفاده می‌کند. کلیدهای دیگری انتخاب کنید."
+  "Windows or another program already uses {0}. Choose other keys.": "ویندوز یا برنامهٔ دیگری از {0} استفاده می‌کند. کلیدهای دیگری انتخاب کنید.",
+  "Show a card after each snip": "نمایش کارت پس از هر اسکرین‌شات",
+  "Bring back the last card": "برگرداندن آخرین کارت",
+  "Show the cards": "نمایش کارت‌ها",
+  "Hide the cards": "پنهان کردن کارت‌ها",
+  "Drag the picture into another program. {0} keeps the card.": "تصویر را به برنامه‌ای دیگر بکشید. {0} کارت را نگه می‌دارد.",
+  "Settings": "تنظیمات",
+  "General": "عمومی",
+  "Cards": "کارت‌ها",
+  "It stays in a corner of the screen. Copy, save, share or edit the snip there, or drag it into another program.": "کارت در گوشهٔ صفحه می‌ماند. از آنجا می‌توانید اسکرین‌شات را کپی، ذخیره، هم‌رسانی یا ویرایش کنید، یا به برنامه‌ای دیگر بکشید."
 }

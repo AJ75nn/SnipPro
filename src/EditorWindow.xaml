@@ -5,16 +5,6 @@
         Title="SnipPro" Icon="/SnipPro;component/app.ico" Width="1280" Height="880" MinWidth="1230" MinHeight="740"
         WindowStartupLocation="CenterScreen" UseLayoutRounding="True">
   <Window.Resources>
-    <Style x:Key="Heading" TargetType="TextBlock">
-      <Setter Property="FontWeight" Value="SemiBold"/>
-      <Setter Property="Margin" Value="0,14,0,6"/>
-      <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
-    </Style>
-    <Style x:Key="Small" TargetType="TextBlock">
-      <Setter Property="FontSize" Value="12"/>
-      <Setter Property="VerticalAlignment" Value="Center"/>
-      <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
-    </Style>
     <Style x:Key="IconPath" TargetType="Path">
       <Setter Property="Stroke" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ButtonBase}}"/>
       <Setter Property="StrokeThickness" Value="1.4"/>
@@ -84,24 +74,7 @@
     <!-- Commands -->
     <Border DockPanel.Dock="Top" Padding="8,6" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}">
       <DockPanel>
-      <Button x:Name="LanguageButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" local:Glyph.Size="20" Content="&#xF2B7;" ToolTip="{local:T 'Language'}" Click="Menu_Click">
-        <Button.ContextMenu><ContextMenu FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}"/></Button.ContextMenu>
-      </Button>
-      <Button x:Name="ViewButton" Style="{StaticResource DropButton}" ToolTip="{local:T 'Rulers, guides and snapping'}" Click="Menu_Click" DockPanel.Dock="Right">
-          <Button.ContextMenu>
-            <ContextMenu MenuItem.Click="View_Click" Opened="ViewMenu_Opened" FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}">
-              <MenuItem Header="{local:T 'Rulers'}" Tag="Rulers" IsCheckable="True"/>
-              <MenuItem Header="{local:T 'Guides'}" Tag="Guides" IsCheckable="True"/>
-              <Separator/>
-              <MenuItem Header="{local:T 'Snap to other elements'}" Tag="SnapToObjects" IsCheckable="True"/>
-              <MenuItem Header="{local:T 'Snap to guides'}" Tag="SnapToGuides" IsCheckable="True"/>
-              <MenuItem Header="{local:T 'Snap to picture edges'}" Tag="SnapToPicture" IsCheckable="True"/>
-              <Separator/>
-              <MenuItem Header="{local:T 'Remove all guides'}" Tag="Clear"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xE74D;"/></MenuItem.Icon></MenuItem>
-            </ContextMenu>
-          </Button.ContextMenu>
-          <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Symbol}" Text="&#xED5E;"/><TextBlock Style="{StaticResource Chevron}"/></StackPanel>
-        </Button>
+      <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE713;" ToolTip="{local:T 'Settings'}" Click="Settings_Click"/>
       <StackPanel Orientation="Horizontal">
         <Button Style="{DynamicResource AccentButtonStyle}" Click="Snip_Click" ToolTip="{local:T 'Hide this window and snip the screen'}" AutomationProperties.Name="{local:T 'New snip'}" Height="36" Margin="2,0,6,0">
           <StackPanel Orientation="Horizontal">
@@ -129,8 +102,6 @@
               <MenuItem Header="{local:T 'Full screen'}" Tag="Screen" IsCheckable="True"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xE7F4;"/></MenuItem.Icon></MenuItem>
               <MenuItem Header="{local:T 'Freeform'}" Tag="Freeform" IsCheckable="True"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xF408;"/></MenuItem.Icon></MenuItem>
               <MenuItem Header="{local:T 'Several windows or areas'}" Tag="Several" IsCheckable="True"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xE7C4;"/></MenuItem.Icon></MenuItem>
-              <Separator/>
-              <MenuItem x:Name="ShortcutItem" Header="{local:T 'Change shortcut…'}" Click="Shortcut_Click"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xE765;"/></MenuItem.Icon></MenuItem>
             </ContextMenu>
           </Button.ContextMenu>
           <StackPanel Orientation="Horizontal"><TextBlock x:Name="ModeIcon" Style="{StaticResource Symbol}"/><TextBlock Style="{StaticResource Chevron}"/></StackPanel>
@@ -195,6 +166,7 @@
               <MenuItem Header="{local:T 'Unlock'}" Tag="Unlock"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xE785;"/></MenuItem.Icon></MenuItem>
               <Separator/>
               <MenuItem Header="{local:T 'Arrange two or more placed pictures as a collage'}" Tag="Collage"><MenuItem.Icon><Path Style="{StaticResource MenuPath}" Data="M1,1 H8 V11 H1 Z M11,1 H17 V6 H11 Z M11,9 H17 V17 H11 Z M1,14 H8 V17 H1 Z"/></MenuItem.Icon></MenuItem>
+              <MenuItem Header="{local:T 'Remove all guides'}" Tag="NoGuides"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xE74D;"/></MenuItem.Icon></MenuItem>
             </ContextMenu>
           </Button.ContextMenu>
           <StackPanel Orientation="Horizontal"><Path Style="{StaticResource IconPath}" Data="{StaticResource LeftLines}" VerticalAlignment="Center"/><TextBlock Style="{StaticResource Chevron}"/></StackPanel>

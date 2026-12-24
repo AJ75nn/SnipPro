@@ -6,7 +6,7 @@
 
 Press **PrtScn**, click the tray icon, or use **New** in the editor. Beside that button you choose picture or video, what to snip, and a delay; New then does exactly that. **Add** snips the same way, but puts the result into the open picture as a new layer. If another program already owns PrtScn, SnipPro takes Ctrl+PrtScn or Ctrl+Shift+PrtScn instead; the editor's status bar shows which key is active. Windows' own Snipping Tool no longer opens with PrtScn while SnipPro runs; it keeps Win+Shift+S. While a program that runs as administrator is in front, Windows still gets the key.
 
-To use other keys and leave PrtScn to Windows, choose **Change shortcut…** in the menu beside New or in the tray menu, and press the keys you want. Letters and digits need two of Ctrl, Alt and Shift, because other programs no longer get these keys.
+To use other keys and leave PrtScn to Windows, click the keys beside **New snip** in the settings and press the ones you want. Letters and digits need two of Ctrl, Alt and Shift, because other programs no longer get these keys.
 
 | Mode | Key | |
 |---|---|---|
@@ -17,6 +17,17 @@ To use other keys and leave PrtScn to Windows, choose **Change shortcut…** in 
 | Delay | stopwatch button beside New or on the overlay | 3, 5 or 10 seconds |
 
 Drawings on the overlay stay editable until you finish: click one to pick it (the arrow button or **V** puts the drawing tool away), then move, resize, turn, recolour or delete it. The selected area keeps its grips all the time. Enter or Ctrl+C copies, Ctrl+S saves, Ctrl+E opens the editor, Ctrl+L adds the snip to the picture that is already open, Ctrl+T reads the text, Esc closes.
+
+## Cards
+
+After you copy or save a snip, a small card of it stays in the corner of the screen. Point at it to copy, save, share or edit it, or right-click it for more. A card never shows up in your next snip.
+
+- **Drag it** into a mail, a chat, a folder or any other program that takes files. The card is gone after that; hold Ctrl to keep it. Ctrl does the same when you click Copy or Save.
+- **Edit** opens the snip with your drawings still editable. The card stays pale as long as that editor is open.
+- **Hide the cards** by turning the mouse wheel down over them. The small tab at the edge of the screen brings them back.
+- **Bring back the last card** in the tray menu also moves the keyboard there: Ctrl+C, Ctrl+S, Ctrl+E and Ctrl+T work as on the overlay, Del closes the card, Esc hides them all.
+
+If you don't want cards, switch off **Show a card after each snip** in the settings. That also takes away the ones on the screen. Long pages and videos don't leave a card. The files that other programs get are kept in the temporary folder of Windows until SnipPro ends or starts again.
 
 ## Editing
 
@@ -48,11 +59,15 @@ Every stroke, shape, text, dot, fill and placed picture is its own layer. Pick i
 
 ### Rulers, guides and snapping
 
-Drag out of a ruler to add a guide, and drag a guide with the arrow tool to move it, or off the paper to remove it. While you drag, pink lines show when edges, middles or gaps match other elements, the guides or the edges and middle of the picture. Hold Ctrl to move freely. The ruler button at the right end of the toolbar switches each of these off; SnipPro remembers that. Guides are saved in SnipPro projects and never appear in the finished picture.
+Drag out of a ruler to add a guide, and drag a guide with the arrow tool to move it, or off the paper to remove it. While you drag, pink lines show when edges, middles or gaps match other elements, the guides or the edges and middle of the picture. Hold Ctrl to move freely. Each of these can be switched off in the settings. **Remove all guides** is in the arrange menu. Guides are saved in SnipPro projects and never appear in the finished picture.
+
+## Settings
+
+The gear at the right end of the editor's toolbar, or **Settings** in the tray menu, opens them all in one window: language, the keys that start a snip, start with Windows, cards, rulers, guides and snapping. A change works at once and is remembered.
 
 ## Language
 
-English, Arabic, Chinese (simplified), French, German, Hindi, Italian, Japanese, Korean, Persian, Portuguese (Brazil), Russian, Spanish and Turkish. SnipPro starts in the language of Windows. Pick another one with the language button at the end of the editor's toolbar, or in the tray menu; open windows change at once. Arabic and Persian are laid out from right to left. The file, print and color dialogs belong to Windows and stay in its language.
+English, Arabic, Chinese (simplified), French, German, Hindi, Italian, Japanese, Korean, Persian, Portuguese (Brazil), Russian, Spanish and Turkish. SnipPro starts in the language of Windows. Pick another one in the settings; open windows change at once. Arabic and Persian are laid out from right to left. The file, print and color dialogs belong to Windows and stay in its language.
 
 The texts are in `src\Languages`, one file per language with the English text on the left. To add a language, add its file there and its name to the list in `Language.cs`. The self-check reports missing texts and labels that do not fit.
 

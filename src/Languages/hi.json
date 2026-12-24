@@ -266,5 +266,14 @@
   "Press the keys that should start a snip.": "वे कुंजियाँ दबाएँ जिनसे स्निप शुरू होना चाहिए।",
   "With other keys, PrtScn opens the Snipping Tool of Windows again.": "दूसरी कुंजियाँ चुनने पर PrtScn फिर से Windows का Snipping Tool खोलेगा।",
   "Other programs need these keys. Add Ctrl, Alt or Shift.": "दूसरे प्रोग्रामों को इन कुंजियों की ज़रूरत है। Ctrl, Alt या Shift जोड़ें।",
-  "Windows or another program already uses {0}. Choose other keys.": "Windows या कोई दूसरा प्रोग्राम पहले से {0} का उपयोग कर रहा है। दूसरी कुंजियाँ चुनें।"
+  "Windows or another program already uses {0}. Choose other keys.": "Windows या कोई दूसरा प्रोग्राम पहले से {0} का उपयोग कर रहा है। दूसरी कुंजियाँ चुनें।",
+  "Show a card after each snip": "हर स्निप के बाद कार्ड दिखाएँ",
+  "Bring back the last card": "पिछला कार्ड वापस लाएँ",
+  "Show the cards": "कार्ड दिखाएँ",
+  "Hide the cards": "कार्ड छिपाएँ",
+  "Drag the picture into another program. {0} keeps the card.": "चित्र को किसी दूसरे प्रोग्राम में खींचें। {0} दबाने से कार्ड बना रहता है।",
+  "Settings": "सेटिंग्स",
+  "General": "सामान्य",
+  "Cards": "कार्ड",
+  "It stays in a corner of the screen. Copy, save, share or edit the snip there, or drag it into another program.": "यह स्क्रीन के एक कोने में रहता है। वहाँ से स्निप को कॉपी, सहेज, साझा या संपादित करें, या किसी दूसरे प्रोग्राम में खींचें।"
 }

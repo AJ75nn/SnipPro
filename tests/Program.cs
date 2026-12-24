@@ -40,13 +40,14 @@ static class Tests
     public static int Run(string? shots, string[]? only)
     {
         Shots = shots;
+        Motion.Forced = false;
         // A plain Application: SnipPro's own App would register the hotkey and tray icon.
         var app = new Application { ThemeMode = ThemeMode.Light, ShutdownMode = ShutdownMode.OnExplicitShutdown, Resources = new ResourceDictionary { Source = new Uri("/SnipPro;component/Styles.xaml", UriKind.Relative) } };
         foreach (var (name, test) in new (string, Action)[]
         {
             ("boxes", Boxes), ("toolbars", Toolbars), ("fill", Fill), ("eraser", Eraser), ("marks", Marks), ("shapes", AllShapes),
             ("undo", UndoRedo), ("picture", WholePicture), ("turning", Turning), ("layers", Layers), ("filling", Filling), ("canvas", CanvasPieces), ("elements", Elements),
-            ("together", Together), ("groups", Groups), ("order", Order), ("snapping", Snapping), ("guides", Guides), ("panel", Panel), ("snip bar", SnipBar), ("angles", Angles), ("breaks", LineBreaks), ("areas", Areas), ("edges", CanvasEdges), ("pasting", Pasting), ("instant", Instant), ("numbers", Numbers), ("collage", Collage), ("files", Files), ("projects", Projects), ("overlay", Overlay), ("overlay drawings", OverlayDrawings), ("pieces", Pieces),
+            ("together", Together), ("groups", Groups), ("order", Order), ("snapping", Snapping), ("guides", Guides), ("panel", Panel), ("snip bar", SnipBar), ("angles", Angles), ("breaks", LineBreaks), ("areas", Areas), ("edges", CanvasEdges), ("pasting", Pasting), ("instant", Instant), ("numbers", Numbers), ("collage", Collage), ("files", Files), ("projects", Projects), ("overlay", Overlay), ("overlay drawings", OverlayDrawings), ("pieces", Pieces), ("cards", Cards), ("handed out", HandedOut), ("settings", Settings),
             ("stitching", Stitching), ("ocr", Ocr), ("recording", Recording), ("print key", PrintKey), ("shortcut", ChosenKeys), ("translations", Translations), ("every text", EveryText), ("languages", Languages), ("fonts", ReadableFonts), ("right to left", RightToLeft),
         })
             try { if (only == null || only.Contains(name)) test(); }
@@ -1714,7 +1715,12 @@ static class Tests
         var keys = new ShortcutDialog(new Shortcut(System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Shift, System.Windows.Input.Key.Snapshot), _ => false);
         Press((Button)keys.FindName("SaveButton"));
         LayOut((FrameworkElement)keys.Content, new Size(380, 400));
-        return (editor, overlay, [dialog, keys]);
+        var cards = new CardWindow();
+        cards.Put(new PaintDocument(Noise(300, 200)));
+        LayOut((FrameworkElement)cards.Content, new Size(cards.Width, 600));
+        var settings = new SettingsWindow();
+        LayOut((FrameworkElement)settings.Content, new Size(settings.Width - 16, 620));
+        return (editor, overlay, [dialog, keys, cards, settings]);
     }
 
     /// <summary>With a made-up language that puts brackets around all it knows, any text without brackets was forgotten.</summary>
@@ -1877,6 +1883,134 @@ static class Tests
         Check(Math.Abs(stop.Bounds.Right - Ink(stop).Right - (plain.Bounds.Right - Ink(plain).Right)) < 1.5, "the first word stays at the right edge, so the full stop went to the left");
     }
 
+    /// <summary>Lets the program run on for a while.</summary>
+    static void Wait(double time)
+    {
+        var frame = new System.Windows.Threading.DispatcherFrame();
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(time) };
+        timer.Tick += (_, _) => { timer.Stop(); frame.Continue = false; };
+        timer.Start();
+        System.Windows.Threading.Dispatcher.PushFrame(frame);
+    }
+
+    static void Cards()
+    {
+        foreach (var (spring, least, most) in new[] { (Motion.Lively, 1.03, 1.06), (Motion.Calm, 1.001, 1.02) })
+        {
+            var way = Enumerable.Range(0, 101).Select(i => spring.Ease(i / 100.0)).ToList();
+            Same((way[0], way[100]), (0.0, 1.0), "a spring goes from start to end");
+            Check(way.Max() > least && way.Max() < most, $"it goes a little too far: {way.Max()}");
+            Check(Math.Abs(way[99] - 1) < 0.005, $"it does not jump at the end: {way[99]}");
+        }
+
+        var cards = new CardWindow();
+        Check(!cards.CanBringBack, "nothing to bring back at first");
+        var pictures = Enumerable.Range(1, 4).Select(i => new PaintDocument(Noise(100 * i, 80))).ToList();
+        foreach (var picture in pictures) cards.Put(picture);
+        string Widths() => string.Join(" ", cards.Cards.Select(c => c.Picture.Width));
+        Same(Widths(), "400 300 200", "the newest card is on top, the oldest went when there was no more room");
+        cards.Cards.ElementAt(1).Press(System.Windows.Input.Key.Delete, 0);
+        Same(Widths(), "400 200", "Del closes a card");
+        Check(cards.Cards.All(c => c.RenderTransform.Value.IsIdentity), "the others are in their places");
+
+        cards.HideCards();
+        Check(cards.AreHidden && cards.Cards.Count() == 2, "hidden cards are kept");
+        cards.ShowAgain();
+        Check(!cards.AreHidden, "and come back");
+
+        var card = cards.Cards.First();
+        card.Say("Saved", keep: true);
+        Check(card.Press(System.Windows.Input.Key.Delete, 0) && Widths() == "400 200", "no keys while it says something");
+        Wait(Motion.Message + 200);
+        Same(Widths(), "400 200", "a card can be kept after its message");
+        card.Say("Saved", keep: false);
+        Wait(Motion.Message + 200);
+        Same(Widths(), "200", "otherwise it goes");
+        cards.Cards.First().Leave();
+        Check(cards.CanBringBack && !cards.Cards.Any(), "the last one can be brought back");
+
+        // The last card may go by itself while the cards are hidden.
+        cards.Put(pictures[0]);
+        cards.HideCards();
+        cards.Cards.First().Leave();
+        cards.Put(pictures[1]);
+        var stack = (FrameworkElement)((Panel)cards.Content).Children[0];
+        Check(!cards.AreHidden && stack.Visibility == Visibility.Visible && stack.RenderTransform.Value.IsIdentity, "the next one is in sight");
+    }
+
+    /// <summary>Each setting works at once and is remembered. Start with Windows is only read here, because it would really be switched.</summary>
+    static void Settings()
+    {
+        var (usual, view) = (Lang.SettingsKey, EditorWindow.View);
+        const string own = @"Software\SnipPro self-check";
+        Lang.SettingsKey = @"HKEY_CURRENT_USER\" + own;
+        try
+        {
+            EditorWindow.View = Aids.All;
+            var (settings, editor, cards) = (new SettingsWindow(), new EditorWindow(), new CardWindow());
+            T Find<T>(string name) => (T)settings.FindName(name);
+            void Click(CheckBox box) { box.IsChecked = !box.IsChecked; Press(box); }
+            object? Kept(string name) => Microsoft.Win32.Registry.GetValue(Lang.SettingsKey, name, null);
+            bool closed = false;
+            cards.Closed += (_, _) => closed = true;
+
+            Check(Find<CheckBox>("CardsBox").IsChecked == true, "cards are on at first");
+            Click(Find<CheckBox>("CardsBox"));
+            Check(!App.LeavesCards && closed && Kept("Cards") is 0, "switched off, also the open cards go");
+            Click(Find<CheckBox>("CardsBox"));
+            Check(App.LeavesCards, "and on again");
+
+            var boxes = Find<StackPanel>("ViewBoxes").Children.OfType<CheckBox>().ToList();
+            Check(boxes.All(b => b.IsChecked == true) && boxes.Count == 5, "every helper has its box");
+            Click(boxes[0]);
+            Same((EditorWindow.View, Kept("View")), (Aids.All & ~Aids.Rulers, (object)(int)(Aids.All & ~Aids.Rulers)), "rulers off");
+            Same(((FrameworkElement)editor.FindName("TopRuler")).Visibility, Visibility.Collapsed, "also in an open editor");
+            var doc = ((CanvasView)editor.FindName("Paper")).Doc;
+            doc.SetGuides([new Guide(true, 20)]);
+            editor.Arrange("NoGuides");
+            Same(doc.Guides.Count, 0, "the arrange menu removes the guides");
+
+            var list = Find<ComboBox>("LanguageBox");
+            Same((list.Items.Count, list.SelectedIndex), (Lang.All.Length + 1, 0), "the language follows Windows at first");
+            list.SelectedIndex = 1 + Array.FindIndex(Lang.All, l => l.Code == "de");
+            Wait(50);
+            Same((Lang.Current.Code, Kept("Language"), settings.Title), ("de", "de", "Einstellungen"), "another language");
+            Same((list.SelectedItem, list.Items[0]), ("Deutsch", "Wie Windows"), "the list follows and keeps its choice");
+        }
+        finally
+        {
+            Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(own, false);
+            (Lang.SettingsKey, EditorWindow.View) = (usual, view);
+            Lang.Use("en");
+        }
+    }
+
+    /// <summary>What a program gets when a card is dropped on it.</summary>
+    static void HandedOut()
+    {
+        string usual = ImageActions.TempFolder;
+        ImageActions.TempFolder = Directory.CreateTempSubdirectory("SnipPro").FullName;
+        try
+        {
+            var picture = new PaintDocument(Noise(120, 90));
+            picture.Add(new Mark { Tool = Tool.Shape, Size = 5, Color = Colors.Red, Points = [new Point(10, 10), new Point(60, 50)] });
+            var files = (string[])new CardWindow().Put(picture).Data().GetData(DataFormats.FileDrop)!;
+            Check(files.Length == 1 && Path.GetFileName(files[0]).StartsWith("Snip "), "one file with a readable name: " + string.Join(", ", files));
+            Check(Imaging.Pixels(Imaging.Load(files[0])).SequenceEqual(Imaging.Pixels(picture.Flatten())), "with the whole picture");
+
+            string busy = ImageActions.TempFile(ImageActions.Png(picture.Flatten()));
+            using (File.Open(busy, FileMode.Open, FileAccess.Read, FileShare.Read)) ImageActions.DeleteTempFiles();
+            Check(!File.Exists(files[0]) && File.Exists(busy), "files still being read stay");
+            ImageActions.DeleteTempFiles();
+            Check(!Directory.EnumerateFileSystemEntries(ImageActions.TempFolder).Any(), "until the next time");
+        }
+        finally
+        {
+            Directory.Delete(ImageActions.TempFolder, true);
+            ImageActions.TempFolder = usual;
+        }
+    }
+
     static void Shoot(string folder, string theme)
     {
         var editor = new EditorWindow();
@@ -1922,5 +2056,17 @@ static class Tests
         var keys = new ShortcutDialog(theme == "light" ? Shortcut.PrintScreen : Shortcut.Parse("Ctrl+Shift+S"), _ => false);
         if (theme != "light") Press((Button)keys.FindName("SaveButton"));
         Shot((FrameworkElement)keys.Content, new Size(380, 330), $"{folder}/shortcut-{theme}.png", (Brush)keys.FindResource("SolidBackgroundFillColorBaseBrush"));
+
+        var settings = new SettingsWindow();
+        Shot((FrameworkElement)settings.Content, new Size(444, 560), $"{folder}/settings-{theme}.png", (Brush)settings.FindResource("SolidBackgroundFillColorBaseBrush"));
+
+        var cards = new CardWindow { Height = 720 };
+        cards.Put(new PaintDocument(Noise(90, 60)));
+        cards.Put(paper.Doc).Say(Lang.T("Copied the picture"), keep: true);
+        // As if the pointer were on it.
+        var near = cards.Put(paper.Doc);
+        foreach (var part in new[] { ((Grid)near.Children[1]).Children[1], near.Children[3] }) part.Opacity = 1;
+        cards.Put(paper.Doc);
+        Shot((FrameworkElement)cards.Content, new Size(cards.Width, cards.Height), $"{folder}/cards-{theme}.png", Brushes.SteelBlue);
     }
 }

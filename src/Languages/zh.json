@@ -266,5 +266,14 @@
   "Press the keys that should start a snip.": "请按下用于开始截图的按键。",
   "With other keys, PrtScn opens the Snipping Tool of Windows again.": "选择其他按键后，PrtScn 会重新打开 Windows 的截图工具。",
   "Other programs need these keys. Add Ctrl, Alt or Shift.": "其他程序需要这些按键。请加上 Ctrl、Alt 或 Shift。",
-  "Windows or another program already uses {0}. Choose other keys.": "{0} 已被 Windows 或其他程序使用。请选择其他按键。"
+  "Windows or another program already uses {0}. Choose other keys.": "{0} 已被 Windows 或其他程序使用。请选择其他按键。",
+  "Show a card after each snip": "每次截图后显示卡片",
+  "Bring back the last card": "恢复上一张卡片",
+  "Show the cards": "显示卡片",
+  "Hide the cards": "隐藏卡片",
+  "Drag the picture into another program. {0} keeps the card.": "将图片拖到其他程序中。按住 {0} 可保留卡片。",
+  "Settings": "设置",
+  "General": "常规",
+  "Cards": "卡片",
+  "It stays in a corner of the screen. Copy, save, share or edit the snip there, or drag it into another program.": "卡片会留在屏幕一角。您可以在那里复制、保存、共享或编辑截图，也可以将其拖到其他程序中。"
 }
