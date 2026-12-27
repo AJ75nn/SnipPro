@@ -25,12 +25,35 @@
             <ComboBox x:Name="LanguageBox" DockPanel.Dock="Right" MinWidth="190" SelectionChanged="Language_Changed" AutomationProperties.LabeledBy="{Binding ElementName=LanguageLabel}"/>
             <TextBlock x:Name="LanguageLabel" Text="{local:T 'Language'}" VerticalAlignment="Center"/>
           </DockPanel>
-          <DockPanel Style="{StaticResource Row}">
-            <Button x:Name="KeysButton" DockPanel.Dock="Right" MinWidth="190" ToolTip="{local:T 'Change shortcut'}" Click="Keys_Click"/>
-            <TextBlock Text="{local:T 'New snip'}" VerticalAlignment="Center"/>
-          </DockPanel>
           <CheckBox x:Name="StartBox" Content="{local:T 'Start minimized with Windows'}" Click="Start_Click"/>
           <TextBlock Text="{local:T 'SnipPro then waits in the tray without opening a window, and your shortcut works as soon as it has started.'}" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,2,0,6"/>
+          <CheckBox x:Name="LinkBox" Content="{local:T 'Open SnipPro projects with a double click'}" Click="Link_Click"/>
+        </StackPanel>
+      </Border>
+
+      <TextBlock Text="{local:T 'Shortcuts'}" Style="{StaticResource Heading}"/>
+      <Border Style="{StaticResource Part}">
+        <StackPanel x:Name="KeyRows">
+          <DockPanel Style="{StaticResource Row}">
+            <Button x:Name="KeysButton" DockPanel.Dock="Right" MinWidth="190" ToolTip="{local:T 'Change shortcut'}" Click="Keys_Click"/>
+            <TextBlock Text="{local:T 'New snip'}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+          </DockPanel>
+        </StackPanel>
+      </Border>
+
+      <TextBlock Text="{local:T 'Snips'}" Style="{StaticResource Heading}"/>
+      <Border Style="{StaticResource Part}">
+        <StackPanel>
+          <CheckBox x:Name="PointerBox" Content="{local:T 'Show the mouse pointer in snips'}" Click="Pointer_Click"/>
+          <TextBlock Text="{local:T 'It is an element of its own, so the editor can move or delete it.'}" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,2,0,6"/>
+          <CheckBox x:Name="CopiesBox" Content="{local:T 'Also save each copied snip as a picture'}" Click="Copies_Click"/>
+          <DockPanel x:Name="CopiesRow" Margin="0,2,0,6">
+            <Button DockPanel.Dock="Right" Content="{local:T 'Change folder…'}" Click="CopiesFolder_Click" Margin="8,0,0,0"/>
+            <TextBlock x:Name="CopiesText" Style="{StaticResource Small}" TextTrimming="CharacterEllipsis" FlowDirection="LeftToRight" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+          </DockPanel>
+          <CheckBox x:Name="PastBox" Content="{local:T 'Keep past snips'}" Click="Past_Click"/>
+          <TextBlock Text="{local:T 'They stay on this computer for 30 days, with your drawings still editable. What you covered with the redact tool is not kept. The tray menu shows them.'}" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,2,0,6"/>
+          <Button x:Name="ForgetButton" Content="{local:T 'Delete all past snips'}" Click="Forget_Click" Margin="0,0,0,6"/>
         </StackPanel>
       </Border>
 
@@ -39,6 +62,16 @@
         <StackPanel>
           <CheckBox x:Name="CardsBox" Content="{local:T 'Show a card after each snip'}" Click="Cards_Click"/>
           <TextBlock Text="{local:T 'It fades away after a few seconds, unless you point at it. Copy, save, share or edit the snip there, or drag it into another program.'}" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,2,0,6"/>
+        </StackPanel>
+      </Border>
+
+      <TextBlock Text="{local:T 'Videos'}" Style="{StaticResource Heading}"/>
+      <Border Style="{StaticResource Part}">
+        <StackPanel x:Name="VideoBoxes" ButtonBase.Click="Video_Click">
+          <CheckBox Content="{local:T 'Record the sound of the computer'}" Tag="Sound"/>
+          <CheckBox Content="{local:T 'Record the microphone'}" Tag="Microphone"/>
+          <CheckBox Content="{local:T 'Show clicks'}" Tag="Clicks"/>
+          <CheckBox Content="{local:T 'Show shortcuts, but never what you type'}" Tag="Keys"/>
         </StackPanel>
       </Border>
 

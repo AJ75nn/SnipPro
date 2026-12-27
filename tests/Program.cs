@@ -9,7 +9,7 @@ using SnipPro;
 // Self-check: dotnet run --project tests [folder for UI pictures] [names of single tests]
 // Never opens a window: views are laid out and rendered in memory, so a failure cannot cover the desktop.
 // The watchdog ends the process even if the UI thread is blocked.
-var watchdog = new Timer(_ => { Console.WriteLine("FAILED: timed out"); Environment.Exit(2); }, null, 90_000, Timeout.Infinite);
+var watchdog = new Timer(_ => { Console.WriteLine("FAILED: timed out"); Environment.Exit(2); }, null, 240_000, Timeout.Infinite);
 int exit = 1;
 var ui = new Thread(() => { try { exit = Tests.Run(args.FirstOrDefault(a => a.Contains('\\')), args.Where(a => !a.Contains('\\')).ToArray() is { Length: > 0 } names ? names : null); } catch (Exception e) { Console.WriteLine("FAILED: " + e); } });
 ui.SetApartmentState(ApartmentState.STA);
@@ -28,13 +28,25 @@ static partial class Tests
         Motion.Forced = false;
         // Cards go by themselves only in the test for that.
         Motion.Rest = 600_000;
+        // Editors in tests hold unsaved work all the time. Only the test for that notes it.
+        Recovery.Every = TimeSpan.FromDays(1);
+        // The user's own settings, past snips and unsaved work stay out of it.
+        string own = $@"Software\SnipPro self-check {Environment.ProcessId}", folder = Directory.CreateTempSubdirectory("SnipPro").FullName;
+        (Lang.SettingsKey, ImageActions.TempFolder, PastSnips.Folder) = (@"HKEY_CURRENT_USER\" + own, Path.Combine(folder, "temp"), Path.Combine(folder, "past"));
         // A plain Application: SnipPro's own App would register the hotkey and tray icon.
         var app = new Application { ThemeMode = ThemeMode.Light, ShutdownMode = ShutdownMode.OnExplicitShutdown, Resources = new ResourceDictionary { Source = new Uri("/SnipPro;component/Styles.xaml", UriKind.Relative) } };
+        // Whoever sits here must not be disturbed, and a message would wait for a click forever.
+        EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler((window, _) =>
+        {
+            Check(false, $"{window.GetType().Name} \"{((Window)window).Title}\" opened on the desktop");
+            ((Window)window).Close();
+        }));
         foreach (var (name, test) in new (string, Action)[]
         {
             ("boxes", Boxes), ("toolbars", Toolbars), ("fill", Fill), ("eraser", Eraser), ("marks", Marks), ("shapes", AllShapes),
             ("undo", UndoRedo), ("picture", WholePicture), ("turning", Turning), ("layers", Layers), ("filling", Filling), ("canvas", CanvasPieces), ("elements", Elements),
             ("together", Together), ("groups", Groups), ("order", Order), ("snapping", Snapping), ("guides", Guides), ("panel", Panel), ("start screen", StartScreen), ("snip bar", SnipBar), ("last area", LastArea), ("angles", Angles), ("breaks", LineBreaks), ("areas", Areas), ("edges", CanvasEdges), ("pasting", Pasting), ("instant", Instant), ("handling", Handling), ("numbers", Numbers), ("collage", Collage), ("files", Files), ("projects", Projects), ("overlay", Overlay), ("overlay drawings", OverlayDrawings), ("pieces", Pieces), ("cards", Cards), ("card time", CardTime), ("handed out", HandedOut), ("settings", Settings), ("pins", Pins), ("redact", Redact),
+            ("films", Films), ("film document", FilmDocument), ("timeline", TimelineMouse), ("video files", VideoFiles), ("sound tracks", SoundTracks), ("video projects", VideoProjects), ("recovery", Recovering), ("noted keys", NotedKeys), ("video window", VideoWindow), ("past snips", Past), ("links", Links), ("exact", Exact),
             ("stitching", Stitching), ("ocr", Ocr), ("recording", Recording), ("print key", PrintKey), ("shortcut", ChosenKeys), ("messages", Messages), ("colors", PickedColors), ("tray", Tray), ("translations", Translations), ("every text", EveryText), ("languages", Languages), ("fonts", ReadableFonts), ("right to left", RightToLeft),
         })
             try { if (only == null || only.Contains(name)) test(); }
@@ -53,6 +65,10 @@ static partial class Tests
             }
             Lang.Use("en");
         }
+        full?.Dispose();
+        Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(own, false);
+        // A window that is still open may hold on to a file.
+        try { Directory.Delete(folder, true); } catch (IOException) { }
         Console.WriteLine($"{checks} checks, {failures} failed, on .NET {Environment.Version}");
         return failures == 0 ? 0 : 1;
     }
@@ -1536,17 +1552,29 @@ static partial class Tests
     {
         // A corner of the real screen, kept only for the length of this check.
         var area = new Int32Rect(0, 0, 401, 301);
-        string path = Path.Combine(Path.GetTempPath(), $"SnipPro check {Guid.NewGuid():N}.mp4");
+        string path = Path.Combine(Path.GetTempPath(), $"SnipPro check {Guid.NewGuid():N}.mp4"), wav = path + ".wav";
         try
         {
-            var recorder = new Recorder(area, path);
+            var clock = new RecordClock();
+            var recorder = new Recorder(area, path, clock);
+            using var track = SoundTrack.Create(wav);
+            SoundCapture? heard = null;
+            // What the speakers play right now is not kept either. A computer without speakers has nothing to listen to.
+            try { heard = new SoundCapture(false, track, clock); } catch (System.Runtime.InteropServices.COMException e) { Console.WriteLine($"note: no sound to record here: {e.Message}"); }
             var before = Imaging.Pixels(Imaging.Crop(Native.GrabScreen(area), new Int32Rect(0, 0, 400, 300)));
             var run = Task.Run(recorder.Run);
             // The clock starts with the encoder, which needs a moment on a slow computer.
+            for (int i = 0; i < 100 && recorder.Elapsed.TotalSeconds < 0.8; i++) Thread.Sleep(50);
+            clock.Pause();
+            Thread.Sleep(700);
+            Check(recorder.Elapsed.TotalSeconds < 1.2, $"the time stands still during a pause: {recorder.Elapsed}");
+            clock.Run();
             for (int i = 0; i < 100 && recorder.Elapsed.TotalSeconds < 1.5; i++) Thread.Sleep(50);
             var recorded = recorder.Elapsed;
             recorder.Stop();
             Check(run.Wait(10_000), "recording finishes after Stop");
+            heard?.Dispose();
+            Check(track.Samples <= (clock.Now + 0.1) * SoundTrack.Rate, $"the sound has the pause cut out too: {(double)track.Samples / SoundTrack.Rate:0.00} s of {clock.Now:0.00} s");
             var (length, first) = Task.Run(async () =>
             {
                 var clip = await Windows.Media.Editing.MediaClip.CreateFromFileAsync(await Windows.Storage.StorageFile.GetFileFromPathAsync(path));
@@ -1564,7 +1592,11 @@ static partial class Tests
             Console.WriteLine($"note: video differs from the screen by {upright:0.0} of 255 (upside down: {upsideDown:0.0})");
             Check(upright <= upsideDown && upright < 25, "video shows the screen the right way up");
         }
-        finally { File.Delete(path); }
+        finally
+        {
+            File.Delete(path);
+            File.Delete(wav);
+        }
     }
 
     // ---- Pictures of the UI, for looking at ----
@@ -1580,7 +1612,7 @@ static partial class Tests
         Imaging.Save(Imaging.Render((int)size.Width, (int)size.Height, dc =>
         {
             dc.DrawRectangle(back, null, new Rect(size));
-            dc.DrawRectangle(new VisualBrush(view) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(size) }, null, new Rect(size));
+            dc.DrawRectangle(new VisualBrush(view) { AutoLayoutContent = false, Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(size) }, null, new Rect(size));
         }), path);
     }
 
@@ -1684,7 +1716,20 @@ static partial class Tests
         var tray = new Window { Content = new Grid { ContextMenu = App.MakeTrayMenu(true) } };
         var start = new EditorWindow(small: true);
         LayOut((FrameworkElement)start.Content, new Size(start.Width - 16, start.Height - 39));
-        return (editor, overlay, [dialog, keys, cards, settings, pin, message, colors, tray, Snipping(Tool.Redact), start]);
+        var film = FilmEditor(FullReel());
+        // With the longest of its notes.
+        var save = new ExportDialog(new PaintDocument(FullReel().First, new Film(100, ClipWidth, ClipHeight, [], [])), FullReel());
+        var gif = (RadioButton)save.FindName("GifKind");
+        gif.IsChecked = true;
+        Press(gif);
+        LayOut((FrameworkElement)save.Content, new Size(400, 460));
+        KeepOne();
+        var past = new PastWindow();
+        LayOut((FrameworkElement)past.Content, new Size(past.MinWidth - 16, past.MinHeight - 39));
+        var record = new OverlayWindow(Imaging.Render(1152, 648, _ => { }), new Int32Rect(0, 0, 1152, 648), [], SnipMode.Rectangle, record: true);
+        record.Select(new Rect(200, 60, 500, 420));
+        LayOut((FrameworkElement)record.Content, new Size(1152, 648));
+        return (editor, overlay, [dialog, keys, cards, settings, pin, message, colors, tray, Snipping(Tool.Redact), start, film, save, past, record]);
     }
 
     /// <summary>With a made-up language that puts brackets around all it knows, any text without brackets was forgotten.</summary>
@@ -2153,7 +2198,7 @@ static partial class Tests
         using (var file = new MemoryStream())
         {
             using (var zip = new System.IO.Compression.ZipArchive(file, System.IO.Compression.ZipArchiveMode.Create, true))
-            using (var writer = new StreamWriter(zip.CreateEntry("picture.json").Open())) writer.Write("""{"Version":3,"Layers":[{"Mark":{"Tool":"Later"}}]}""");
+            using (var writer = new StreamWriter(zip.CreateEntry("picture.json").Open())) writer.Write("""{"Version":4,"Layers":[{"Mark":{"Tool":"Later"}}]}""");
             try { ProjectFile.Unpack(file); Check(false, "a newer project must be refused"); }
             catch (InvalidDataException e) { Same(e.Message, Lang.T("This project was made by a newer SnipPro."), "a newer project says so"); }
         }
@@ -2316,6 +2361,7 @@ static partial class Tests
 
     static void Shoot(string folder, string theme)
     {
+        ShootVideo(folder, theme);
         var editor = new EditorWindow();
         var paper = (CanvasView)editor.FindName("Paper");
         int x = 0;
@@ -2385,7 +2431,7 @@ static partial class Tests
         Shot(App.MakeTrayMenu(true), new Size(260, 340), $"{folder}/tray-{theme}.png", Brushes.SteelBlue);
 
         var settings = new SettingsWindow();
-        Shot((FrameworkElement)settings.Content, new Size(444, 560), $"{folder}/settings-{theme}.png", (Brush)settings.FindResource("SolidBackgroundFillColorBaseBrush"));
+        Shot((FrameworkElement)settings.Content, new Size(444, 1180), $"{folder}/settings-{theme}.png", (Brush)settings.FindResource("SolidBackgroundFillColorBaseBrush"));
 
         var pin = new PinWindow(paper.Doc);
         LayOut((FrameworkElement)pin.Content, new Size(520, 310));

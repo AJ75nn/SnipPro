@@ -11,13 +11,13 @@ namespace SnipPro;
 /// <summary>
 /// A picture with all its layers still editable: a zip holding picture.json and one PNG per bitmap.
 /// </summary>
-static class ProjectFile
+static partial class ProjectFile
 {
     const string Json = "picture.json";
 
     // What came later is optional, so older projects still open.
     sealed record Head(int Version);
-    sealed record Contents(int Version, int Width, int Height, int Active, Layer[] Layers, Guide[]? Guides = null);
+    sealed record Contents(int Version, int Width, int Height, int Active, Layer[] Layers, Guide[]? Guides = null, Film? Film = null);
 
     public static bool Is(string? path) => string.Equals(Path.GetExtension(path), ".snippro", StringComparison.OrdinalIgnoreCase);
 
@@ -30,14 +30,17 @@ static class ProjectFile
     public static MemoryStream Pack(PaintDocument picture)
     {
         var buffer = new MemoryStream();
-        using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
-        {
-            // Writing the JSON stores the bitmaps on the way, so it goes in last.
-            string json = JsonSerializer.Serialize(new Contents(picture.Marks.Any(m => m.Tool == Tool.Redact) ? 2 : 1, picture.Width, picture.Height, picture.ActiveIndex, [.. picture.Layers], [.. picture.Guides]), Options(zip));
-            using var writer = new StreamWriter(zip.CreateEntry(Json).Open());
-            writer.Write(json);
-        }
+        using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true)) Write(zip, picture);
         return buffer;
+    }
+
+    static void Write(ZipArchive zip, PaintDocument picture)
+    {
+        // Writing the JSON stores the bitmaps on the way, so it goes in last.
+        int version = picture.Film != null ? 3 : picture.Marks.Any(m => m.Tool == Tool.Redact) ? 2 : 1;
+        string json = JsonSerializer.Serialize(new Contents(version, picture.Width, picture.Height, picture.ActiveIndex, [.. picture.Layers], [.. picture.Guides], picture.Film), Options(zip));
+        using var writer = new StreamWriter(zip.CreateEntry(Json).Open());
+        writer.Write(json);
     }
 
     /// <exception cref="InvalidDataException">The file is damaged or not a project.</exception>
@@ -51,16 +54,23 @@ static class ProjectFile
     public static PaintDocument Unpack(Stream data)
     {
         using var zip = new ZipArchive(data, ZipArchiveMode.Read);
+        return Read(zip, video: false);
+    }
+
+    static PaintDocument Read(ZipArchive zip, bool video)
+    {
         try
         {
             using var stream = new StreamReader(zip.GetEntry(Json)?.Open() ?? throw new InvalidDataException(T("This is not a SnipPro project.")));
             string json = stream.ReadToEnd();
-            // Looked at first, because what is new in a later version can't be read. Redacted areas came with 2.
-            if (JsonSerializer.Deserialize<Head>(json)?.Version > 2) throw new InvalidDataException(T("This project was made by a newer SnipPro."));
+            // Looked at first, because what is new in a later version can't be read. Redacted areas came with 2, videos with 3.
+            int? version = JsonSerializer.Deserialize<Head>(json)?.Version;
+            if (version == 3 && !video) throw new InvalidDataException(T("This project is a video, which can't be opened here."));
+            if (version > 3) throw new InvalidDataException(T("This project was made by a newer SnipPro."));
             var c = JsonSerializer.Deserialize<Contents>(json, Options(zip)) ?? throw new InvalidDataException(T("The project is empty."));
-            if (c.Width is < 1 or > PaintDocument.MaxSide || c.Height is < 1 or > PaintDocument.MaxSide || c.Layers is not { Length: > 0 } || c.Active < 0 || c.Active >= c.Layers.Length || !c.Layers.All(l => IsSound(l, c)) || c.Guides?.Contains(null!) == true || !GroupsAreSound(c.Layers))
+            if (c.Width is < 1 or > PaintDocument.MaxSide || c.Height is < 1 or > PaintDocument.MaxSide || c.Layers is not { Length: > 0 } || c.Active < 0 || c.Active >= c.Layers.Length || !c.Layers.All(l => IsSound(l, c)) || c.Guides?.Contains(null!) == true || !GroupsAreSound(c.Layers) || c.Film != null != (version == 3) || c.Film != null && !IsSound(c.Film, c))
                 throw new InvalidDataException(T("The project is damaged."));
-            return new PaintDocument(c.Width, c.Height, c.Layers, c.Active, c.Guides?.Where(g => g.At >= 0 && g.At <= (g.Vertical ? c.Width : c.Height)));
+            return new PaintDocument(c.Width, c.Height, c.Layers, c.Active, c.Guides?.Where(g => g.At >= 0 && g.At <= (g.Vertical ? c.Width : c.Height)), c.Film);
         }
         catch (Exception e) when (e is JsonException or FormatException or NotSupportedException or ArgumentException) { throw new InvalidDataException(T("The project is damaged."), e); }
     }
@@ -68,13 +78,25 @@ static class ProjectFile
     /// <summary>Rules the rest of the app relies on, which a damaged or hand-edited file could break.</summary>
     static bool IsSound(Layer? layer, Contents c)
     {
-        if (layer is not { Name: not null, Opacity: >= 0 and <= 1 } || layer.Image == null == (layer.Mark == null)) return false;
+        if (layer is not { Name: not null, Opacity: >= 0 and <= 1 } || layer.Image == null == (layer.Mark == null) || layer.From is < 0 or > 1e7 || layer.To is < 0 or > 1e7) return false;
         if (layer.Image is { } pixels) return pixels.PixelWidth == c.Width && pixels.PixelHeight == c.Height;
         var m = layer.Mark!;
-        int needed = m.IsText ? 1 : m.Image != null || m.Tool is Tool.Shape or Tool.Number or Tool.Redact ? 2 : 1;
+        int needed = m.IsText ? 1 : m.Image != null || m.Tool is Tool.Shape or Tool.Number or Tool.Redact or Tool.Focus ? 2 : 1;
         return m.Points?.Count >= needed && m.Points.TrueForAll(p => Math.Abs(p.X) < 1e6 && Math.Abs(p.Y) < 1e6)
             && Enum.IsDefined(m.Tool) && Enum.IsDefined(m.Shape) && Enum.IsDefined(m.Cover) && m.Text != null && m.Font is { Family: { } family, Size: > 0 and <= 10000 } && family.IndexOfAny(PathMarks) < 0
             && m is { Size: > 0 and < 1e6, Opacity: >= 0 and <= 1, Turns: >= 0 and <= 3, Angle: >= 0 and < 360, Wrap: null or (> 0 and < 1e6) };
+    }
+
+    static bool IsSound(Film film, Contents c)
+    {
+        if (film is not { Length: > 0 and < 1e6, Parts.Length: > 0, Clicks: not null, Keys: not null, Sound: >= 0 and <= 4, Voice: >= 0 and <= 4 } || film.View is not { X: >= 0, Y: >= 0 } || film.View.Width != c.Width || film.View.Height != c.Height) return false;
+        double from = 0;
+        foreach (var part in film.Parts)
+        {
+            if (part is not { Speed: >= 0.1 and <= 16, Volume: >= 0 and <= 4 } || !(part.From >= from) || !(part.To - part.From >= Film.Least / 2) || part.To > film.Length + 0.001) return false;
+            from = part.To;
+        }
+        return film.Clicks.All(k => k != null && Math.Abs(k.At.X) < 1e6 && Math.Abs(k.At.Y) < 1e6) && film.Keys.All(k => k is { Keys.Length: < 60 });
     }
 
     /// <summary>WPF takes a font name with one of these for an address and fetches the font from there, even from another computer.</summary>
@@ -82,6 +104,9 @@ static class ProjectFile
 
     /// <summary>The layers of a group have to lie next to each other.</summary>
     static bool GroupsAreSound(Layer[] layers) => layers.Where((l, i) => l.Group != null && (i == 0 || layers[i - 1].Group != l.Group)).Select(l => l.Group).ToList() is var starts && starts.Distinct().Count() == starts.Count;
+
+    /// <summary>For data without pictures.</summary>
+    public static readonly JsonSerializerOptions Plain = new() { Converters = { new PointConverter() } };
 
     static JsonSerializerOptions Options(ZipArchive zip) => new()
     {

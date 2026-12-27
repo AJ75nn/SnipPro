@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using Microsoft.Win32;
 
 namespace SnipPro;
 
@@ -12,6 +13,16 @@ sealed partial class SettingsWindow : Window
     public SettingsWindow()
     {
         InitializeComponent();
+        foreach (var action in App.MoreKeys)
+        {
+            var button = new Button { MinWidth = 190, Tag = action.Name };
+            button.SetBinding(ToolTipProperty, Bind("Change shortcut"));
+            button.Click += Keys_Click;
+            DockPanel.SetDock(button, Dock.Right);
+            var text = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+            text.SetBinding(TextBlock.TextProperty, Bind(action.Text));
+            KeyRows.Children.Add(new DockPanel { Style = (Style)FindResource("Row"), Children = { button, text } });
+        }
         // On a low screen the parts scroll.
         MaxHeight = SystemParameters.WorkArea.Height;
         Fill();
@@ -31,7 +42,17 @@ sealed partial class SettingsWindow : Window
         LanguageBox.SelectedIndex = choices.FindIndex(c => c.Code == Lang.Choice);
         filling = false;
         KeysButton.Content = App.HotkeyName == null ? T("Change shortcut…") : Keys(App.HotkeyName);
+        foreach (var button in KeyRows.Children.OfType<DockPanel>().Select(r => r.Children[0]).OfType<Button>())
+            if (button.Tag is string name) button.Content = App.KeysFor(name) is { } keys ? Keys(keys.ToString()) : T("None");
         StartBox.IsChecked = App.StartsWithWindows;
+        LinkBox.IsChecked = FileLink.Linked;
+        PointerBox.IsChecked = App.ShowsPointer;
+        CopiesBox.IsChecked = PastSnips.CopiesFolder != null;
+        CopiesRow.Visibility = PastSnips.CopiesFolder != null ? Visibility.Visible : Visibility.Collapsed;
+        CopiesText.Text = PastSnips.CopiesFolder ?? "";
+        PastBox.IsChecked = PastSnips.On;
+        ForgetButton.Visibility = PastSnips.All.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var box in VideoBoxes.Children.OfType<CheckBox>()) box.IsChecked = box.Tag switch { "Sound" => RecordChoice.Sound, "Microphone" => RecordChoice.Microphone, "Clicks" => RecordChoice.Clicks, _ => RecordChoice.Keys };
         CardsBox.IsChecked = App.LeavesCards;
         foreach (var box in ViewBoxes.Children.OfType<CheckBox>()) box.IsChecked = EditorWindow.View.HasFlag(AidOf(box));
     }
@@ -48,11 +69,49 @@ sealed partial class SettingsWindow : Window
 
     void Keys_Click(object sender, RoutedEventArgs e)
     {
-        App.Current.ChangeShortcut(this);
+        App.Current.ChangeShortcut(this, (sender as FrameworkElement)?.Tag as string);
         Fill();
     }
 
     void Start_Click(object sender, RoutedEventArgs e) => App.StartsWithWindows = StartBox.IsChecked == true;
+
+    void Link_Click(object sender, RoutedEventArgs e) => FileLink.Linked = LinkBox.IsChecked == true;
+
+    void Pointer_Click(object sender, RoutedEventArgs e) => App.ShowsPointer = PointerBox.IsChecked == true;
+
+    void Copies_Click(object sender, RoutedEventArgs e)
+    {
+        if (CopiesBox.IsChecked == true) CopiesFolder_Click(sender, e); else PastSnips.CopiesFolder = null;
+        Fill();
+    }
+
+    void CopiesFolder_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFolderDialog { InitialDirectory = PastSnips.CopiesFolder ?? Environment.GetFolderPath(Environment.SpecialFolder.MyPictures) };
+        if (dialog.ShowDialog(this) == true) PastSnips.CopiesFolder = dialog.FolderName;
+        Fill();
+    }
+
+    void Past_Click(object sender, RoutedEventArgs e) => PastSnips.On = PastBox.IsChecked == true;
+
+    void Forget_Click(object sender, RoutedEventArgs e)
+    {
+        if (Message.Ask(this, T("Delete all past snips? This can't be undone."), MessageBoxImage.None, T("Keep them"), T("Delete")) == 1) PastSnips.DeleteAll();
+        Fill();
+    }
+
+    void Video_Click(object sender, RoutedEventArgs e)
+    {
+        var box = (CheckBox)e.OriginalSource;
+        bool on = box.IsChecked == true;
+        switch (box.Tag)
+        {
+            case "Sound": RecordChoice.Sound = on; break;
+            case "Microphone": RecordChoice.Microphone = on; break;
+            case "Clicks": RecordChoice.Clicks = on; break;
+            default: RecordChoice.Keys = on; break;
+        }
+    }
 
     void Cards_Click(object sender, RoutedEventArgs e) => App.LeavesCards = CardsBox.IsChecked == true;
 

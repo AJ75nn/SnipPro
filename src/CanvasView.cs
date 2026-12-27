@@ -100,8 +100,10 @@ sealed class CanvasView : Canvas
             drag = Drag.None;
             picked = false;
             doc.Changed -= Refresh;
+            doc.FrameChanged -= InvalidateVisual;
             doc = value;
             doc.Changed += Refresh;
+            doc.FrameChanged += InvalidateVisual;
             Refresh();
         }
     }
@@ -123,13 +125,20 @@ sealed class CanvasView : Canvas
     }
 
     /// <summary>The picked elements that can be edited, as the document has them.</summary>
-    List<(int Index, Mark Mark)> Still => picked ? [.. doc.Selection.Where(i => doc.Layers[i].Free).Select(i => (i, doc.Layers[i].Mark!))] : [];
+    List<(int Index, Mark Mark)> Still => picked ? [.. doc.Selection.Where(i => doc.Seen[i].Free).Select(i => (i, doc.Layers[i].Mark!))] : [];
 
     /// <summary>The picked elements as they look right now, also in the middle of a drag.</summary>
     public IReadOnlyList<(int Index, Mark Mark)> Elements => moving == null ? Still : [.. moving.Select(m => (m.Key, m.Value))];
 
     /// <summary>The picked element when it is the only one, or null.</summary>
     public Mark? Element => Elements is [var only] ? only.Mark : null;
+
+    /// <summary>An element is picked, even if it does not show at this moment of a video.</summary>
+    public bool HasPick => picked;
+
+    bool playing;
+    /// <summary>A video plays, so it looks like the finished one, without anything to grab.</summary>
+    public bool Playing { get => playing; set { playing = value; InvalidateVisual(); } }
 
     /// <summary>Something is being typed or clicked together and is not in the document yet.</summary>
     public bool HasUncommitted => drawing != null || entry != null;
@@ -190,11 +199,12 @@ sealed class CanvasView : Canvas
     {
         var paper = new RectangleGeometry(doc.Area);
         dc.DrawGeometry(Checker, null, paper);
+        if (playing) { FilmPainter.Draw(dc, doc, doc.Seen, doc.Time); return; }
         dc.PushClip(paper);
         var layers = new List<Layer>();
         for (int i = 0; i < doc.Layers.Count; i++)
         {
-            var layer = doc.Layers[i];
+            var layer = doc.Seen[i];
             if (i == retyping) continue;
             if (working != null && workingLayer == i) layer = layer with { Image = working };
             else if (moving != null && moving.TryGetValue(i, out var live)) layer = layer with { Mark = live };
@@ -203,6 +213,12 @@ sealed class CanvasView : Canvas
         if (working != null && workingLayer < 0) layers.Add(new Layer("", working));
         if (drawing != null) layers.Add(new Layer("", null, drawing));
         PaintDocument.Draw(dc, doc.Area, layers);
+        if (doc.Film != null)
+        {
+            FilmPainter.DrawClicks(dc, doc, doc.Time);
+            FilmPainter.DrawKeys(dc, doc, doc.Time);
+            foreach (var layer in layers) if (layer is { Visible: true, Mark: { IsFocus: true } zoom }) DrawFocus(dc, zoom.Frame);
+        }
         dc.Pop();
         DrawGuides(dc);
 
@@ -221,7 +237,7 @@ sealed class CanvasView : Canvas
             if (HasArea && drag != Drag.Lasso) Box.DrawFrame(dc, selection, Px, handles: ready);
             if (HasArea && ready) Box.DrawKnob(dc, selection, Px);
         }
-        else if (drag != Drag.Band)
+        else if (drag != Drag.Band && doc.Film == null)
         {
             if (drag == Drag.ResizeCanvas) Box.DrawFrame(dc, newCanvas, Px, handles: false);
             var edges = Edges(drag == Drag.ResizeCanvas ? newCanvas : doc.Area);
@@ -232,6 +248,13 @@ sealed class CanvasView : Canvas
     }
 
     static readonly Brush Accent = Box.Accent, GuideInk = new SolidColorBrush(Color.FromRgb(0x00, 0xB4, 0xE6)), SnapInk = new SolidColorBrush(Color.FromRgb(0xFF, 0x2D, 0x92));
+
+    /// <summary>The area a video zooms in on. Only the editor shows it.</summary>
+    void DrawFocus(DrawingContext dc, Rect box)
+    {
+        dc.DrawRectangle(null, new Pen(Brushes.White, 3 * Px), box);
+        dc.DrawRectangle(null, new Pen(Accent, 2 * Px) { DashStyle = new DashStyle([4, 2], 0) }, box);
+    }
 
     /// <summary>One element shows its own handles. Several get a thin frame each and share one big frame that scales them together.</summary>
     void DrawPicked(DrawingContext dc, IReadOnlyList<(int Index, Mark Mark)> elements)
@@ -280,7 +303,7 @@ sealed class CanvasView : Canvas
     /// <summary>The grips that change the size of the paper sit just outside it, so they are not in the way of drawing.</summary>
     Rect Edges(Rect paper) => Rect.Inflate(paper, 7 * Px, 7 * Px);
 
-    int EdgeAt(Point p) => Elements.Count > 0 || HasArea || drawing != null ? -1 : Box.GripAt(Edges(doc.Area), p, Px);
+    int EdgeAt(Point p) => Elements.Count > 0 || HasArea || drawing != null || doc.Film != null ? -1 : Box.GripAt(Edges(doc.Area), p, Px);
 
     Geometry LassoShape() => new PathGeometry([new PathFigure(lasso![0], [new PolyLineSegment(lasso.Skip(1), true)], true)]);
 
@@ -304,7 +327,7 @@ sealed class CanvasView : Canvas
     public void PickAll()
     {
         Commit();
-        if (Enumerable.Range(0, doc.Layers.Count).Where(i => doc.Layers[i].Free).ToList() is { Count: > 0 } all) Pick(all);
+        if (Enumerable.Range(0, doc.Layers.Count).Where(i => doc.Seen[i].Free).ToList() is { Count: > 0 } all) Pick(all);
     }
 
     void Unpick()
@@ -315,7 +338,8 @@ sealed class CanvasView : Canvas
 
     void AddElement(Mark mark, bool pick, string? name = null)
     {
-        doc.Add(mark, name, gesture);
+        // A zoom goes right above the video, so that drawings on it can still be picked.
+        doc.Add(mark, name, gesture, mark.IsFocus ? 1 : null);
         gesture = null;
         picked = pick;
         Redraw();
@@ -463,6 +487,7 @@ sealed class CanvasView : Canvas
     /// <summary>The layer an area is cut from, or -1 with a hint when there is none.</summary>
     int CutLayer()
     {
+        if (doc.Film != null) { Hint?.Invoke(T("Crop the video to this area, or hide it with the redact tool.")); return -1; }
         int layer = doc.PixelLayer;
         if (layer >= 0 && doc.Layers[layer] is { Visible: true, Locked: false }) return layer;
         Hint?.Invoke(layer < 0 ? T("There is no picture layer to cut from.") : doc.Layers[layer].Locked ? Locked(layer) : T("“{0}” is hidden. Show it first.", NameOf(doc.Layers[layer])));
@@ -492,7 +517,7 @@ sealed class CanvasView : Canvas
     public PaintDocument? CopyElements() => Elements is { Count: > 0 } some && CoversOver(some).Count == 0 ? doc.Excerpt([.. some.Select(e => e.Index)]) : null;
 
     /// <summary>The redacted areas that hide something of these elements, picked themselves or not. Copied without them, it would be out in the open.</summary>
-    List<int> CoversOver(IReadOnlyList<(int Index, Mark Mark)> elements) => [.. Enumerable.Range(0, doc.Layers.Count).Where(i => doc.Layers[i] is { Visible: true, Mark: { IsCover: true } cover }
+    List<int> CoversOver(IReadOnlyList<(int Index, Mark Mark)> elements) => [.. Enumerable.Range(0, doc.Layers.Count).Where(i => doc.Seen[i] is { Visible: true, Mark: { IsCover: true } cover }
         && elements.Any(e => e.Index < i && !e.Mark.IsCover && e.Mark.Extent.IntersectsWith(cover.Extent)))];
 
     /// <summary>The picked element, the selected area as seen, or the whole picture.</summary>
@@ -506,7 +531,7 @@ sealed class CanvasView : Canvas
             var alone = Imaging.Render((int)Math.Ceiling(box.Width), (int)Math.Ceiling(box.Height), dc =>
             {
                 dc.PushTransform(new TranslateTransform(-box.X, -box.Y));
-                foreach (int i in elements.Select(e => e.Index).Union(CoversOver(elements)).Order()) PaintDocument.Draw(dc, doc.Area, doc.Layers, i);
+                foreach (int i in elements.Select(e => e.Index).Union(CoversOver(elements)).Order()) PaintDocument.Draw(dc, doc.Area, doc.Seen, i);
             });
             return Imaging.Trim(alone)?.Image ?? alone;
         }
@@ -530,6 +555,7 @@ sealed class CanvasView : Canvas
     public void DeleteLayers()
     {
         if (doc.Selection.All(i => doc.Layers[i].Locked)) { Hint?.Invoke(Locked(doc.ActiveIndex)); return; }
+        if (doc.Film != null && doc.Selection.Any(i => doc.Layers[i].Paper)) { Hint?.Invoke(T("The video itself can't be deleted here. Cut out parts of it in the timeline.")); return; }
         picked = false;
         LetGo();
         if (doc.Layers.Count > 1) doc.DeleteLayer();
@@ -549,6 +575,9 @@ sealed class CanvasView : Canvas
     {
         Commit();
         Deselect();
+        // The size of a video is fixed.
+        double fits = Math.Min((double)doc.Width / image.PixelWidth, (double)doc.Height / image.PixelHeight);
+        if (doc.Film != null && fits < 1) image = Imaging.Scale(image, Math.Max(1, (int)(image.PixelWidth * fits)), Math.Max(1, (int)(image.PixelHeight * fits)));
         int width = Math.Max(doc.Width, image.PixelWidth), height = Math.Max(doc.Height, image.PixelHeight);
         gesture = new object();
         if (width > doc.Width || height > doc.Height) doc.ResizeCanvas(width, height, Color2, gesture);
@@ -575,6 +604,9 @@ sealed class CanvasView : Canvas
     void AddLayers(IReadOnlyList<Layer> layers, Vector by, object? step = null)
     {
         Commit();
+        // Only videos can zoom.
+        if (doc.Film == null) layers = [.. layers.Where(l => l.Mark is not { IsFocus: true })];
+        if (layers.Count == 0) return;
         Deselect();
         // Exactly on top of the same thing it would look as if nothing had happened.
         var first = layers[0].Mark!.Bounds.TopLeft;
@@ -666,7 +698,9 @@ sealed class CanvasView : Canvas
         Commit();
         var box = SelectionBox;
         var r = box.IsEmpty ? Int32Rect.Empty : Box.ToPixels(box, doc.Width, doc.Height);
-        if (r.IsEmpty) return;
+        // Videos have even sides, and not too small ones.
+        if (doc.Film != null) r = new Int32Rect(r.X, r.Y, r.Width & ~1, r.Height & ~1);
+        if (r.IsEmpty || doc.Film != null && (r.Width < Recorder.MinSide || r.Height < Recorder.MinSide)) return;
         Deselect();
         doc.Crop(r);
     }
@@ -695,7 +729,7 @@ sealed class CanvasView : Canvas
             var to = new Vector(Math.Round(box.X + (box.Width - turned.Width) / 2), Math.Round(box.Y + (box.Height - turned.Height) / 2));
             ChangeAll(m => m.Moved(-(Vector)box.TopLeft).Turned(turn, box.Width, box.Height).Moved(to));
         }
-        else doc.Turn(turn);
+        else if (doc.Film == null) doc.Turn(turn);
         gesture = null;
     }
 
@@ -891,6 +925,10 @@ sealed class CanvasView : Canvas
                 drawing = Mark.Redaction(Cover, SnapPoint(at, keys.HasFlag(ModifierKeys.Control)));
                 drag = Drag.Shape;
                 break;
+            case Tool.Focus:
+                drawing = new Mark { Tool = Tool.Focus, Shape = ShapeKind.Rectangle, Points = [at, at] };
+                drag = Drag.Shape;
+                break;
             case Tool.Pencil or Tool.Brush or Tool.Calligraphy or Tool.Highlighter:
                 drawing = new Mark { Tool = tool, Color = ink, Size = StrokeSize, Opacity = StrokeOpacity, Points = [StrokePoint(p)] };
                 drag = Drag.Stroke;
@@ -949,7 +987,7 @@ sealed class CanvasView : Canvas
             .. toPicture ? new[] { 0, size / 2, size } : [],
             .. Aids.HasFlag(Aids.SnapToGuides | Aids.Guides) && drag != Drag.Guide ? doc.Guides.Where(g => g.Vertical == vertical).Select(g => g.At) : [],
         ];
-        var others = Aids.HasFlag(Aids.SnapToObjects) ? doc.Layers.Where((l, i) => l is { Visible: true, Mark: not null } && !own.Contains(i)).Select(l => l.Mark!.Bounds) : [];
+        var others = Aids.HasFlag(Aids.SnapToObjects) ? doc.Seen.Where((l, i) => l is { Visible: true, Mark: not null } && !own.Contains(i)).Select(l => l.Mark!.Bounds) : [];
         return new Snapper([.. others], Lines(true, doc.Width), Lines(false, doc.Height), doc.Area.Size, 6 * Px);
     }
 
@@ -1023,6 +1061,12 @@ sealed class CanvasView : Canvas
             case Drag.Stroke:
                 var next = StrokePoint(p);
                 if (next != drawing!.Points[^1]) drawing.Points.Add(next);
+                break;
+            case Drag.Shape when drawing!.IsFocus:
+                // It has the shape of the video from the start, so it shows exactly what will be seen.
+                var way = p - drawing.Points[0];
+                double part = Math.Max(Math.Abs(way.X) / doc.Width, Math.Abs(way.Y) / doc.Height);
+                drawing.Points[1] = Pixel(drawing.Points[0] + new Vector((way.X < 0 ? -1 : 1) * part * doc.Width, (way.Y < 0 ? -1 : 1) * part * doc.Height));
                 break;
             case Drag.Shape:
                 drawing!.Points[^1] = shift ? Mark.Constrain(drawing.Points[^2], Pixel(p), drawing.Shape) : SnapPoint(Pixel(p), free);
@@ -1124,7 +1168,7 @@ sealed class CanvasView : Canvas
                 gesture = null;
                 break;
             case Drag.Band when !band.IsEmpty:
-                var touched = Enumerable.Range(0, doc.Layers.Count).Where(i => doc.Layers[i].Free && band.IntersectsWith(doc.Layers[i].Mark!.Bounds)).SelectMany(doc.UnitOf).ToList();
+                var touched = Enumerable.Range(0, doc.Layers.Count).Where(i => doc.Seen[i].Free && band.IntersectsWith(doc.Layers[i].Mark!.Bounds)).SelectMany(doc.UnitOf).ToList();
                 if (picked) touched.AddRange(doc.Selection);
                 if (touched.Count > 0) Pick(touched);
                 break;

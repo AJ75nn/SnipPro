@@ -21,7 +21,7 @@
   <ItemGroup>
     <Compile Include="*.cs" />
     <!-- The same files as in the Windows app. Wpf.cs has the WPF types they use. -->
-    <Compile Include="..\src\Drawing.cs;..\src\PaintDocument.cs;..\src\Imaging.cs;..\src\ProjectFile.cs" LinkBase="Shared" />
+    <Compile Include="..\src\Drawing.cs;..\src\PaintDocument.cs;..\src\Film.cs;..\src\Imaging.cs;..\src\ProjectFile.cs" LinkBase="Shared" />
     <EmbeddedResource Include="..\src\Languages\*.json" WithCulture="false" LogicalName="SnipPro.Languages.%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\docs\img\icon.png" LogicalName="SnipPro.icon.png" />
     <InternalsVisibleTo Include="SnipPro.Mac.Tests" />
