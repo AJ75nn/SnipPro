@@ -29,7 +29,8 @@
             <Button x:Name="KeysButton" DockPanel.Dock="Right" MinWidth="190" ToolTip="{local:T 'Change shortcut'}" Click="Keys_Click"/>
             <TextBlock Text="{local:T 'New snip'}" VerticalAlignment="Center"/>
           </DockPanel>
-          <CheckBox x:Name="StartBox" Content="{local:T 'Start with Windows'}" Click="Start_Click"/>
+          <CheckBox x:Name="StartBox" Content="{local:T 'Start minimized with Windows'}" Click="Start_Click"/>
+          <TextBlock Text="{local:T 'SnipPro then waits in the tray without opening a window, and your shortcut works as soon as it has started.'}" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,2,0,6"/>
         </StackPanel>
       </Border>
 
@@ -37,7 +38,7 @@
       <Border Style="{StaticResource Part}">
         <StackPanel>
           <CheckBox x:Name="CardsBox" Content="{local:T 'Show a card after each snip'}" Click="Cards_Click"/>
-          <TextBlock Text="{local:T 'It stays in a corner of the screen. Copy, save, share or edit the snip there, or drag it into another program.'}" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,2,0,6"/>
+          <TextBlock Text="{local:T 'It fades away after a few seconds, unless you point at it. Copy, save, share or edit the snip there, or drag it into another program.'}" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,2,0,6"/>
         </StackPanel>
       </Border>
 

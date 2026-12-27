@@ -26,13 +26,15 @@ static partial class Tests
     {
         Shots = shots;
         Motion.Forced = false;
+        // Cards go by themselves only in the test for that.
+        Motion.Rest = 600_000;
         // A plain Application: SnipPro's own App would register the hotkey and tray icon.
         var app = new Application { ThemeMode = ThemeMode.Light, ShutdownMode = ShutdownMode.OnExplicitShutdown, Resources = new ResourceDictionary { Source = new Uri("/SnipPro;component/Styles.xaml", UriKind.Relative) } };
         foreach (var (name, test) in new (string, Action)[]
         {
             ("boxes", Boxes), ("toolbars", Toolbars), ("fill", Fill), ("eraser", Eraser), ("marks", Marks), ("shapes", AllShapes),
             ("undo", UndoRedo), ("picture", WholePicture), ("turning", Turning), ("layers", Layers), ("filling", Filling), ("canvas", CanvasPieces), ("elements", Elements),
-            ("together", Together), ("groups", Groups), ("order", Order), ("snapping", Snapping), ("guides", Guides), ("panel", Panel), ("snip bar", SnipBar), ("last area", LastArea), ("angles", Angles), ("breaks", LineBreaks), ("areas", Areas), ("edges", CanvasEdges), ("pasting", Pasting), ("instant", Instant), ("handling", Handling), ("numbers", Numbers), ("collage", Collage), ("files", Files), ("projects", Projects), ("overlay", Overlay), ("overlay drawings", OverlayDrawings), ("pieces", Pieces), ("cards", Cards), ("handed out", HandedOut), ("settings", Settings), ("pins", Pins), ("redact", Redact),
+            ("together", Together), ("groups", Groups), ("order", Order), ("snapping", Snapping), ("guides", Guides), ("panel", Panel), ("start screen", StartScreen), ("snip bar", SnipBar), ("last area", LastArea), ("angles", Angles), ("breaks", LineBreaks), ("areas", Areas), ("edges", CanvasEdges), ("pasting", Pasting), ("instant", Instant), ("handling", Handling), ("numbers", Numbers), ("collage", Collage), ("files", Files), ("projects", Projects), ("overlay", Overlay), ("overlay drawings", OverlayDrawings), ("pieces", Pieces), ("cards", Cards), ("card time", CardTime), ("handed out", HandedOut), ("settings", Settings), ("pins", Pins), ("redact", Redact),
             ("stitching", Stitching), ("ocr", Ocr), ("recording", Recording), ("print key", PrintKey), ("shortcut", ChosenKeys), ("messages", Messages), ("colors", PickedColors), ("tray", Tray), ("translations", Translations), ("every text", EveryText), ("languages", Languages), ("fonts", ReadableFonts), ("right to left", RightToLeft),
         })
             try { if (only == null || only.Contains(name)) test(); }
@@ -1127,6 +1129,23 @@ static partial class Tests
         foreach (var (scale, step) in new[] { (1.0, 100.0), (8, 10), (32, 2), (0.1, 1000), (0.5, 200) }) Same(Ruler.Step(scale), step, $"ruler at {scale}");
     }
 
+    /// <summary>The start screen shows only what starts a snip, until Edit Mode brings up the rest.</summary>
+    static void StartScreen()
+    {
+        var start = new EditorWindow(small: true);
+        string Shown() => string.Join(" ", new[] { "PhotoButton", "ModeButton", "DelayButton", "EditButton", "StartText", "AddButton", "EditCommands", "StatusPart", "ToolsPart", "SidePart", "PaperPart" }
+            .Where(name => ((UIElement)start.FindName(name)).Visibility == Visibility.Visible));
+        Same(Shown(), "PhotoButton ModeButton DelayButton EditButton StartText", "the start screen");
+        Same((start.Title, start.IsUntouched, start.ResizeMode), ("SnipPro", true, ResizeMode.CanMinimize), "it has no picture to name");
+        Check(((TextBlock)start.FindName("StartText")).Text != "", "it says how to snip");
+        Press((ButtonBase)start.FindName("EditButton"));
+        const string whole = "PhotoButton ModeButton DelayButton AddButton EditCommands StatusPart ToolsPart SidePart PaperPart";
+        Same(Shown(), whole, "Edit Mode brings up the rest");
+        Same((start.Title, start.MinWidth, start.ResizeMode), ("Untitled - SnipPro", new EditorWindow().MinWidth, ResizeMode.CanResize), "it is the editor now");
+        start = new EditorWindow();
+        Same(Shown(), whole, "an editor has it all from the beginning");
+    }
+
     /// <summary>The New button with its choices, and the overlay for videos.</summary>
     static void SnipBar()
     {
@@ -1663,7 +1682,9 @@ static partial class Tests
         var colors = new ColorPicker(Colors.Teal);
         LayOut((FrameworkElement)colors.Content, new Size(340, 420));
         var tray = new Window { Content = new Grid { ContextMenu = App.MakeTrayMenu(true) } };
-        return (editor, overlay, [dialog, keys, cards, settings, pin, message, colors, tray, Snipping(Tool.Redact)]);
+        var start = new EditorWindow(small: true);
+        LayOut((FrameworkElement)start.Content, new Size(start.Width - 16, start.Height - 39));
+        return (editor, overlay, [dialog, keys, cards, settings, pin, message, colors, tray, Snipping(Tool.Redact), start]);
     }
 
     /// <summary>With a made-up language that puts brackets around all it knows, any text without brackets was forgotten.</summary>
@@ -1883,6 +1904,44 @@ static partial class Tests
         cards.Put(pictures[1]);
         var stack = (FrameworkElement)((Panel)cards.Content).Children[0];
         Check(!cards.AreHidden && stack.Visibility == Visibility.Visible && stack.RenderTransform.Value.IsIdentity, "the next one is in sight");
+    }
+
+    /// <summary>A card that nobody points at rests, fades and goes.</summary>
+    static void CardTime()
+    {
+        var (rest, fade) = (Motion.Rest, Motion.Fade);
+        (Motion.Rest, Motion.Fade) = (500, 500);
+        try
+        {
+            var (one, two) = (new PaintDocument(Noise(100, 80)), new PaintDocument(Noise(200, 80)));
+            var cards = new CardWindow();
+            string Widths() => string.Join(" ", cards.Cards.Select(c => c.Picture.Width));
+            cards.Put(one);
+            Wait(600);
+            Same(Widths(), "100", "without animations it stays solid for the whole time");
+            cards.Put(two);
+            Wait(650);
+            Same(Widths(), "200", "a new card does not keep the older one");
+            Wait(650);
+            Check(!cards.Cards.Any() && cards.CanBringBack, "all are gone, but the last can be brought back");
+
+            Motion.Forced = true;
+            var card = cards.Put(one);
+            double Solid() => (double)card.GetAnimationBaseValue(UIElement.OpacityProperty);
+            Same(Solid(), 1.0, "at first it rests");
+            Wait(700);
+            Same((Widths(), Solid()), ("100", 0.0), "then it fades");
+            cards.HideCards();
+            Same(Solid(), 1.0, "cards that are put away for later are solid again");
+            Wait(900);
+            Same(Widths(), "100", "and wait there");
+            cards.ShowAgain();
+            Wait(300);
+            Same((Widths(), Solid()), ("100", 1.0), "back in sight the time starts anew");
+            Wait(900);
+            Same(Widths(), "", "until it is over");
+        }
+        finally { (Motion.Rest, Motion.Fade, Motion.Forced) = (rest, fade, false); }
     }
 
     /// <summary>Nothing of what lies below a redacted area may come out, whichever way a picture leaves.</summary>
@@ -2290,6 +2349,9 @@ static partial class Tests
             if (theme == "dark") { paper.Pick(8); paper.Press(new Point(100, 560)); paper.MoveTo(new Point(100, 640)); paper.MoveTo(new Point(442, 497)); }
         }
         Shot((FrameworkElement)editor.Content, new Size(1280, 820), $"{folder}/editor-{theme}.png", (Brush)editor.FindResource("SolidBackgroundFillColorBaseBrush"));
+
+        var start = new EditorWindow(small: true);
+        Shot((FrameworkElement)start.Content, new Size(start.Width - 16, start.Height - 39), $"{folder}/start-{theme}.png", (Brush)start.FindResource("SolidBackgroundFillColorBaseBrush"));
 
         var words = PaintDocument.Blank(520, 200);
         foreach (var (cover, i) in Enum.GetValues<Cover>().Select((c, i) => (c, i)))

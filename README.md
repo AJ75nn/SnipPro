@@ -67,7 +67,7 @@ Self-check (opens no windows): `dotnet run --project tests`
 | `App.xaml.cs` | Tray, hotkey, flow between overlay and editor |
 | `OverlayWindow` | The snipping overlay |
 | `SnipCard.cs`, `PinWindow.cs`, `Motion.cs` | The cards in the corner and dragging them out; pins; how things move |
-| `EditorWindow`, `CanvasView` | Editor window; drawing and picking on the paper |
+| `EditorWindow`, `CanvasView` | Start screen and the editor it turns into; drawing and picking on the paper |
 | `Snapping.cs`, `Ruler.cs` | Smart guides and snapping; rulers |
 | `SettingsWindow` | All settings |
 | `Shortcut.cs`, `ShortcutDialog` | The keys that start a snip |

@@ -46,7 +46,7 @@ public partial class App : Application
             Shutdown();
             return;
         }
-        ThreadPool.RegisterWaitForSingleObject(wake, (_, _) => Dispatcher.BeginInvoke(() => OpenEditor()), null, -1, false);
+        ThreadPool.RegisterWaitForSingleObject(wake, (_, _) => Dispatcher.BeginInvoke(ShowStart), null, -1, false);
 
         // A failure must never leave the full-screen overlay stuck on top of everything.
         DispatcherUnhandledException += (_, x) =>
@@ -62,7 +62,7 @@ public partial class App : Application
         ImageActions.DeleteTempFiles();
         RegisterHotkey();
         CreateTray();
-        if (!e.Args.Contains("--tray")) OpenEditor();
+        if (!e.Args.Contains("--tray")) ShowStart();
     }
 
     void RegisterHotkey()
@@ -226,23 +226,28 @@ public partial class App : Application
         base.OnExit(e);
     }
 
+    /// <summary>Brings up the window that is open, or else the small start screen.</summary>
+    void ShowStart() => BringUp(Windows.OfType<EditorWindow>().LastOrDefault() ?? new EditorWindow(small: true));
+
     /// <summary>Shows a picture, or a blank canvas, in an unused editor window or a new one. Work in progress is never replaced.</summary>
     internal EditorWindow OpenEditor(PaintDocument? picture = null)
     {
         var editors = Windows.OfType<EditorWindow>().ToList();
         var editor = picture == null ? editors.LastOrDefault() : editors.FirstOrDefault(w => w.IsUntouched);
         editor ??= new EditorWindow();
-        if (picture != null) editor.Load(picture);
-        editor.Show();
+        // A minimized window has no size that a picture could be fitted into.
         if (editor.WindowState == WindowState.Minimized) editor.WindowState = WindowState.Normal;
-        editor.Activate();
+        editor.ShowEditor();
+        if (picture != null) editor.Load(picture);
+        BringUp(editor);
         return editor;
     }
 
-    internal void EditorClosed()
+    static void BringUp(EditorWindow editor)
     {
-        if (tray == null || Windows.OfType<EditorWindow>().Any(w => w.IsVisible)) return;
-        tray.ShowBalloonTip(3000, T("SnipPro is still running"), HotkeyName == null ? T("Click the tray icon to snip.") : T("Press {0} or click the tray icon to snip.", Keys(HotkeyName)), Forms.ToolTipIcon.None);
+        editor.Show();
+        if (editor.WindowState == WindowState.Minimized) editor.WindowState = WindowState.Normal;
+        editor.Activate();
     }
 
     void ShowCard(PaintDocument picture)

@@ -82,7 +82,7 @@
             <TextBlock Text="{local:T 'New'}" VerticalAlignment="Center"/>
           </StackPanel>
         </Button>
-        <Button Click="AddSnip_Click" ToolTip="{local:T 'Add a new snip to this picture as a new layer'}" Height="36" Margin="0,0,6,0">
+        <Button x:Name="AddButton" Click="AddSnip_Click" ToolTip="{local:T 'Add a new snip to this picture as a new layer'}" Height="36" Margin="0,0,6,0">
           <StackPanel Orientation="Horizontal">
             <TextBlock Text="&#xE710;" FontFamily="{StaticResource Icons}" FontSize="14" VerticalAlignment="Center" Margin="0,0,8,0"/>
             <TextBlock Text="{local:T 'Add'}" VerticalAlignment="Center"/>
@@ -119,6 +119,14 @@
           <StackPanel Orientation="Horizontal"><Grid><TextBlock Style="{StaticResource Symbol}" Text="&#xE916;"/><Path x:Name="NoDelay" Style="{StaticResource IconPath}" Data="M1,2 L16,17"/></Grid><TextBlock x:Name="DelayText" FontSize="12" Margin="5,0,0,0" VerticalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ButtonBase}}"/><TextBlock Style="{StaticResource Chevron}"/></StackPanel>
         </Button>
         <Border Style="{StaticResource Divider}"/>
+        <!-- Only on the start screen, where it brings up all that is hidden there. -->
+        <Button x:Name="EditButton" Click="EditMode_Click" ToolTip="{local:T 'Show all the tools for drawing and editing'}" Height="36" Margin="2,0" Visibility="Collapsed">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Text="&#xE70F;" FontFamily="{StaticResource Icons}" FontSize="14" VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <TextBlock Text="{local:T 'Edit Mode'}" VerticalAlignment="Center"/>
+          </StackPanel>
+        </Button>
+        <StackPanel x:Name="EditCommands" Orientation="Horizontal">
         <Button Style="{StaticResource IconButton}" Content="&#xE7C3;" ToolTip="{local:T 'New picture', Keys='Ctrl+N'}" Click="New_Click"/>
         <Button Style="{StaticResource IconButton}" Content="&#xE838;" ToolTip="{local:T 'Open', Keys='Ctrl+O'}" Click="Open_Click"/>
         <Button Style="{StaticResource IconButton}" Content="&#xE74E;" ToolTip="{local:T 'Save ({0}). Save as: {1}', Keys='Ctrl+S|Ctrl+Shift+S'}" Click="Save_Click"/>
@@ -188,12 +196,13 @@
           </Button.ContextMenu>
           <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Symbol}" Text="&#xE72D;"/><TextBlock Style="{StaticResource Chevron}"/></StackPanel>
         </Button>
+        </StackPanel>
       </StackPanel>
       </DockPanel>
     </Border>
 
     <!-- Status -->
-    <Border DockPanel.Dock="Bottom" Padding="12,3" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}">
+    <Border x:Name="StatusPart" DockPanel.Dock="Bottom" Padding="12,3" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}">
       <DockPanel Height="32">
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
           <Button Style="{StaticResource SmallButton}" Content="&#xE9A6;" ToolTip="{local:T 'Fit to window', Keys='Ctrl+0'}" Click="Fit_Click"/>
@@ -212,7 +221,7 @@
     </Border>
 
     <!-- Tools -->
-    <Border DockPanel.Dock="Left" Padding="6,8" BorderThickness="0,0,1,0" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}">
+    <Border x:Name="ToolsPart" DockPanel.Dock="Left" Padding="6,8" BorderThickness="0,0,1,0" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}">
       <ScrollViewer VerticalScrollBarVisibility="Hidden">
         <StackPanel x:Name="Tools" ToggleButton.Checked="Tool_Checked">
           <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:Tool.Move}" ToolTip="{local:T 'Pick and move elements ({0}). Double-click text to edit it', Keys='V'}">
@@ -257,7 +266,7 @@
     </Border>
 
     <!-- Properties -->
-    <Border DockPanel.Dock="Right" Width="264" BorderThickness="1,0,0,0" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}">
+    <Border x:Name="SidePart" DockPanel.Dock="Right" Width="264" BorderThickness="1,0,0,0" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}">
       <DockPanel x:Name="Side" Margin="14,0" SizeChanged="Side_SizeChanged">
         <ScrollViewer x:Name="Properties" DockPanel.Dock="Top" VerticalScrollBarVisibility="Auto" Focusable="False" Margin="0,0,-12,0">
         <StackPanel Margin="0,0,12,0">
@@ -426,8 +435,10 @@
       </DockPanel>
     </Border>
 
-    <!-- Paper -->
-    <Grid FlowDirection="LeftToRight">
+    <!-- Paper, or on the start screen the keys that start a snip -->
+    <Grid>
+    <TextBlock x:Name="StartText" FontSize="14" Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24" Visibility="Collapsed"/>
+    <Grid x:Name="PaperPart" FlowDirection="LeftToRight">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
       <local:Ruler x:Name="TopRuler" Grid.Column="1" Height="18" Cursor="SizeNS" ToolTip="{local:T 'Drag from here to add a guide'}"/>
@@ -438,6 +449,7 @@
           <local:CanvasView x:Name="Paper" HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.Name="{local:T 'Picture'}" ContextMenu="{StaticResource LayerMenu}"/>
         </Border>
       </ScrollViewer>
+    </Grid>
     </Grid>
   </DockPanel>
 </Window>

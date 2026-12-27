@@ -1,10 +1,10 @@
 # SnipPro manual
 
-[Download](https://github.com/AJ75nn/SnipPro/releases/latest) `SnipPro.exe` and start it. It stays in the tray when its window is closed.
+[Download](https://github.com/AJ75nn/SnipPro/releases/latest) `SnipPro.exe` and start it. A small window opens with only what starts a snip. **Edit Mode** in its toolbar turns it into the editor with all its tools. SnipPro stays in the tray when its window is closed.
 
 ## Snipping
 
-Press **PrtScn**, click the tray icon, or use **New** in the editor. Beside that button you choose picture or video, what to snip, and a delay; New then does exactly that. **Add** snips the same way, but puts the result into the open picture as a new layer. If another program already owns PrtScn, SnipPro takes Ctrl+PrtScn or Ctrl+Shift+PrtScn instead; the editor's status bar shows which key is active. Windows' own Snipping Tool no longer opens with PrtScn while SnipPro runs; it keeps Win+Shift+S. While a program that runs as administrator is in front, Windows still gets the key.
+Press **PrtScn**, click the tray icon, or use **New** in the window. Beside that button you choose picture or video, what to snip, and a delay; New then does exactly that. **Add** in the editor snips the same way, but puts the result into the open picture as a new layer. If another program already owns PrtScn, SnipPro takes Ctrl+PrtScn or Ctrl+Shift+PrtScn instead; the small window and the editor's status bar show which key is active. Windows' own Snipping Tool no longer opens with PrtScn while SnipPro runs; it keeps Win+Shift+S. While a program that runs as administrator is in front, Windows still gets the key.
 
 To use other keys and leave PrtScn to Windows, click the keys beside **New snip** in the settings and press the ones you want. Letters and digits need two of Ctrl, Alt and Shift, because other programs no longer get these keys.
 
@@ -21,11 +21,13 @@ Drawings on the overlay stay editable until you finish: click one to pick it (th
 
 ## Cards
 
-After you copy or save a snip, a small card of it stays in the corner of the screen. Point at it to copy, save, pin, share or edit it, or right-click it for more. A card never shows up in your next snip.
+After you copy or save a snip, a small card of it shows in the corner of the screen. Point at it to copy, save, pin, share or edit it, or right-click it for more. A card never shows up in your next snip.
+
+After 2 seconds a card begins to fade, and after 4 it is gone. While the pointer is on a card, all of them stay; once it leaves, the time starts anew.
 
 - **Drag it** into a mail, a chat, a folder or any other program that takes files. The card is gone after that; hold Ctrl to keep it. Ctrl does the same when you click Copy, Save or the pin.
 - **Edit** opens the snip with your drawings still editable. The card stays pale as long as that editor is open.
-- **Hide the cards** by turning the mouse wheel down over them. The small tab at the edge of the screen brings them back.
+- **Hide the cards** by turning the mouse wheel down over them. They wait there until the small tab at the edge of the screen brings them back.
 - **Bring back the last card** in the tray menu also moves the keyboard there: Ctrl+C, Ctrl+S, Ctrl+E and Ctrl+T work as on the overlay, Del closes the card, Esc hides them all.
 
 If you don't want cards, switch off **Show a card after each snip** in the settings. That also takes away the ones on the screen. Long pages and videos don't leave a card. The files that other programs get are kept in the temporary folder of Windows until SnipPro ends or starts again.
@@ -91,7 +93,9 @@ Drag out of a ruler to add a guide, and drag a guide with the arrow tool to move
 
 ## Settings
 
-The gear at the right end of the editor's toolbar, or **Settings** in the tray menu, opens them all in one window: language, the keys that start a snip, start with Windows, cards, rulers, guides and snapping. A change works at once and is remembered.
+The gear at the right end of the toolbar, or **Settings** in the tray menu, opens them all in one window: language, the keys that start a snip, start minimized with Windows, cards, rulers, guides and snapping. A change works at once and is remembered.
+
+With **Start minimized with Windows** SnipPro waits in the tray after you sign in and opens no window. The keys that start a snip work as soon as it has started. If you move `SnipPro.exe` later, switch the setting off and on again.
 
 ## Language
 

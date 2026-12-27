@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
@@ -65,10 +66,19 @@ sealed partial class EditorWindow : Window
 
     public bool IsUntouched => blank && !Doc.Dirty && !Paper.HasUncommitted;
 
-    public EditorWindow()
+    /// <summary>The window is the small start screen, which only starts snips, until someone wants to edit.</summary>
+    bool small;
+
+    /// <param name="small">Begin as the start screen.</param>
+    public EditorWindow(bool small = false)
     {
         syncing = true;
         InitializeComponent();
+        if (small)
+        {
+            (MinWidth, MinHeight, Width, Height, ResizeMode) = (0, 0, 560, 260, ResizeMode.CanMinimize);
+            ShowParts(small: true);
+        }
         foreach (var (name, hex) in PaletteColors)
         {
             var color = (Color)ColorConverter.ConvertFromString(hex);
@@ -143,7 +153,33 @@ sealed partial class EditorWindow : Window
     }
 
     /// <summary>Shows the keys that start a snip.</summary>
-    public void ShowShortcut() => HintStatus.Text = HotkeyHint;
+    public void ShowShortcut() => HintStatus.Text = StartText.Text = HotkeyHint;
+
+    void ShowParts(bool small)
+    {
+        this.small = small;
+        foreach (var part in new UIElement[] { AddButton, EditCommands, StatusPart, ToolsPart, SidePart, PaperPart }) part.Visibility = If(!small);
+        EditButton.Visibility = StartText.Visibility = If(small);
+    }
+
+    /// <summary>Turns the start screen into the editor, in the middle of the monitor it is on.</summary>
+    public void ShowEditor()
+    {
+        if (!small) return;
+        ShowParts(small: false);
+        var (at, work) = (Native.Bounds(this), System.Windows.Forms.Screen.FromHandle(new WindowInteropHelper(this).Handle).WorkingArea);
+        double scale = Native.ScaleAt(at.X + at.Width / 2, at.Y + at.Height / 2);
+        int width = Math.Min((int)(1280 * scale), work.Width), height = Math.Min((int)(880 * scale), work.Height);
+        Native.Place(this, new Int32Rect(work.X + (work.Width - width) / 2, work.Y + (work.Height - height) / 2, width, height));
+        (MinWidth, MinHeight, ResizeMode) = (1230, 740, ResizeMode.CanResize);
+        ShowDocument();
+        // How far to zoom depends on the room for the paper, which there was none of until now.
+        UpdateLayout();
+        ZoomToShow();
+        Paper.Focus();
+    }
+
+    void EditMode_Click(object sender, RoutedEventArgs e) => ShowEditor();
 
     static string HotkeyHint => App.HotkeyName == null ? T("Click the tray icon to snip.") : T("Press {0} anywhere to snip", Keys(App.HotkeyName));
 
@@ -246,7 +282,6 @@ sealed partial class EditorWindow : Window
     {
         base.OnClosed(e);
         Lang.Changed -= ShowTexts;
-        App.Current.EditorClosed();
     }
 
     // ---- Showing state -----------------------------------------------------------------------------------------
@@ -267,7 +302,7 @@ sealed partial class EditorWindow : Window
         syncing = false;
         ShowNext();
         SizeStatus.Text = Ltr($"{Doc.Width} × {Doc.Height} px");
-        Title = $"{(Doc.Dirty || !kept ? "• " : "")}{(path == null ? blank ? T("Untitled") : T("Snip") : Path.GetFileName(path))} - SnipPro";
+        Title = small ? "SnipPro" : $"{(Doc.Dirty || !kept ? "• " : "")}{(path == null ? blank ? T("Untitled") : T("Snip") : Path.GetFileName(path))} - SnipPro";
         ShowStatus();
     }
 
@@ -1093,6 +1128,8 @@ sealed partial class EditorWindow : Window
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         base.OnPreviewKeyDown(e);
+        // They would change a picture that nobody sees.
+        if (small) return;
         // Text being typed gets all keys first, except saving.
         bool typing = Keyboard.FocusedElement is TextBoxBase;
         var mods = Keyboard.Modifiers;
