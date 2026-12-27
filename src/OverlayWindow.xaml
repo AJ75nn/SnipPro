@@ -132,6 +132,13 @@
 
     <Border x:Name="RecordBar" Style="{StaticResource Bar}" FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}" Language="{Binding Script, Source={x:Static local:Lang.Current}}">
       <StackPanel Orientation="Horizontal">
+        <StackPanel x:Name="RecordChoices" Orientation="Horizontal" ToggleButton.Click="RecordChoice_Click">
+          <ToggleButton Style="{StaticResource IconButton}" Tag="Sound" Content="&#xE767;" ToolTip="{local:T 'Record the sound of the computer'}"/>
+          <ToggleButton Style="{StaticResource IconButton}" Tag="Microphone" Content="&#xE720;" ToolTip="{local:T 'Record the microphone'}"/>
+          <ToggleButton Style="{StaticResource IconButton}" Tag="Clicks" Content="&#xE8B0;" ToolTip="{local:T 'Show clicks'}"/>
+          <ToggleButton Style="{StaticResource IconButton}" Tag="Keys" Content="&#xE765;" ToolTip="{local:T 'Show shortcuts, but never what you type'}"/>
+        </StackPanel>
+        <Border Style="{StaticResource Divider}"/>
         <Button x:Name="StartButton" Style="{DynamicResource AccentButtonStyle}" Content="{local:T 'Start recording', Keys='Enter'}" Click="Record_Click" Margin="2,0,4,0"/>
         <Button Style="{StaticResource IconButton}" Content="&#xE711;" ToolTip="{local:T 'Close', Keys='Esc'}" Click="Close_Click"/>
       </StackPanel>

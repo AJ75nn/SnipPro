@@ -9,7 +9,7 @@ using System.Windows.Media.Imaging;
 
 namespace SnipPro;
 
-enum Tool { Move, Select, Lasso, Pencil, Brush, Calligraphy, Highlighter, Airbrush, Eraser, Fill, Picker, Text, Shape, Number, Zoom, Redact }
+enum Tool { Move, Select, Lasso, Pencil, Brush, Calligraphy, Highlighter, Airbrush, Eraser, Fill, Picker, Text, Shape, Number, Zoom, Redact, Focus }
 
 /// <summary>How a redacted area hides what lies below it. Pixelate and Blur are for looks: what is left of a text can sometimes be guessed.</summary>
 enum Cover { Solid, Pixelate, Blur }
@@ -63,10 +63,12 @@ sealed class Mark
     [JsonIgnore] public bool HasPointHandles => Image == null && Tool == Tool.Shape && Shape is ShapeKind.Line or ShapeKind.Arrow or ShapeKind.Curve or ShapeKind.Polygon;
     /// <summary>A redacted area.</summary>
     [JsonIgnore] public bool IsCover => Tool == Tool.Redact && Image == null;
+    /// <summary>An area of a video that the picture zooms in on. It is never drawn itself.</summary>
+    [JsonIgnore] public bool IsFocus => Tool == Tool.Focus && Image == null;
     /// <summary>Made by dragging from one point to another.</summary>
-    [JsonIgnore] public bool IsSpanned => IsCover || Tool == Tool.Shape && Image == null;
+    [JsonIgnore] public bool IsSpanned => IsCover || IsFocus || Tool == Tool.Shape && Image == null;
     /// <summary>Drawn into its box, as opposed to along its points.</summary>
-    bool IsBoxed => Image != null || IsText || IsNumber || IsCover || (Tool == Tool.Shape && !HasPointHandles);
+    bool IsBoxed => Image != null || IsText || IsNumber || IsCover || IsFocus || (Tool == Tool.Shape && !HasPointHandles);
 
     /// <summary>A placed picture or window, as opposed to pixels that were painted, such as fills and airbrush strokes.</summary>
     [JsonIgnore] public bool IsPicture => Image != null && Tool == Tool.Move;
@@ -221,6 +223,7 @@ sealed class Mark
         { IsText: true } => Text.Split('\n')[0] is var line && line.Length > 16 ? line[..16] + "…" : line,
         { IsNumber: true } => "Dot " + Text,
         { Tool: Tool.Shape } => Shapes.Name(Shape),
+        { IsFocus: true } => "Zoom",
         _ => Tool.ToString(),
     };
 
@@ -303,7 +306,7 @@ sealed class Mark
 
     public void Draw(DrawingContext dc)
     {
-        if (Points.Count == 0) return;
+        if (Points.Count == 0 || IsFocus) return;
         if (IsCover) { DrawCover(dc, null); return; }
         var brush = new SolidColorBrush(Color);
         // The group opacity keeps a stroke even where it crosses itself.
@@ -458,7 +461,7 @@ sealed class Mark
     {
         if (Points.Count == 0) return false;
         p = Unturned(p);
-        if (Image != null || IsText || IsNumber || IsCover) return Frame.Contains(p);
+        if (Image != null || IsText || IsNumber || IsCover || IsFocus) return Frame.Contains(p);
         if (Tool == Tool.Shape)
         {
             var geometry = PosedGeometry();
@@ -483,7 +486,7 @@ sealed class Mark
     }
 
     /// <summary>Dots have nothing to turn, and lines are turned by their ends.</summary>
-    bool HasKnob => !IsNumber && !(HasPointHandles && Shape is ShapeKind.Line or ShapeKind.Arrow);
+    bool HasKnob => !IsNumber && !IsFocus && !(HasPointHandles && Shape is ShapeKind.Line or ShapeKind.Arrow);
 
     /// <summary>Text and dots only scale evenly, so they get corner handles only. Two more at the sides of a text set where its lines break.</summary>
     IEnumerable<(int Index, Point At)> Handles() => HasPointHandles
@@ -534,7 +537,7 @@ sealed class Mark
     /// <summary>A copy turned by dragging its knob.</summary>
     public Mark TurnedByKnob(Point from, Point to, bool steps, bool free) => Rotated(Box.Turning(Middle(Frame), from, to, Angle, steps, free), Middle(Frame));
 
-    public bool KeepsRatio(bool shift) => IsText || IsNumber || (Image != null ? !shift : shift);
+    public bool KeepsRatio(bool shift) => IsText || IsNumber || IsFocus || (Image != null ? !shift : shift);
 
     /// <summary>Frame and handles of a picked mark.</summary>
     /// <param name="knob">False while it is still being drawn.</param>
@@ -793,6 +796,8 @@ static class Box
             new Rect(at.X - 4 * px, at.Y - 4 * px, 8 * px, 8 * px), 2 * px, 2 * px);
 }
 
+// The Mac app shares this file, except for the text box.
+#if WINDOWS
 /// <summary>
 /// Text typed straight onto the picture, used by both the overlay and the editor.
 /// Its frame has the grips of a finished text, so it can already be sized and turned while typing.
@@ -962,6 +967,7 @@ sealed class TextEntry
         </ControlTemplate>
         """);
 }
+#endif
 
 /// <summary>Works out the label of the next numbered dot.</summary>
 sealed class Numbering

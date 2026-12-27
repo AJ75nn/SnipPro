@@ -1,0 +1,29 @@
+<Window x:Class="SnipPro.ExportDialog" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:SnipPro"
+        Title="{local:T 'Save the video'}" SizeToContent="WidthAndHeight" ResizeMode="NoResize" ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
+  <StackPanel Margin="20" Width="360" FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}" Language="{Binding Script, Source={x:Static local:Lang.Current}}">
+    <StackPanel x:Name="Choices" ButtonBase.Click="Kind_Click">
+      <RadioButton x:Name="VideoKind" Content="{local:T 'Video (MP4)'}" IsChecked="True"/>
+      <RadioButton x:Name="GifKind" Content="{local:T 'Moving picture without sound (GIF)'}"/>
+      <RadioButton x:Name="ProjectKind" Content="{local:T 'SnipPro project (keeps everything editable)'}"/>
+    </StackPanel>
+    <StackPanel x:Name="Options" Margin="0,10,0,0">
+      <DockPanel Margin="0,4">
+        <ComboBox x:Name="SizeBox" DockPanel.Dock="Right" Width="190" SelectionChanged="Option_Changed" AutomationProperties.LabeledBy="{Binding ElementName=SizeLabel}"/>
+        <TextBlock x:Name="SizeLabel" Text="{local:T 'Size'}" VerticalAlignment="Center"/>
+      </DockPanel>
+      <DockPanel Margin="0,4">
+        <ComboBox x:Name="FpsBox" DockPanel.Dock="Right" Width="190" SelectionChanged="Option_Changed" AutomationProperties.LabeledBy="{Binding ElementName=FpsLabel}"/>
+        <TextBlock x:Name="FpsLabel" Text="{local:T 'Pictures per second'}" VerticalAlignment="Center"/>
+      </DockPanel>
+    </StackPanel>
+    <TextBlock x:Name="Note" Style="{StaticResource Small}" TextWrapping="Wrap" MinHeight="34" Margin="0,8,0,0"/>
+    <ProgressBar x:Name="Progress" Height="4" Maximum="1" Margin="0,8,0,0" Visibility="Hidden" AutomationProperties.Name="{local:T 'Saving…'}"/>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+      <Button x:Name="SaveButton" Content="{local:T 'Save'}" Style="{DynamicResource AccentButtonStyle}" IsDefault="True" Click="Save_Click" MinWidth="90"/>
+      <Button x:Name="CancelButton" Content="{local:T 'Cancel'}" IsCancel="True" Margin="8,0,0,0" MinWidth="90"/>
+    </StackPanel>
+  </StackPanel>
+</Window>

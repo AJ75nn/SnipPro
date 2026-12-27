@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Win32;
@@ -45,6 +46,10 @@ sealed partial class EditorWindow : Window
     };
 
     string? path;
+    /// <summary>The file that is open, or null.</summary>
+    public string? FilePath => path;
+    readonly Recovery recovery;
+    PaintDocument? unsaved;
     /// <summary>False while the picture is a snip that exists nowhere else yet, so closing asks first.</summary>
     bool kept = true;
     bool blank = true;
@@ -66,10 +71,19 @@ sealed partial class EditorWindow : Window
     public bool IsUntouched => blank && !Doc.Dirty && !Paper.HasUncommitted;
     public bool HasUnsavedWork => Doc.Dirty || !kept || Paper.HasUncommitted;
 
-    public EditorWindow()
+    /// <summary>The window is the small start screen, which only starts snips, until someone wants to edit.</summary>
+    bool small;
+
+    /// <param name="small">Begin as the start screen.</param>
+    public EditorWindow(bool small = false)
     {
         syncing = true;
         InitializeComponent();
+        if (small)
+        {
+            (MinWidth, MinHeight, Width, Height, ResizeMode) = (0, 0, 560, 260, ResizeMode.CanMinimize);
+            ShowParts(small: true);
+        }
         foreach (var (name, hex) in PaletteColors)
         {
             var color = (Color)ColorConverter.ConvertFromString(hex);
@@ -95,6 +109,7 @@ sealed partial class EditorWindow : Window
         FontBox.SelectedItem = Paper.Font.Family;
         FontSizeBox.ItemsSource = new double[] { 8, 10, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 60, 72, 96, 144 };
         FontSizeBox.SelectedItem = Paper.Font.Size;
+        SpeedBox.ItemsSource = Speeds.Select(s => $"{s.ToString(CultureInfo.InvariantCulture)}×").ToList();
         Swatch1.IsChecked = true;
         LayerList.ItemsSource = rows;
         syncing = false;
@@ -106,9 +121,15 @@ sealed partial class EditorWindow : Window
             ruler.PreviewMouseLeftButtonDown += (_, _) => { View |= Aids.Guides; ShowView(); };
         }
         Paper.LayoutUpdated += (_, _) => ShowRulers();
+        FilmLine.Sought += Line_Sought;
+        FilmLine.Picked += Line_Picked;
+        // Drawing on a video that plays would only show the beginning of a stroke in the right place.
+        Paper.PreviewMouseDown += (_, _) => Stand();
+        FilmScroll.SizeChanged += (_, _) => FilmLine.InvalidateMeasure();
         // Another window may have changed what they share.
-        Activated += (_, _) => { ShowSnip(); ShowView(); };
+        Activated += (_, _) => { ShowSnip(); ShowView(); ShowPast(); };
         ShowSnip();
+        ShowPast();
         ShowView();
         Paper.StatusChanged += ShowStatus;
         Paper.Picked += ShowStyleOf;
@@ -125,6 +146,21 @@ sealed partial class EditorWindow : Window
         SetDocument(PaintDocument.Blank(1152, 648));
         ShowTexts();
         Lang.Changed += ShowTexts;
+        recovery = new Recovery(Unsaved, () => reel?.Folder);
+    }
+
+    /// <summary>Notes unsaved work at once.</summary>
+    internal void Note()
+    {
+        recovery.Look();
+        recovery.Finish();
+    }
+
+    /// <summary>What would be lost now. A video that was opened from a file is still there, only the work on it is lost.</summary>
+    PaintDocument? Unsaved()
+    {
+        if (!Doc.Dirty && kept || reel is { Own: false }) return unsaved = null;
+        return unsaved != null && unsaved.IsSameAs(Doc) ? unsaved : unsaved = Doc.Snapshot();
     }
 
     /// <summary>Fills in the texts that are put together in code. All others follow the language by themselves.</summary>
@@ -144,15 +180,45 @@ sealed partial class EditorWindow : Window
     }
 
     /// <summary>Shows the keys that start a snip.</summary>
-    public void ShowShortcut() => HintStatus.Text = HotkeyHint;
+    public void ShowShortcut() => HintStatus.Text = StartText.Text = HotkeyHint;
+
+    void ShowParts(bool small)
+    {
+        this.small = small;
+        foreach (var part in new UIElement[] { AddButton, EditCommands, StatusPart, ToolsPart, SidePart, PaperPart }) part.Visibility = If(!small);
+        FilmPart.Visibility = If(!small && IsVideo);
+        EditButton.Visibility = StartText.Visibility = If(small);
+    }
+
+    /// <summary>Turns the start screen into the editor, in the middle of the monitor it is on.</summary>
+    public void ShowEditor()
+    {
+        if (!small) return;
+        ShowParts(small: false);
+        var (at, work) = (Native.Bounds(this), System.Windows.Forms.Screen.FromHandle(new WindowInteropHelper(this).Handle).WorkingArea);
+        double scale = Native.ScaleAt(at.X + at.Width / 2, at.Y + at.Height / 2);
+        int width = Math.Min((int)(1280 * scale), work.Width), height = Math.Min((int)(880 * scale), work.Height);
+        Native.Place(this, new Int32Rect(work.X + (work.Width - width) / 2, work.Y + (work.Height - height) / 2, width, height));
+        (MinWidth, MinHeight, ResizeMode) = (1230, 740, ResizeMode.CanResize);
+        ShowDocument();
+        // How far to zoom depends on the room for the paper, which there was none of until now.
+        UpdateLayout();
+        ZoomToShow();
+        Paper.Focus();
+    }
+
+    void EditMode_Click(object sender, RoutedEventArgs e) => ShowEditor();
 
     static string HotkeyHint => App.HotkeyName == null ? T("Click the tray icon to snip.") : T("Press {0} anywhere to snip", Keys(App.HotkeyName));
 
     // ---- Files -------------------------------------------------------------------------------------------------
 
-    void SetDocument(PaintDocument doc)
+    void SetDocument(PaintDocument doc, Reel? video = null)
     {
+        // An old document can still change when the player tells about its last frame.
+        Doc.Changed -= ShowDocument;
         doc.Changed += ShowDocument;
+        ShowReel(doc, video);
         Paper.Doc = doc;
         ShowDocument();
         ZoomToShow();
@@ -183,7 +249,7 @@ sealed partial class EditorWindow : Window
     {
         Paper.Commit();
         if (!Doc.Dirty && kept) return true;
-        string question = path == null ? T("Save this picture first?") : T("Save “{0}” first?", Path.GetFileName(path));
+        string question = path == null ? T(IsVideo ? "Save this video first?" : "Save this picture first?") : T("Save “{0}” first?", Path.GetFileName(path));
         return Message.Ask(this, question, MessageBoxImage.None, T("Save"), T("Don't save"), T("Cancel")) switch
         {
             0 => Save(false),
@@ -200,29 +266,58 @@ sealed partial class EditorWindow : Window
         SetDocument(PaintDocument.Blank(1152, 648));
     }
 
-    void Open_Click(object sender, RoutedEventArgs e)
+    async void Open_Click(object sender, RoutedEventArgs e)
     {
         if (!MayDiscard()) return;
         var dialog = new OpenFileDialog { Filter = ImageActions.OpenFilter };
         if (dialog.ShowDialog(this) != true) return;
-        PaintDocument picture;
-        try { picture = ProjectFile.Is(dialog.FileName) ? ProjectFile.Load(dialog.FileName) : new PaintDocument(Imaging.Load(dialog.FileName)); }
-        catch (Exception x) when (x is IOException or UnauthorizedAccessException or NotSupportedException or FileFormatException or InvalidDataException or ArgumentException or OverflowException or System.Runtime.InteropServices.COMException)
+        await OpenFile(dialog.FileName);
+    }
+
+    void ShowPast() => PastButton.Visibility = If(PastSnips.On || PastSnips.All.Count > 0);
+
+    void Past_Click(object sender, RoutedEventArgs e) => App.Current.ShowPast();
+
+    void File_DragOver(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        e.Effects = DragDropEffects.Copy;
+        e.Handled = true;
+    }
+
+    /// <summary>Dropped pictures join the one that is open. Projects and videos, and everything on an unused window, are opened.</summary>
+    async void File_Drop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(DataFormats.FileDrop) is not string[] files) return;
+        e.Handled = true;
+        var at = e.GetPosition(Paper);
+        Activate();
+        foreach (string file in files)
         {
-            Message.Show($"{T("Could not open this file as a picture.")}\n\n{x.Message}", MessageBoxImage.Error, this);
-            return;
+            if (IsUntouched) { ShowEditor(); await OpenFile(file); }
+            else if (ProjectFile.Is(file) || ProjectFile.IsVideo(file)) App.Current.OpenFiles([file]);
+            else
+            {
+                try
+                {
+                    var picture = Imaging.Load(file);
+                    Stand();
+                    SelectTool(Tool.Move);
+                    Paper.Paste(picture, Doc.Area.Contains(at) ? at : VisibleCorner(), Path.GetFileNameWithoutExtension(file));
+                }
+                catch (Exception x) when (x is IOException or UnauthorizedAccessException or NotSupportedException or FileFormatException or ArgumentException or OverflowException or System.Runtime.InteropServices.COMException)
+                {
+                    Message.Show($"{T("Could not open this file as a picture.")}\n\n{x.Message}", MessageBoxImage.Error, this);
+                }
+            }
         }
-        // Formats that can be read but not written, such as .ico, are saved under a new name.
-        path = Writable.Contains(Path.GetExtension(dialog.FileName).ToLowerInvariant()) ? dialog.FileName : null;
-        blank = false;
-        kept = true;
-        SetDocument(picture);
     }
 
     void Save_Click(object sender, RoutedEventArgs e) => Save(false);
 
     bool Save(bool asNew)
     {
+        if (IsVideo) return SaveVideo(asNew);
         Paper.Commit();
         if (path == null || asNew)
         {
@@ -247,7 +342,10 @@ sealed partial class EditorWindow : Window
     {
         base.OnClosed(e);
         Lang.Changed -= ShowTexts;
-        App.Current.EditorClosed();
+        recovery.Dispose();
+        player?.Dispose();
+        FilmLine.Load(null, null);
+        reel?.Dispose();
     }
 
     // ---- Showing state -----------------------------------------------------------------------------------------
@@ -266,9 +364,10 @@ sealed partial class EditorWindow : Window
         GroupButton.IsEnabled = Doc.CanGroup;
         LockButton.Content = AllLocked ? "\uE785" : "\uE72E";
         syncing = false;
+        ShowFilm();
         ShowNext();
         SizeStatus.Text = Ltr($"{Doc.Width} × {Doc.Height} px");
-        Title = $"{(Doc.Dirty || !kept ? "• " : "")}{(path == null ? blank ? T("Untitled") : T("Snip") : Path.GetFileName(path))} - SnipPro";
+        Title = small ? "SnipPro" : $"{(Doc.Dirty || !kept ? "• " : "")}{(path == null ? reel?.Name ?? T(blank ? "Untitled" : IsVideo ? "Recording" : "Snip") : Path.GetFileName(path))} - SnipPro";
         ShowStatus();
     }
 
@@ -328,12 +427,13 @@ sealed partial class EditorWindow : Window
         bool Fits(Tool tool, Func<Mark, bool> kind) => marks.Count == 0 ? Paper.Tool == tool : marks.Any(kind);
         ShapeOptions.Visibility = If(Fits(Tool.Shape, m => m is { Image: null, Tool: Tool.Shape }));
         TextOptions.Visibility = If(Fits(Tool.Text, m => m.IsText));
-        ArrangeOptions.Visibility = If(Paper.Tool == Tool.Move);
+        ArrangeOptions.Visibility = If(Paper.Tool == Tool.Move && (!IsVideo || marks.Count > 0));
+        FilmOptions.Visibility = If(IsVideo && Paper.Tool == Tool.Move && marks.Count == 0);
         AlignButtons.IsEnabled = Fields.IsEnabled = marks.Count > 0;
         SpreadXButton.IsEnabled = SpreadYButton.IsEnabled = Paper.CanDistribute;
         RedactOptions.Visibility = If(Fits(Tool.Redact, m => m.IsCover));
         // Size and opacity do nothing to a redacted area.
-        StrokeOptions.Visibility = If(marks.Count == 0 ? Paper.Tool != Tool.Redact : !marks.TrueForAll(m => m.IsCover));
+        StrokeOptions.Visibility = If(marks.Count == 0 ? Paper.Tool is not (Tool.Redact or Tool.Focus) : !marks.TrueForAll(m => m.IsCover || m.IsFocus));
         NumberOptions.Visibility = If(Paper.Tool == Tool.Number);
         // The gallery is for new shapes only.
         ShapeGallery.Visibility = If(Paper.Tool == Tool.Shape);
@@ -371,6 +471,7 @@ sealed partial class EditorWindow : Window
         foreach (TextBox field in PlaceFields) if (!field.IsKeyboardFocused) field.Text = PlaceText(field);
         var box = Paper.SelectionBox;
         SelectionStatus.Text = box.IsEmpty ? "" : T("Selected: {0}", Ltr($"{box.Width:0} × {box.Height:0}{(Paper.Angle % 360 == 0 ? "" : $", {(Paper.Angle % 360 + 360) % 360:0.#}°")}"));
+        ShowFilm();
         CursorStatus.Text = Paper.Pointer is { } p ? Ltr($"{p.X:0}, {p.Y:0}") : "";
     }
 
@@ -392,6 +493,7 @@ sealed partial class EditorWindow : Window
         Paper.Tool = (Tool)((FrameworkElement)e.OriginalSource).Tag;
         ShowNext();
         HintStatus.Text = Paper.Tool == Tool.Move ? T("{0}+click or draw a frame to pick several. While dragging, {1} stops snapping and {2} makes a copy", Keys("Shift"), Keys("Ctrl"), Keys("Alt"))
+            : Paper.Tool == Tool.Focus ? T("Drag a frame around what the video should zoom in on")
             : Paper.Tool is Tool.Select or Tool.Lasso ? T("Drag inside the selected area to move it, or drag a grip to size or turn it") : HotkeyHint;
     }
 
@@ -670,6 +772,8 @@ sealed partial class EditorWindow : Window
 
     void LayerList_DragOver(object sender, DragEventArgs e)
     {
+        // Files are for the window.
+        if (!dragging && e.Data.GetDataPresent(DataFormats.FileDrop)) return;
         e.Handled = true;
         e.Effects = dragging ? DragDropEffects.Move : DragDropEffects.None;
         if (!dragging) return;
@@ -698,6 +802,7 @@ sealed partial class EditorWindow : Window
 
     void LayerList_Drop(object sender, DragEventArgs e)
     {
+        if (!dragging && e.Data.GetDataPresent(DataFormats.FileDrop)) return;
         e.Handled = true;
         if (dragging && DropLine.Visibility == Visibility.Visible) OnLayers(() => Doc.MoveTo(landing.Place, landing.Group));
     }
@@ -821,6 +926,7 @@ sealed partial class EditorWindow : Window
     {
         "Group" => Doc.CanGroup,
         "Ungroup" => Doc.Selection.Any(i => Doc.Layers[i].Group != null),
+        "Collage" or "Permanent" when IsVideo => false,
         "Collage" => Doc.CanArrange,
         "NoGuides" => Doc.Guides.Count > 0,
         "Permanent" => Doc.HasCovers,
@@ -975,7 +1081,7 @@ sealed partial class EditorWindow : Window
     void Pin_Click(object sender, RoutedEventArgs e)
     {
         Paper.Commit();
-        App.Current.Pin(new PaintDocument(Doc.Width, Doc.Height, Doc.Layers));
+        App.Current.Pin(IsVideo ? Doc.Still() : new PaintDocument(Doc.Width, Doc.Height, Doc.Layers));
     }
     void Print_Click(object sender, RoutedEventArgs e) => ImageActions.Print(Paper.Copy());
 
@@ -1066,6 +1172,8 @@ sealed partial class EditorWindow : Window
     void ZoomToShow()
     {
         if (!IsLoaded) return;
+        // The timeline may have just taken some of the room.
+        UpdateLayout();
         bool page = Doc.Height > Doc.Width * 2.5;
         SetZoom(Math.Min(1, page ? (Scroller.ViewportWidth - 96) / Doc.Width * VisualTreeHelper.GetDpi(this).DpiScaleX : FitZoom));
         Scroller.ScrollToTop();
@@ -1094,11 +1202,13 @@ sealed partial class EditorWindow : Window
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         base.OnPreviewKeyDown(e);
+        // They would change a picture that nobody sees.
+        if (small) return;
         // Text being typed gets all keys first, except saving.
         bool typing = Keyboard.FocusedElement is TextBoxBase;
         var mods = Keyboard.Modifiers;
         if (typing && !(e.Key == Key.S && mods.HasFlag(ModifierKeys.Control))) return;
-        RoutedEventHandler? command = (mods, e.Key) switch
+        RoutedEventHandler? command = (typing ? null : VideoKey(mods, e.Key)) ?? (mods, e.Key) switch
         {
             (ModifierKeys.Control, Key.N) => New_Click,
             (ModifierKeys.Control, Key.O) => Open_Click,

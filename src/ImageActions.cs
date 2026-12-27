@@ -21,7 +21,7 @@ namespace SnipPro;
 /// <summary>What can be done with a finished picture, whether it comes from the overlay or the editor.</summary>
 static class ImageActions
 {
-    public static string OpenFilter => T("Pictures and projects") + "|*.snippro;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.ico|" + T("All files") + "|*.*";
+    public static string OpenFilter => T("Pictures, videos and projects") + "|*.snippro;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.ico;*.webp;*.heic;*.heif;" + string.Join(';', ProjectFile.VideoTypes.Select(t => "*" + t)) + "|" + T("All files") + "|*.*";
     static string SaveFilter => "PNG|*.png|" + T("SnipPro project (keeps everything editable)") + "|*.snippro|JPEG|*.jpg|Bitmap|*.bmp|GIF|*.gif|TIFF|*.tif";
 
     /// <summary>Clipboard format for elements, so that SnipPro gets them back as what they are and not as a picture.</summary>
@@ -58,7 +58,7 @@ static class ImageActions
         return path;
     }
 
-    /// <summary>Deletes the pictures that were handed to other programs, except those still being read, and recordings that a crash left behind.</summary>
+    /// <summary>Deletes the pictures that were handed to other programs, except those still being read.</summary>
     public static void DeleteTempFiles()
     {
         if (!Directory.Exists(TempFolder)) return;
