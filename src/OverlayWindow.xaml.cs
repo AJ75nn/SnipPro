@@ -11,6 +11,9 @@ namespace SnipPro;
 
 enum SnipMode { Rectangle, Window, Screen, Freeform, Several, Last }
 
+/// <summary>What happens as soon as an area is picked, when a shortcut was made for only that.</summary>
+enum SnipGoal { None, Text, Pin }
+
 /// <summary>Canvas whose background is painted by its owner; children such as the text box sit on top.</summary>
 sealed class Surface : Canvas
 {
@@ -47,6 +50,11 @@ sealed partial class OverlayWindow : Window
     readonly bool record;
     /// <summary>The snip is meant for the picture that is open, so that is what Enter does.</summary>
     readonly bool adding;
+    readonly SnipGoal goal;
+    /// <summary>The mouse pointer when the screen was frozen, if the user wants it in the snip.</summary>
+    readonly Mark? pointer;
+    /// <summary>The pixel that the loupe shows, or null without one.</summary>
+    Point? loupe;
     readonly BitmapSource screen;
     readonly Int32Rect desktop;
     readonly Rect full;
@@ -90,6 +98,8 @@ sealed partial class OverlayWindow : Window
     public event Action<PaintDocument, Int32Rect>? PinRequested;
     /// <summary>The snip was copied or saved, and the overlay is closed.</summary>
     public event Action<PaintDocument>? Finished;
+    /// <summary>The snip was put on the clipboard.</summary>
+    public event Action<PaintDocument>? Copied;
     public event Action<SnipMode, int>? DelayRequested;
     /// <summary>The user wants this screen area recorded.</summary>
     public event Action<Int32Rect>? RecordRequested;
@@ -102,9 +112,9 @@ sealed partial class OverlayWindow : Window
     /// <summary>The area that was snipped, or null when there was none or it is no rectangle.</summary>
     public Int32Rect? Taken { get; private set; }
 
-    public OverlayWindow(BitmapSource screen, Int32Rect desktop, IReadOnlyList<WindowInfo> windows, SnipMode mode, bool canAdd = false, bool record = false, bool adding = false, Int32Rect? last = null)
+    public OverlayWindow(BitmapSource screen, Int32Rect desktop, IReadOnlyList<WindowInfo> windows, SnipMode mode, bool canAdd = false, bool record = false, bool adding = false, Int32Rect? last = null, SnipGoal goal = SnipGoal.None, Mark? pointer = null)
     {
-        (this.record, this.adding, this.last) = (record, adding, last);
+        (this.record, this.adding, this.last, this.goal, this.pointer) = (record, adding, last, goal, pointer);
         this.screen = screen;
         this.desktop = desktop;
         this.windows = windows;
@@ -124,6 +134,7 @@ sealed partial class OverlayWindow : Window
             Swatches.Children.Add(swatch);
         }
         foreach (RadioButton b in Modes.Children) b.Visibility = Offers((SnipMode)b.Tag) ? Visibility.Visible : Visibility.Collapsed;
+        foreach (ToggleButton choice in RecordChoices.Children) choice.IsChecked = choice.Tag switch { "Sound" => RecordChoice.Sound, "Microphone" => RecordChoice.Microphone, "Clicks" => RecordChoice.Clicks, _ => RecordChoice.Keys };
         SetPen(color, size);
         SourceInitialized += (_, _) => Fit();
         DpiChanged += (_, _) => Dispatcher.BeginInvoke(Fit);
@@ -174,11 +185,12 @@ sealed partial class OverlayWindow : Window
     void PaintSurface(DrawingContext dc)
     {
         dc.DrawImage(screen, full);
-        if (selection.IsEmpty || mode == SnipMode.Several) { PaintPicking(dc); return; }
+        pointer?.Draw(dc);
+        if (selection.IsEmpty || mode == SnipMode.Several) { PaintPicking(dc); PaintLoupe(dc); return; }
 
         var shape = SelectionShape();
         dc.PushClip(shape);
-        List<Layer> layers = [new("", screen), .. marks.Select((m, i) => i == picked ? Picked! : m).Where((_, i) => i != retyping).Select(m => new Layer("", null, m))];
+        List<Layer> layers = [new("", screen), .. pointer == null ? [] : new[] { new Layer("", null, pointer) }, .. marks.Select((m, i) => i == picked ? Picked! : m).Where((_, i) => i != retyping).Select(m => new Layer("", null, m))];
         if (drawing != null) layers.Add(new Layer("", null, drawing));
         PaintDocument.Draw(dc, full, layers);
         dc.Pop();
@@ -189,7 +201,48 @@ sealed partial class OverlayWindow : Window
         else Box.DrawFrame(dc, selection, Math.Max(1, Math.Round(scale)), handles: drag != Drag.Select);
         if (entry == null) Picked?.DrawHandles(dc, scale);
         PaintLabel(dc, selection, $"{selection.Width:0} × {selection.Height:0}", scale);
+        PaintLoupe(dc);
     }
+
+    /// <summary>The pixels around the pointer, enlarged, with its place on the screen and its color. So an edge can be hit at the first try.</summary>
+    void PaintLoupe(DrawingContext dc)
+    {
+        if (loupe is not { } at) return;
+        const int around = 7, cells = 2 * around + 1;
+        var (monitor, scale) = MonitorAt(at);
+        double cell = Math.Round(8 * scale), side = cells * cell, gap = 22 * scale, line = 18 * scale;
+        var box = new Rect(at.X + gap, at.Y + gap, side, side + 2 * line + 6 * scale);
+        // The toolbars lie right of and below a finished area. While its corner is moved by keys, the loupe goes to the other side.
+        bool barred = drag == Drag.None && !selection.IsEmpty && at != selection.TopLeft;
+        if (box.Right > monitor.Right || barred && at.X - gap - box.Width >= monitor.X) box.X = at.X - gap - box.Width;
+        if (box.Bottom > monitor.Bottom || barred && at.Y - gap - box.Height >= monitor.Y) box.Y = at.Y - gap - box.Height;
+        dc.PushClip(new RectangleGeometry(box, 8 * scale, 8 * scale));
+        dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x20, 0x20, 0x22)), null, box);
+        var part = Rect.Intersect(new Rect(at.X - around, at.Y - around, cells, cells), full);
+        var pixels = new CroppedBitmap(screen, new Int32Rect((int)part.X, (int)part.Y, (int)part.Width, (int)part.Height));
+        Imaging.DrawScaled(dc, pixels, new Rect(box.X + (part.X - at.X + around) * cell, box.Y + (part.Y - at.Y + around) * cell, part.Width * cell, part.Height * cell), BitmapScalingMode.NearestNeighbor);
+        var middle = new Rect(box.X + around * cell, box.Y + around * cell, cell, cell);
+        var thin = new Pen(new SolidColorBrush(Color.FromArgb(0x70, 0x4C, 0x6F, 0xFF)), cell);
+        double x = middle.X + cell / 2, y = middle.Y + cell / 2;
+        dc.DrawLine(thin, new Point(box.X, y), new Point(middle.X, y));
+        dc.DrawLine(thin, new Point(middle.Right, y), new Point(box.Right, y));
+        dc.DrawLine(thin, new Point(x, box.Y), new Point(x, middle.Y));
+        dc.DrawLine(thin, new Point(x, middle.Bottom), new Point(x, box.Y + side));
+        dc.DrawRectangle(null, new Pen(Brushes.Black, 3 * scale), middle);
+        dc.DrawRectangle(null, new Pen(Brushes.White, 1.5 * scale), middle);
+        int pixel = Imaging.Pixels(new CroppedBitmap(screen, new Int32Rect((int)at.X, (int)at.Y, 1, 1)))[0];
+        string[] texts = [$"{at.X + desktop.X:0}, {at.Y + desktop.Y:0}", $"#{pixel & 0xFFFFFF:X6}"];
+        for (int i = 0; i < 2; i++)
+        {
+            var text = new FormattedText(texts[i], CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 12 * scale, Brushes.White, 1);
+            dc.DrawText(text, new Point(box.X + (side - text.Width) / 2, box.Y + side + 2 * scale + i * line));
+        }
+        dc.Pop();
+        dc.DrawRoundedRectangle(null, new Pen(new SolidColorBrush(Color.FromArgb(0x90, 0xFF, 0xFF, 0xFF)), scale), box, 8 * scale, 8 * scale);
+    }
+
+    /// <summary>Only while an edge is being placed, or it would be in the way of everything else.</summary>
+    bool WantsLoupe => drag is Drag.Select or Drag.Resize || drag == Drag.None && selection.IsEmpty && mode is SnipMode.Rectangle or SnipMode.Freeform or SnipMode.Several;
 
     /// <summary>The window under the pointer, or the pieces picked so far.</summary>
     void PaintPicking(DrawingContext dc)
@@ -227,7 +280,7 @@ sealed partial class OverlayWindow : Window
     });
 
     /// <summary>The drawings, placed relative to the picked area.</summary>
-    List<Mark> CutMarks() => [.. marks.Select(m => m.Moved(-(Vector)selection.TopLeft))];
+    List<Mark> CutMarks() => [.. (pointer != null && pointer.Bounds.IntersectsWith(selection) ? marks.Prepend(pointer) : marks).Select(m => m.Moved(-(Vector)selection.TopLeft))];
 
     /// <summary>The snip with every drawing as a layer of its own.</summary>
     public PaintDocument Compose()
@@ -333,6 +386,7 @@ sealed partial class OverlayWindow : Window
             string name = p.Window?.Title ?? "Area";
             return (name.Length > 28 ? name[..28] + "…" : name, Mark.Picture(image, p.Area.TopLeft - (Vector)around.TopLeft));
         }).ToList());
+        if (pointer != null && pieces.Any(p => p.Area.IntersectsWith(pointer.Bounds))) picture.AddFirst([(pointer.Describe(), pointer.Moved(-(Vector)around.TopLeft))]);
         return picture;
     }
 
@@ -364,6 +418,7 @@ sealed partial class OverlayWindow : Window
     void Surface_Move(object sender, MouseEventArgs e)
     {
         var p = PixelAt(e);
+        loupe = WantsLoupe ? p : null;
         if (drag != Drag.None) { MoveTo(p, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift), Keyboard.Modifiers.HasFlag(ModifierKeys.Control)); return; }
         if (selection.IsEmpty) UpdateHover(p);
         Surface.Cursor = CursorAt(p);
@@ -372,7 +427,17 @@ sealed partial class OverlayWindow : Window
     void Surface_Up(object sender, MouseButtonEventArgs e)
     {
         Surface.ReleaseMouseCapture();
+        bool picking = drag == Drag.Select || mode == SnipMode.Window && drag == Drag.None;
+        loupe = null;
         Release();
+        if (picking) ReachGoal();
+    }
+
+    /// <summary>Does at once what the shortcut was made for.</summary>
+    void ReachGoal()
+    {
+        if (goal == SnipGoal.None || selection.IsEmpty || mode == SnipMode.Several) return;
+        if (goal == SnipGoal.Text) Text_Click(this, new()); else Pin_Click(this, new());
     }
 
     /// <summary>A dialog or another program took the mouse, so the button release will never arrive here.</summary>
@@ -865,6 +930,7 @@ sealed partial class OverlayWindow : Window
         var picture = Compose();
         if (!ImageActions.Copy(picture.Flatten())) return;
         CloseTaken();
+        Copied?.Invoke(picture);
         Finished?.Invoke(picture);
     }
 
@@ -877,6 +943,51 @@ sealed partial class OverlayWindow : Window
         if (ImageActions.SaveAs(picture) == null) { Show(); Activate(); return; }
         CloseTaken();
         Finished?.Invoke(picture);
+    }
+
+    void RecordChoice_Click(object sender, RoutedEventArgs e)
+    {
+        if (e.OriginalSource is not ToggleButton { IsChecked: { } on } choice) return;
+        switch (choice.Tag)
+        {
+            case "Sound": RecordChoice.Sound = on; break;
+            case "Microphone": RecordChoice.Microphone = on; break;
+            case "Clicks": RecordChoice.Clicks = on; break;
+            default: RecordChoice.Keys = on; break;
+        }
+        // Enter should start the recording and not press this button again.
+        Surface.Focus();
+    }
+
+    /// <summary>
+    /// Places the area by keyboard. Without one the arrow keys move the mouse pointer to its first corner. Then they move the area, or its far corner when Shift is held.
+    /// A picked drawing is moved instead. Ctrl goes 10 pixels at once.
+    /// </summary>
+    internal void Nudge(Vector by, bool size)
+    {
+        if (drag != Drag.None) return;
+        if (selection.IsEmpty)
+        {
+            if (mode is SnipMode.Screen) return;
+            var c = Forms.Cursor.Position;
+            Forms.Cursor.Position = new System.Drawing.Point(c.X + (int)by.X, c.Y + (int)by.Y);
+            return;
+        }
+        if (mode == SnipMode.Several) return;
+        if (picked >= 0) { Change([.. marks.Select((m, i) => i == picked ? m.Moved(by) : m)]); return; }
+        if (lasso != null) return;
+        selection = size ? new Rect(selection.TopLeft, new Size(Math.Clamp(selection.Width + by.X, 1, full.Right - selection.X), Math.Clamp(selection.Height + by.Y, 1, full.Bottom - selection.Y))) : Box.MoveInside(selection, by, full);
+        loupe = size ? selection.BottomRight - new Vector(1, 1) : selection.TopLeft;
+        ShowBars();
+    }
+
+    /// <summary>Starts an area at the pointer without the mouse button.</summary>
+    internal void BeginByKey(Point at)
+    {
+        double side = 100 * MonitorAt(at).Scale;
+        Select(Rect.Intersect(new Rect(at, new Size(Math.Round(side), Math.Round(side))), full));
+        loupe = selection.TopLeft;
+        Surface.InvalidateVisual();
     }
 
     void Record_Click(object sender, RoutedEventArgs e)
@@ -923,14 +1034,19 @@ sealed partial class OverlayWindow : Window
             return;
         }
         bool ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
-        if (record && ctrl && e.Key != Key.A) return;
+        if (record && ctrl && e.Key is not (Key.A or Key.Left or Key.Right or Key.Up or Key.Down)) return;
         e.Handled = true;
         switch (e.Key)
         {
             case Key.Escape when picked >= 0: Unpick(); ShowBars(); break;
             case Key.Escape: Close(); break;
             case Key.Delete or Key.Back: DeletePicked(); break;
+            case Key.Left or Key.Right or Key.Up or Key.Down when e.OriginalSource == Surface:
+                Nudge(new Vector(e.Key == Key.Left ? -1 : e.Key == Key.Right ? 1 : 0, e.Key == Key.Up ? -1 : e.Key == Key.Down ? 1 : 0) * (ctrl ? 10 : 1), size: Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
+                break;
             case Key.Enter when mode == SnipMode.Several && e.OriginalSource == Surface: Done_Click(this, e); break;
+            case Key.Enter when selection.IsEmpty && mode == SnipMode.Rectangle && e.OriginalSource == Surface: BeginByKey(CursorPoint()); break;
+            case Key.Enter when goal != SnipGoal.None && e.OriginalSource == Surface: ReachGoal(); break;
             case Key.Enter when record && e.OriginalSource == Surface: if (StartButton.IsEnabled) Record_Click(this, e); break;
             case Key.Enter when adding && e.OriginalSource == Surface: Add_Click(this, e); break;
             case Key.Enter when e.OriginalSource == Surface: Copy_Click(this, e); break;

@@ -12,13 +12,16 @@ namespace SnipPro;
 /// <param name="Paper">The background. Removed parts and new space show the paper colour instead of nothing.</param>
 /// <param name="Named">The user typed the name, so it is neither translated nor adjusted.</param>
 /// <param name="Group">Name of the group it belongs to. The layers of a group always lie next to each other.</param>
+/// <param name="From">When it appears in a video, in seconds of the recording. Null shows it all the time.</param>
+/// <param name="To">When it is gone again.</param>
 sealed record Layer(string Name, BitmapSource? Image, Mark? Mark = null, bool Visible = true, double Opacity = 1, bool Paper = false,
-    bool Locked = false, bool Named = false, string? Group = null)
+    bool Locked = false, bool Named = false, string? Group = null, double? From = null, double? To = null)
 {
     /// <summary>Picked, alone or together with others.</summary>
     [JsonIgnore] public bool Selected { get; init; }
     /// <summary>An element that can be picked and moved on the paper.</summary>
     [JsonIgnore] public bool Free => Visible && !Locked && Mark != null;
+    public bool ShowsAt(double time) => !(time < From) && !(time >= To);
 }
 
 /// <summary>A line pulled out of a ruler, in picture pixels. It is never part of the finished picture.</summary>
@@ -30,7 +33,7 @@ sealed record Guide(bool Vertical, double At);
 /// </summary>
 sealed class PaintDocument
 {
-    sealed record State(int Width, int Height, Layer[] Layers, int Active, Guide[] Guides);
+    sealed record State(int Width, int Height, Layer[] Layers, int Active, Guide[] Guides, Film? Film = null);
 
     const long UndoBytes = 600L << 20;
 
@@ -45,15 +48,20 @@ sealed class PaintDocument
 
     public event Action? Changed;
 
-    public PaintDocument(int width, int height, IEnumerable<Layer> layers, int? active = null, IEnumerable<Guide>? guides = null)
+    public PaintDocument(int width, int height, IEnumerable<Layer> layers, int? active = null, IEnumerable<Guide>? guides = null, Film? film = null)
     {
         Layer[] all = [.. layers];
-        now = saved = new State(width, height, all, active ?? all.Length - 1, [.. guides ?? []]);
+        now = saved = new State(width, height, all, active ?? all.Length - 1, [.. guides ?? []], film);
     }
 
     /// <summary>A picture as background, with elements on top.</summary>
     public PaintDocument(BitmapSource image, IEnumerable<Mark>? marks = null)
         : this(image.PixelWidth, image.PixelHeight, [new Layer("Background", Imaging.Normalize(image), Paper: true)]) => AddFirst((marks ?? []).Select(m => (m.Describe(), m)));
+
+    /// <summary>A video, with its first frame as background.</summary>
+    public PaintDocument(BitmapSource frame, Film film) : this(film.View.Width, film.View.Height, [new Layer("Video", Imaging.Normalize(frame), Paper: true)], film: film) { }
+
+    PaintDocument(State state) => now = saved = state;
 
     public static PaintDocument Blank(int width, int height) =>
         new(Imaging.Render(width, height, dc => dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, width, height))));
@@ -101,6 +109,81 @@ sealed class PaintDocument
         Layers = [.. state.Layers.Select((l, i) => (picked?.Contains(i) ?? i == active) is var on && l.Selected == on ? l : l with { Selected = on })],
     };
 
+    // ---- Video -------------------------------------------------------------------------------------------------
+
+    /// <summary>What was cut and how it plays, when this is a video.</summary>
+    public Film? Film => now.Film;
+    public void SetFilm(Film film, object? gesture = null) => Apply(now with { Film = film }, gesture);
+
+    /// <summary>The frame that shows right now, and its time in the recording.</summary>
+    BitmapSource? frame;
+    public double Time { get; private set; }
+    (State Of, Layer[] Layers)? seen;
+
+    /// <summary>Another frame shows. That is not an edit.</summary>
+    public event Action? FrameChanged;
+
+    public void ShowFrame(BitmapSource picture, double time)
+    {
+        (frame, Time, flat, seen) = (picture, time, null, null);
+        FrameChanged?.Invoke();
+    }
+
+    /// <summary>The layers as they look right now. In a video the background is the frame that shows, and elements are hidden before and after their time.</summary>
+    public IReadOnlyList<Layer> Seen
+    {
+        get
+        {
+            if (now.Film == null) return now.Layers;
+            if (seen is not { } known || known.Of != now) seen = known = (now, SeenAt(frame, Time));
+            return known.Layers;
+        }
+    }
+
+    public Layer[] SeenAt(BitmapSource? frame, double time)
+    {
+        var view = now.Film!.View;
+        if (frame != null && (view.Width != frame.PixelWidth || view.Height != frame.PixelHeight))
+        {
+            frame = new CroppedBitmap(frame, view);
+            frame.Freeze();
+        }
+        return [.. now.Layers.Select(l => l.Paper ? l with { Image = frame ?? l.Image } : l.ShowsAt(time) ? l : l with { Visible = false })];
+    }
+
+    /// <summary>The same document for another thread, without its history. Later changes do not reach it.</summary>
+    public PaintDocument Snapshot() => new(now);
+
+    /// <summary>Whether two documents are at the same state, as a snapshot is until something changes.</summary>
+    public bool IsSameAs(PaintDocument other) => ReferenceEquals(now.Layers, other.now.Layers) && now == other.now;
+
+    /// <summary>What shows right now as a picture of its own that can still be edited. For a video that is the frame with the drawings on it.</summary>
+    public PaintDocument Still() => new(Width, Height, now.Film == null ? now.Layers : [.. Seen.Where(l => l.Visible && l.Mark is not { IsFocus: true }).Select(l => l with
+    {
+        From = null, To = null, Selected = false, Image = l.Image == null ? null : Imaging.Normalize(l.Image), Name = l.Paper ? "Background" : l.Name,
+    })]);
+
+    /// <summary>Sets when an element of a video appears and when it is gone.</summary>
+    public void SetTimes(int index, double? from, double? to, object? gesture = null) => Edit([index], l => l with { From = from, To = to }, gesture);
+
+    /// <summary>A new element of a video stays for a moment. Redacted areas stay to the end, because what they hide may be there all the time.</summary>
+    Layer Timed(Layer layer)
+    {
+        if (now.Film is not { } film || layer.From != null || layer.Mark is null or { IsCover: true }) return layer;
+        double from = Math.Clamp(Time, 0, Math.Max(0, film.Length - Film.Stay / 6));
+        return layer with { From = from, To = Math.Min(film.Length, from + Film.Stay) };
+    }
+
+    /// <summary>Puts zooms on the clicks of the recording, in place of those that are there.</summary>
+    public void ZoomOnClicks()
+    {
+        var view = now.Film!.View;
+        Layer[] rest = [.. now.Layers.Where(l => l.Mark is not { IsFocus: true })], zooms = [.. now.Film.ZoomsOnClicks(Area, new Vector(-view.X, -view.Y)).Select((z, i) => i == 0 ? z : z with { Name = $"{z.Name} ({i + 1})" })];
+        // Right above the video, so that drawings on it can still be picked.
+        int place = Array.FindIndex(rest, l => l.Paper) + 1;
+        if (zooms.Length > 0) Apply(Focus(now with { Layers = [.. rest[..place], .. zooms, .. rest[place..]] }, place));
+    }
+
     public IEnumerable<Mark> Marks => now.Layers.Where(l => l.Mark != null).Select(l => l.Mark!);
     public bool CanUndo => undo.Count > 0;
     public bool CanRedo => redo.Count > 0;
@@ -142,7 +225,7 @@ sealed class PaintDocument
     }
 
     /// <summary>All visible layers merged.</summary>
-    public BitmapSource Flatten() => flat ??= Imaging.Render(Width, Height, dc => Draw(dc, Area, now.Layers));
+    public BitmapSource Flatten() => flat ??= Imaging.Render(Width, Height, dc => Draw(dc, Area, Seen));
 
     /// <summary>Draws all visible layers from bottom to top.</summary>
     public static void Draw(DrawingContext dc, Rect area, IReadOnlyList<Layer> layers)
@@ -232,7 +315,7 @@ sealed class PaintDocument
     }
 
     /// <summary>Puts in new layers and picks them.</summary>
-    void Insert(Layer[] layers, int index, object? gesture = null) => Apply(Focus(now with { Layers = [.. now.Layers[..index], .. layers, .. now.Layers[index..]] },
+    void Insert(Layer[] layers, int index, object? gesture = null) => Apply(Focus(now with { Layers = [.. now.Layers[..index], .. layers.Select(Timed), .. now.Layers[index..]] },
         index + layers.Length - 1, Enumerable.Range(index, layers.Length).ToHashSet()), gesture);
 
     /// <summary>Replaces the element of a layer with an edited copy.</summary>
@@ -253,7 +336,7 @@ sealed class PaintDocument
     }
 
     /// <summary>Topmost element at a point that is neither hidden nor locked, or -1.</summary>
-    public int ElementAt(Point p, double reach) => Array.FindLastIndex(now.Layers, l => l.Free && l.Mark!.Hit(p, reach));
+    public int ElementAt(Point p, double reach) => Seen.ToList().FindLastIndex(l => l.Free && l.Mark!.Hit(p, reach));
 
     // ---- Pixels ------------------------------------------------------------------------------------------------
 
@@ -346,15 +429,17 @@ sealed class PaintDocument
 
     // ---- Whole picture -----------------------------------------------------------------------------------------
 
-    void Reshape(int width, int height, Func<Layer, BitmapSource> pixels, Func<Mark, Mark> mark, Func<Guide, Guide> guide, object? gesture = null) => Apply(now with
+    void Reshape(int width, int height, Func<Layer, BitmapSource> pixels, Func<Mark, Mark> mark, Func<Guide, Guide> guide, object? gesture = null, Film? film = null) => Apply(now with
     {
+        Film = film ?? now.Film,
         Width = width, Height = height, Guides = Inside(now.Guides.Select(guide), width, height),
         Layers = [.. now.Layers.Select(l => l.Mark != null ? l with { Mark = mark(l.Mark) } : l with { Image = pixels(l) })],
     }, gesture);
 
     static Guide[] Inside(IEnumerable<Guide> guides, int width, int height) => [.. guides.Where(g => g.At >= 0 && g.At <= (g.Vertical ? width : height))];
 
-    public void Crop(Int32Rect r) => Reshape(r.Width, r.Height, l => Imaging.Crop(l.Image!, r), m => m.Moved(new Vector(-r.X, -r.Y)), g => g with { At = g.At - (g.Vertical ? r.X : r.Y) });
+    public void Crop(Int32Rect r) => Reshape(r.Width, r.Height, l => Imaging.Crop(l.Image!, r), m => m.Moved(new Vector(-r.X, -r.Y)), g => g with { At = g.At - (g.Vertical ? r.X : r.Y) },
+        film: now.Film is { View: var view } film ? film with { View = new Int32Rect(view.X + r.X, view.Y + r.Y, r.Width, r.Height) } : null);
 
     public void Scale(int width, int height)
     {

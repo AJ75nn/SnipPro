@@ -24,11 +24,12 @@ Snip, annotate and paint in one free Windows app: the quick overlay of Lightshot
 |---|---|
 | **Snips** | Rectangle, window, full screen, freeform, or several windows at once, each as its own layer. With a delay if you like, and the same area again with one key |
 | **Scrolls** | Joins a page that is longer than the screen into one picture |
-| **Records** | Any area as MP4, without sound |
+| **Records** | Any area, with the sound of the computer and your microphone, clicks and shortcuts |
+| **Edits videos** | In the same editor: cut, trim, speed, volume, zoom, crop, drawings and redacted areas on a timeline. Saves MP4 and GIF |
 | **Annotates** | Arrows, 24 shapes, text, numbered dots, brushes, highlighter, eraser and fill, on the frozen screen or in the editor |
 | **Stays at hand** | Each snip leaves a card in the corner of the screen. Drag it into a mail, a chat or a folder, or pin it on top of all windows |
 | **Hides private parts** | Redact with a solid color, pixels or blur. The pictures you hand out no longer hold what is below |
-| **Keeps it editable** | Every mark is a layer: move, resize, turn, retype, recolor, group or lock it at any time, also after saving as a `.snippro` project |
+| **Keeps it editable** | Every mark is a layer: move, resize, turn, retype, recolor, group or lock it at any time, also after saving as a `.snippro` project. Unsaved work comes back after a crash |
 | **Lines things up** | Smart guides, rulers, align and distribute, exact sizes |
 | **Reads text** | Copies the words out of a picture, on your computer |
 | **Speaks 14 languages** | With Arabic and Persian from right to left |
@@ -67,18 +68,23 @@ Self-check (opens no windows): `dotnet run --project tests`
 | `App.xaml.cs` | Tray, hotkey, flow between overlay and editor |
 | `OverlayWindow` | The snipping overlay |
 | `SnipCard.cs`, `PinWindow.cs`, `Motion.cs` | The cards in the corner and dragging them out; pins; how things move |
-| `EditorWindow`, `CanvasView` | Editor window; drawing and picking on the paper |
+| `EditorWindow`, `CanvasView` | Start screen and the editor it turns into; drawing and picking on the paper |
 | `Snapping.cs`, `Ruler.cs` | Smart guides and snapping; rulers |
 | `SettingsWindow` | All settings |
 | `Shortcut.cs`, `ShortcutDialog` | The keys that start a snip |
 | `KeyCatcher.cs` | Gets PrtScn before Windows does |
+| `EditorWindow.Video.cs`, `Timeline.cs`, `ExportDialog` | The editor for videos: what it adds, the timeline, saving |
+| `Film.cs`, `Reel.cs` | A video as a document: parts, zooms and times; its files and its sound |
+| `FilmPlayer.cs`, `FilmExport.cs` | Playing, drawing a moment of the video, writing MP4 and GIF |
+| `VideoFile.cs`, `Sound.cs`, `MediaFoundation.cs` | Reading and writing videos; recording and playing sound; the parts of Windows that do it |
+| `PastSnips.cs`, `Recovery.cs`, `FileLink.cs` | Past snips; unsaved work after a crash; opening files from the Explorer |
 | `PaintDocument` | Layers, groups, guides, undo, whole-picture changes |
 | `Language.cs`, `Languages` | Translations |
 | `MessageDialog`, `ColorPicker` | Messages and questions; choosing any color |
 | `Styles.xaml`, `Glyph.cs` | Icon buttons |
 | `Drawing.cs` | Elements, shapes, dots, handles, text entry |
-| `ScrollCapture.cs`, `Recorder.cs` | Long pages, video |
-| `ProjectFile.cs`, `Imaging.cs`, `ImageActions.cs`, `Native.cs` | Files, pixels, copy/save/print/share/OCR, Win32 |
+| `ScrollCapture.cs`, `Recorder.cs` | Long pages, recording videos |
+| `ProjectFile.cs`, `VideoProject.cs`, `Imaging.cs`, `ImageActions.cs`, `Native.cs` | Files, pixels, copy/save/print/share/OCR, Win32 |
 
 The website is in [`docs`](docs): plain HTML, CSS and JavaScript without a build step.
 

@@ -1,10 +1,10 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -17,8 +17,9 @@ using Gdi = System.Drawing;
 
 namespace SnipPro;
 
-/// <summary>Records a screen area to an H.264 .mp4 with the encoder built into Windows. No sound.</summary>
-sealed class Recorder(Int32Rect area, string path)
+/// <summary>Records a screen area to an H.264 .mp4 with the encoder built into Windows. The sound is recorded beside it, see <see cref="SoundCapture"/>.</summary>
+/// <param name="time">Runs and stands still for picture, sound and clicks alike.</param>
+sealed class Recorder(Int32Rect area, string path, RecordClock? time = null)
 {
     const int Fps = 30;
     /// <summary>The Windows encoder refuses pictures smaller than this.</summary>
@@ -28,15 +29,25 @@ sealed class Recorder(Int32Rect area, string path)
 
     // The encoder needs even sizes.
     readonly int width = area.Width & ~1, height = area.Height & ~1;
-    readonly Stopwatch clock = new();
+    readonly RecordClock clock = time ?? new();
     /// <summary>Frame buffers the encoder is done with. A new one per frame would pile up hundreds of megabytes.</summary>
     readonly ConcurrentBag<byte[]> spare = [];
     volatile bool stopping;
     int frame;
 
-    public TimeSpan Elapsed => clock.Elapsed;
+    public TimeSpan Elapsed => TimeSpan.FromSeconds(clock.Now);
 
-    public void Stop() => stopping = true;
+    /// <summary>How much smaller the video is than the area.</summary>
+    double Scale => Math.Min(1, Math.Min((double)MaxWidth / width, (double)MaxHeight / height));
+
+    /// <summary>Where a point of the screen is in the video, or null when it is beside it.</summary>
+    public Point? ToVideo(int x, int y) => x >= area.X && y >= area.Y && x < area.X + width && y < area.Y + height ? new Point((x - area.X) * Scale, (y - area.Y) * Scale) : null;
+
+    public void Stop()
+    {
+        stopping = true;
+        clock.Pause();
+    }
 
     /// <summary>Records until <see cref="Stop"/> is called and the file is complete.</summary>
     public async Task Run()
@@ -46,22 +57,24 @@ sealed class Recorder(Int32Rect area, string path)
         input.FrameRate.Denominator = 1;
         var source = new MediaStreamSource(new VideoStreamDescriptor(input)) { BufferTime = TimeSpan.Zero };
         using var bitmap = new Gdi.Bitmap(width, height, Gdi.Imaging.PixelFormat.Format32bppRgb);
-        source.Starting += (_, e) => { e.Request.SetActualStartPosition(TimeSpan.Zero); clock.Start(); };
+        source.Starting += (_, e) => { e.Request.SetActualStartPosition(TimeSpan.Zero); clock.Run(); };
         source.SampleRequested += (_, e) =>
         {
-            if (stopping) return; // No sample means the end of the video.
-            var wait = TimeSpan.FromSeconds((double)frame++ / Fps) - clock.Elapsed;
+            var wait = TimeSpan.FromSeconds((double)frame++ / Fps) - Elapsed;
             if (wait > TimeSpan.Zero) Thread.Sleep(wait);
+            while (!clock.Running && !stopping) Thread.Sleep(20);
+            if (stopping) return; // No sample means the end of the video.
             // A slow grab drops frames instead of slowing the video down, because the time stamp is the real time.
-            frame = Math.Max(frame, (int)(clock.Elapsed.TotalSeconds * Fps));
+            frame = Math.Max(frame, (int)(clock.Now * Fps));
+            var at = Elapsed;
             var bytes = Grab(bitmap);
-            var sample = MediaStreamSample.CreateFromBuffer(bytes.AsBuffer(), clock.Elapsed);
+            var sample = MediaStreamSample.CreateFromBuffer(bytes.AsBuffer(), at);
             sample.Processed += (_, _) => spare.Add(bytes);
             sample.Duration = TimeSpan.FromSeconds(1.0 / Fps);
             e.Request.Sample = sample;
         };
 
-        double scale = Math.Min(1, Math.Min((double)MaxWidth / width, (double)MaxHeight / height));
+        double scale = Scale;
         var profile = MediaEncodingProfile.CreateMp4(VideoEncodingQuality.HD1080p);
         profile.Audio = null;
         profile.Video.Width = (uint)(width * scale) & ~1u;
@@ -82,7 +95,7 @@ sealed class Recorder(Int32Rect area, string path)
         using (var g = Gdi.Graphics.FromImage(bitmap))
         {
             g.CopyFromScreen(area.X, area.Y, 0, 0, bitmap.Size);
-            DrawCursor(g);
+            Native.DrawPointer(g, area.X, area.Y);
         }
         var data = bitmap.LockBits(new Gdi.Rectangle(0, 0, width, height), Gdi.Imaging.ImageLockMode.ReadOnly, bitmap.PixelFormat);
         try
@@ -95,34 +108,130 @@ sealed class Recorder(Int32Rect area, string path)
         finally { bitmap.UnlockBits(data); }
     }
 
-    /// <summary>Screen grabs leave the mouse pointer out, so it is added by hand.</summary>
-    void DrawCursor(Gdi.Graphics g)
-    {
-        var info = new CursorInfo { Size = Marshal.SizeOf<CursorInfo>() };
-        if (!GetCursorInfo(ref info) || info.Flags != 1 || info.Handle == 0) return;
-        using var cursor = new Forms.Cursor(info.Handle);
-        var at = new Gdi.Point(info.X - area.X - cursor.HotSpot.X, info.Y - area.Y - cursor.HotSpot.Y);
-        cursor.Draw(g, new Gdi.Rectangle(at, cursor.Size));
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    struct CursorInfo { public int Size, Flags; public IntPtr Handle; public int X, Y; }
-
-    [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CursorInfo info);
 }
 
-/// <summary>Small bar with the running time and a Stop button, plus a red frame around the recorded area.</summary>
+/// <summary>What is recorded besides the picture. The choices are kept for the next start.</summary>
+static class RecordChoice
+{
+    static bool Get(string name, bool usual) => Registry.GetValue(Lang.SettingsKey, name, null) is int on ? on != 0 : usual;
+    static void Set(string name, bool on) => Registry.SetValue(Lang.SettingsKey, name, on ? 1 : 0);
+
+    public static bool Sound { get => Get("RecordSound", true); set => Set("RecordSound", value); }
+    /// <summary>Off until the user wants it, because it can record more than they think of.</summary>
+    public static bool Microphone { get => Get("RecordMicrophone", false); set => Set("RecordMicrophone", value); }
+    public static bool Clicks { get => Get("RecordClicks", false); set => Set("RecordClicks", value); }
+    public static bool Keys { get => Get("RecordKeys", false); set => Set("RecordKeys", value); }
+}
+
+/// <summary>Notes the clicks and shortcuts during a recording. It only looks at them, all go on to the program they are meant for.</summary>
+sealed class InputLog : IDisposable
+{
+    readonly RecordClock clock;
+    readonly Func<int, int, Point?> place;
+    readonly bool keys;
+    readonly List<Click> clicks = [];
+    readonly List<KeyPress> presses = [];
+    // Windows only holds pointers to them, so they must not be collected.
+    readonly Native.KeyProc mouseHook, keyHook;
+    readonly Dispatcher loop;
+    uint held;
+
+    public Click[] Clicks { get { lock (clicks) return [.. clicks]; } }
+    public KeyPress[] Presses { get { lock (clicks) return [.. presses]; } }
+
+    /// <param name="place">Where a point of the screen is in the video, or null when it is beside it.</param>
+    public InputLog(RecordClock clock, Func<int, int, Point?> place, bool keys)
+    {
+        (this.clock, this.place, this.keys) = (clock, place, keys);
+        (mouseHook, keyHook) = (OnMouse, OnKey);
+        // A thread of its own, because every click on the computer waits for the answer.
+        using var ready = new ManualResetEventSlim();
+        Dispatcher? own = null;
+        new Thread(() =>
+        {
+            own = Dispatcher.CurrentDispatcher;
+            nint module = Native.GetModuleHandle(null), first = Native.SetWindowsHookEx(Native.WhMouseLowLevel, mouseHook, module, 0), second = keys ? Native.SetWindowsHookEx(Native.WhKeyboardLowLevel, keyHook, module, 0) : 0;
+            ready.Set();
+            Dispatcher.Run();
+            Native.UnhookWindowsHookEx(first);
+            if (second != 0) Native.UnhookWindowsHookEx(second);
+        }) { IsBackground = true, Priority = ThreadPriority.Highest, Name = "Clicks" }.Start();
+        ready.Wait();
+        loop = own!;
+    }
+
+    public void Dispose() => loop.BeginInvokeShutdown(DispatcherPriority.Send);
+
+    nint OnMouse(int code, nint message, nint data)
+    {
+        const int left = 0x201, right = 0x204;
+        if (code >= 0 && message is left or right && clock.Running && place(Marshal.ReadInt32(data), Marshal.ReadInt32(data, 4)) is { } at)
+            lock (clicks) clicks.Add(new Click(clock.Now, at));
+        return Native.CallNextHookEx(0, code, message, data);
+    }
+
+    nint OnKey(int code, nint message, nint data)
+    {
+        if (code >= 0)
+        {
+            var e = Marshal.PtrToStructure<Native.KeyEvent>(data);
+            if ((e.Flags & Native.KeyUp) != 0) { if (e.Key == held) held = 0; }
+            // A key that is held down repeats.
+            else if (e.Key != held && clock.Running)
+            {
+                held = e.Key;
+                if (Native.HeldKeys is var down && NameOf(e.Key, down, () => Native.Types(e.Key, e.Scan)) is { } name) lock (clicks) presses.Add(new KeyPress(clock.Now, name));
+            }
+        }
+        return Native.CallNextHookEx(0, code, message, data);
+    }
+
+    /// <summary>
+    /// The name of a shortcut, or null for everything else. Only what can't be a letter of a text is ever noted, so that no password gets into a video.
+    /// </summary>
+    /// <param name="types">Whether the keys that are down type a letter together, as Ctrl+Alt does on some keyboards.</param>
+    internal static string? NameOf(uint key, (bool Ctrl, bool Alt, bool Shift, bool Win, bool AltGr) down, Func<bool> types)
+    {
+        var known = KeyInterop.KeyFromVirtualKey((int)key);
+        string? name = Shortcut.NameOf(known) ?? known switch
+        {
+            Key.Enter => "Enter", Key.Tab => "Tab", Key.Escape => "Esc", Key.Delete => "Del", Key.Space => "Space", Key.Back => "Backspace", Key.Home => "Home", Key.End => "End",
+            Key.PageUp => "PgUp", Key.PageDown => "PgDn", Key.Insert => "Ins", Key.Left => "\u2190", Key.Up => "\u2191", Key.Right => "\u2192", Key.Down => "\u2193",
+            Key.OemPlus or Key.Add => "+", Key.OemMinus or Key.Subtract => "-", Key.OemComma => ",", Key.OemPeriod => ".", _ => null,
+        };
+        if (name == null) return null;
+        bool function = known is >= Key.F1 and <= Key.F24;
+        if (!function)
+        {
+            // The right Alt key types the third sign of a key on many keyboards.
+            if (down.AltGr || !(down.Ctrl || down.Alt || down.Win)) return null;
+            // Alt with digits types any sign by its number.
+            if (down.Alt && !down.Ctrl && !down.Win && known is (>= Key.D0 and <= Key.D9) or (>= Key.NumPad0 and <= Key.NumPad9)) return null;
+            if (down.Ctrl && down.Alt && types()) return null;
+        }
+        return string.Concat(down.Win ? "Win+" : "", down.Ctrl ? "Ctrl+" : "", down.Alt ? "Alt+" : "", down.Shift ? "Shift+" : "") + name;
+    }
+}
+
+/// <summary>Small bar with the running time, Pause and Stop, plus a red frame around the recorded area.</summary>
 sealed class RecordingWindow : Window
 {
-    readonly string temp = Path.Combine(Path.GetTempPath(), $"SnipPro {Guid.NewGuid():N}.mp4");
+    /// <summary>All files of the recording. SnipPro looks after it at the next start, should it not get to the end.</summary>
+    readonly string folder = Path.Combine(ImageActions.TempFolder, Guid.NewGuid().ToString("N"));
+    readonly RecordClock clock = new();
     readonly Recorder recorder;
     readonly Window frame;
     readonly TextBlock time = new() { Foreground = Brushes.White, FontSize = 14, Width = 48, VerticalAlignment = VerticalAlignment.Center, Text = "00:00" };
+    readonly System.Windows.Shapes.Ellipse light = new() { Width = 10, Height = 10, Fill = Brushes.Red, Margin = new Thickness(0, 0, 10, 0) };
+    readonly Button pause = new() { MinWidth = 72, Margin = new Thickness(8, 0, 0, 0) };
     bool done;
+
+    /// <summary>The video is complete. Whoever takes it also looks after its files.</summary>
+    public event Action<Reel>? Finished;
 
     public RecordingWindow(Int32Rect area)
     {
-        recorder = new Recorder(area, temp);
+        recorder = new Recorder(area, Path.Combine(folder, Reel.VideoName), clock);
         Title = "SnipPro";
         ThemeMode = ThemeMode.Dark;
         WindowStyle = WindowStyle.None;
@@ -131,11 +240,14 @@ sealed class RecordingWindow : Window
         Topmost = true;
         Background = new SolidColorBrush(Color.FromRgb(0x24, 0x24, 0x26));
         var stop = new Button { Content = T("Stop"), MinWidth = 72, Margin = new Thickness(8, 0, 0, 0) };
+        stop.SetResourceReference(StyleProperty, "AccentButtonStyle");
         stop.Click += (_, _) => Stop();
+        pause.Click += (_, _) => Hold(clock.Running);
+        ShowState(running: true);
         Content = new StackPanel
         {
             Orientation = Orientation.Horizontal, Margin = new Thickness(14, 10, 10, 10), FlowDirection = Lang.Current.Flow, Language = Lang.Current.Script,
-            Children = { new System.Windows.Shapes.Ellipse { Width = 10, Height = 10, Fill = Brushes.Red, Margin = new Thickness(0, 0, 10, 0) }, time, stop },
+            Children = { light, time, pause, stop },
         };
 
         // The frame lies just outside the area, so it never shows up in the video.
@@ -172,24 +284,73 @@ sealed class RecordingWindow : Window
             Math.Clamp(area.Y + area.Height + 12, screen.Top, screen.Bottom - h), w, h));
     }
 
+    /// <summary>Pauses the recording or goes on. Picture, sound and clicks all stand still meanwhile.</summary>
+    void Hold(bool on)
+    {
+        if (on) clock.Pause(); else clock.Run();
+        ShowState(!on);
+    }
+
+    void ShowState(bool running)
+    {
+        pause.Content = T(running ? "Pause" : "Go on");
+        light.Opacity = running ? 1 : 0.3;
+    }
+
     public void Stop()
     {
         recorder.Stop();
         IsEnabled = false;
     }
 
+    /// <summary>Starts to listen, or gives null when there is nothing to listen with.</summary>
+    (SoundTrack Track, SoundCapture Capture)? Listen(bool microphone)
+    {
+        var track = SoundTrack.Create(Path.Combine(folder, microphone ? Reel.VoiceName : Reel.SoundName));
+        try { return (track, new SoundCapture(microphone, track, clock)); }
+        catch (Exception e) when (e is COMException or UnauthorizedAccessException)
+        {
+            track.Dispose();
+            File.Delete(track.Path);
+            return null;
+        }
+    }
+
     async Task Record()
     {
         var timer = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Normal, (_, _) => time.Text = recorder.Elapsed.ToString(@"mm\:ss"), Dispatcher);
+        var sounds = new List<(SoundTrack Track, SoundCapture Capture)>();
+        InputLog? log = null;
+        Reel? reel = null;
         try
         {
+            Directory.CreateDirectory(folder);
+            if (RecordChoice.Sound && Listen(microphone: false) is { } sound) sounds.Add(sound);
+            if (RecordChoice.Microphone)
+            {
+                if (Listen(microphone: true) is { } voice) sounds.Add(voice);
+                else if (Message.Ask(this, T("The microphone can't be used. Check that it is connected, and that desktop apps may use it: Windows Settings, Privacy & security, Microphone."), MessageBoxImage.Warning, T("Record without it"), T("Cancel")) != 0) return;
+            }
+            log = new InputLog(clock, recorder.ToVideo, RecordChoice.Keys);
             await Task.Run(recorder.Run);
             timer.Stop();
             Hide();
             frame.Hide();
-            Keep();
+            double length = clock.Now;
+            foreach (var (track, capture) in sounds)
+            {
+                capture.Dispose();
+                track.FillTo(length);
+                track.Finish();
+                track.Dispose();
+            }
+            sounds.Clear();
+            log.Dispose();
+            var (clicks, keys) = (log.Clicks, log.Presses);
+            log = null;
+            reel = await Task.Run(() => Reel.Recorded(folder, clicks, keys));
         }
-        catch (Exception e) when (e is COMException or NotSupportedException or IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e is COMException or NotSupportedException or IOException or UnauthorizedAccessException or InvalidDataException)
         {
             Hide();
             frame.Hide();
@@ -198,32 +359,17 @@ sealed class RecordingWindow : Window
         finally
         {
             timer.Stop();
+            log?.Dispose();
+            foreach (var (track, capture) in sounds)
+            {
+                capture.Dispose();
+                track.Dispose();
+            }
             done = true;
-            File.Delete(temp);
+            if (reel == null) ImageActions.DeleteTemp(folder);
             Close();
         }
-    }
-
-    /// <summary>Asks where to save until the video is stored or the user agrees to throw it away.</summary>
-    void Keep()
-    {
-        while (true)
-        {
-            var dialog = new SaveFileDialog
-            {
-                Filter = T("Video") + "|*.mp4", DefaultExt = ".mp4", FileName = Dated("Recording"),
-                DefaultDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),
-            };
-            if (dialog.ShowDialog() == true)
-            {
-                try { File.Move(temp, dialog.FileName, overwrite: true); return; }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-                {
-                    Message.Show($"{T("Could not save the recording there.")}\n\n{e.Message}", MessageBoxImage.Error);
-                }
-            }
-            else if (Message.Ask(null, T("Delete this recording?"), MessageBoxImage.None, T("Keep it"), T("Delete")) == 1) return;
-        }
+        if (reel != null) Finished?.Invoke(reel);
     }
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)

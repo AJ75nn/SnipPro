@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
@@ -32,11 +33,22 @@ public partial class App : Application
     CardWindow? cards;
     bool busy;
 
-    const int HotkeyId = 1, SignalId = 2;
+    const int HotkeyId = 1, SignalId = 2, MoreId = 10;
 
     static Shortcut? hotkey;
     /// <summary>The keys that start a snip, or null when other programs have them.</summary>
     internal static string? HotkeyName => hotkey?.ToString();
+
+    /// <summary>What can have keys of its own besides a new snip. The names are those in the settings.</summary>
+    internal static readonly (string Name, string Text, Action<App> Do)[] MoreKeys =
+    [
+        ("Window", "Snip a window", a => a.Capture(SnipMode.Window)), ("Screen", "Snip the full screen", a => a.Capture(SnipMode.Screen)), ("Last", "Snip the last area", a => a.Capture(SnipMode.Last)),
+        ("Text", "Get text from the screen", a => a.Capture(SnipMode.Rectangle, goal: SnipGoal.Text)), ("Pin", "Pin an area of the screen", a => a.Capture(SnipMode.Rectangle, goal: SnipGoal.Pin)),
+        ("Video", "Record a video", a => a.Capture(SnipMode.Rectangle, record: true)),
+    ];
+
+    static readonly Dictionary<string, Shortcut> more = [];
+    internal static Shortcut? KeysFor(string action) => more.TryGetValue(action, out var keys) ? keys : null;
 
     internal static new App Current => (App)Application.Current;
 
@@ -51,12 +63,12 @@ public partial class App : Application
         bool quiet = e.Args.Contains("--tray") || InPackage && AppInstance.GetActivatedEventArgs()?.Kind == ActivationKind.StartupTask;
         if (!first)
         {
-            // Already in the tray: ask that copy to show itself instead. Not when Windows starts both the downloaded app and the one from the Store.
-            if (!quiet) wake.Set();
+            // Already in the tray: ask that copy to open the files, or to show itself. Not when Windows starts both the downloaded app and the one from the Store.
+            if ((FileLink.FilesIn(e.Args) is not { Length: > 0 } handed || !FileLink.Send(handed)) && !quiet) wake.Set();
             Shutdown();
             return;
         }
-        ThreadPool.RegisterWaitForSingleObject(wake, (_, _) => Dispatcher.BeginInvoke(() => OpenEditor()), null, -1, false);
+        ThreadPool.RegisterWaitForSingleObject(wake, (_, _) => Dispatcher.BeginInvoke(ShowStart), null, -1, false);
 
         // A failure must never leave the full-screen overlay stuck on top of everything.
         DispatcherUnhandledException += (_, x) =>
@@ -69,10 +81,56 @@ public partial class App : Application
 
         // Not in App.xaml: there the application's own resources would replace the theme's.
         ThemeMode = ThemeMode.System;
-        ImageActions.DeleteTempFiles();
+        // Looked at before anything new is put there.
+        var left = Recovery.Left();
         RegisterHotkey();
         CreateTray();
-        if (!quiet) OpenEditor();
+        FileLink.Listen(OpenFiles);
+        if (FileLink.FilesIn(e.Args) is { Length: > 0 } files) OpenFiles(files);
+        else if (!quiet) ShowStart();
+        undecided = left.Count > 0;
+        if (undecided) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => Recover(left));
+    }
+
+    /// <summary>Offers the work that was not saved when SnipPro ended without being asked to.</summary>
+    void Recover(List<(PaintDocument Work, Reel? Reel, string Folder)> left)
+    {
+        bool open = Message.Ask(null, T("SnipPro was closed before your work was saved: {0}. Open it again?", left.Count), MessageBoxImage.None, T("Open"), T("Delete")) != 1;
+        foreach (var (work, reel, folder) in left)
+        {
+            if (open && reel != null) { OpenVideo(reel, work); continue; }
+            // The old note goes only when the window has made one of its own.
+            if (open) OpenEditor(work).Note();
+            reel?.Dispose();
+            ImageActions.DeleteTemp(folder);
+        }
+        undecided = false;
+    }
+
+    /// <summary>The user was not asked yet, or has not answered, what to do with work from the last time.</summary>
+    bool undecided;
+
+    internal async void OpenFiles(string[] files)
+    {
+        foreach (string file in files)
+        {
+            if (Windows.OfType<EditorWindow>().FirstOrDefault(w => string.Equals(w.FilePath, file, StringComparison.OrdinalIgnoreCase)) is { } open) { BringUp(open); continue; }
+            var editor = Windows.OfType<EditorWindow>().FirstOrDefault(w => w.IsUntouched) ?? new EditorWindow();
+            editor.ShowEditor();
+            BringUp(editor);
+            await editor.OpenFile(file);
+        }
+    }
+
+    /// <summary>Opens a video in an unused editor window or a new one.</summary>
+    internal EditorWindow OpenVideo(Reel reel, PaintDocument? film = null)
+    {
+        var editor = Windows.OfType<EditorWindow>().FirstOrDefault(w => w.IsUntouched) ?? new EditorWindow();
+        if (editor.WindowState == WindowState.Minimized) editor.WindowState = WindowState.Normal;
+        editor.ShowEditor();
+        editor.Load(reel, film);
+        BringUp(editor);
+        return editor;
     }
 
     void RegisterHotkey()
@@ -81,18 +139,59 @@ public partial class App : Application
         {
             if (handled || msg.message != Native.WmHotkey) return;
             handled = true;
-            if (Windows.OfType<ShortcutDialog>().FirstOrDefault() is { } dialog) dialog.Show(msg.wParam == SignalId ? Shortcut.PrintScreen : hotkey!.Value);
+            int id = (int)msg.wParam;
+            // PrtScn comes in another way, whatever it was chosen for.
+            string? action = id == SignalId ? more.Where(m => m.Value == Shortcut.PrintScreen).Select(m => m.Key).FirstOrDefault() : id >= MoreId && id - MoreId < MoreKeys.Length ? MoreKeys[id - MoreId].Name : null;
+            if (Windows.OfType<ShortcutDialog>().FirstOrDefault() is { } dialog) dialog.Show(id == SignalId ? Shortcut.PrintScreen : action != null ? more[action] : hotkey!.Value);
+            else if (action != null) MoreKeys.First(k => k.Name == action).Do(this);
             else Capture(SnipMode.Rectangle);
         };
         if (Native.RegisterHotKey(0, SignalId, Native.ModNoRepeat, KeyCatcher.Signal))
             keys = new KeyCatcher(Native.VkSnapshot, () => ThreadPool.QueueUserWorkItem(_ => Native.PressKey(KeyCatcher.Signal)));
         // Keys the user chose are not replaced by others, because those may be meant for another program.
-        _ = Shortcut.Parse(Registry.GetValue(Lang.SettingsKey, "Shortcut", null) as string) is { } chosen ? UseKeys(chosen) : Shortcut.Defaults.Any(UseKeys);
+        var chosen = Shortcut.Parse(Registry.GetValue(Lang.SettingsKey, "Shortcut", null) as string);
+        bool TakeMain() => hotkey != null || (chosen is { } keys ? UseKeys(keys) : Shortcut.Defaults.Any(k => UseKeys(k)));
+        var others = MoreKeys.Select(k => (k.Name, Keys: Shortcut.Parse(Registry.GetValue(Lang.SettingsKey, "Shortcut." + k.Name, null) as string))).Where(k => k.Keys != null).ToList();
+        bool Take()
+        {
+            others.RemoveAll(k => more.ContainsKey(k.Name) || UseKeys(k.Keys!.Value, k.Name));
+            return TakeMain() & others.Count == 0;
+        }
+        if (Take()) return;
+        // While Windows starts, another program may have them for a moment.
+        var again = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        again.Tick += (_, _) =>
+        {
+            bool had = hotkey != null;
+            bool all = Take();
+            // They may have been free only for a moment.
+            if (!had && hotkey != null) ShowKeys();
+            if (all) again.Stop();
+        };
+        again.Start();
+    }
+
+    /// <summary>Tells the keys that start a snip wherever they are shown.</summary>
+    void ShowKeys()
+    {
+        NameTray();
+        foreach (var editor in Windows.OfType<EditorWindow>()) editor.ShowShortcut();
     }
 
     /// <summary>Switches to other keys. When they are taken, the old ones stay and the result is false.</summary>
-    bool UseKeys(Shortcut wanted)
+    /// <param name="action">One of <see cref="MoreKeys"/>, or null for a new snip.</param>
+    bool UseKeys(Shortcut wanted, string? action = null)
     {
+        if (action != null)
+        {
+            int id = IdOf(action);
+            bool had = more.Remove(action, out var old);
+            if (had) Native.UnregisterHotKey(0, id);
+            bool given = wanted.Register(id);
+            if (given) more[action] = wanted; else if (had && old.Register(id)) more[action] = old;
+            CatchPrintScreen();
+            return given;
+        }
         if (hotkey != null) Native.UnregisterHotKey(0, HotkeyId);
         bool free = wanted.Register(HotkeyId);
         if (free) hotkey = wanted; else hotkey?.Register(HotkeyId);
@@ -100,10 +199,12 @@ public partial class App : Application
         return free;
     }
 
+    static int IdOf(string action) => MoreId + Array.FindIndex(MoreKeys, k => k.Name == action);
+
     /// <summary>PrtScn is only kept from Windows while it starts a snip, or while the user may choose it.</summary>
     void CatchPrintScreen()
     {
-        if (hotkey == Shortcut.PrintScreen || Windows.OfType<ShortcutDialog>().Any()) keys?.Start(); else keys?.Stop();
+        if (hotkey == Shortcut.PrintScreen || more.ContainsValue(Shortcut.PrintScreen) || Windows.OfType<ShortcutDialog>().Any()) keys?.Start(); else keys?.Stop();
     }
 
     /// <summary>Opens the settings, over an editor or in the middle of the screen. They hold nothing unsaved, so an open window is replaced.</summary>
@@ -151,6 +252,13 @@ public partial class App : Application
         }
     }
 
+    /// <summary>Whether snips show the mouse pointer.</summary>
+    internal static bool ShowsPointer
+    {
+        get => Registry.GetValue(Lang.SettingsKey, "Pointer", null) is 1;
+        set => Registry.SetValue(Lang.SettingsKey, "Pointer", value ? 1 : 0);
+    }
+
     /// <summary>The area of the last snip, in pixels of the whole desktop. Kept for the next start.</summary>
     internal static Int32Rect? LastArea
     {
@@ -162,15 +270,27 @@ public partial class App : Application
         set { if (value is { } area) Registry.SetValue(Lang.SettingsKey, "LastArea", area.ToString(CultureInfo.InvariantCulture)); }
     }
 
-    internal void ChangeShortcut(Window owner)
+    /// <param name="action">One of <see cref="MoreKeys"/>, or null for a new snip.</param>
+    internal void ChangeShortcut(Window owner, string? action = null)
     {
-        var dialog = new ShortcutDialog(hotkey, UseKeys) { Owner = owner };
+        if (action != null)
+        {
+            var other = new ShortcutDialog(KeysFor(action), keys => UseKeys(keys, action), MoreKeys.First(k => k.Name == action).Text) { Owner = owner };
+            CatchPrintScreen();
+            if (other.ShowDialog() == true)
+            {
+                if (other.Removed && more.Remove(action)) Native.UnregisterHotKey(0, IdOf(action));
+                Registry.SetValue(Lang.SettingsKey, "Shortcut." + action, KeysFor(action)?.ToString() ?? "");
+            }
+            CatchPrintScreen();
+            return;
+        }
+        var dialog = new ShortcutDialog(hotkey, keys => UseKeys(keys)) { Owner = owner };
         CatchPrintScreen();
         if (dialog.ShowDialog() == true)
         {
             Registry.SetValue(Lang.SettingsKey, "Shortcut", HotkeyName!);
-            NameTray();
-            foreach (var editor in Windows.OfType<EditorWindow>()) editor.ShowShortcut();
+            ShowKeys();
         }
         CatchPrintScreen();
     }
@@ -208,12 +328,13 @@ public partial class App : Application
         var pins = Application.Current.Windows.OfType<PinWindow>().ToList();
         var menu = SnipCard.MakeMenu(
             ("New snip", "", () => Snip(SnipMode.Rectangle)), ("Snip a window", "", () => Snip(SnipMode.Window)), ("Snip the full screen", "", () => Snip(SnipMode.Screen)), ("Snip the last area", "", () => Snip(SnipMode.Last)),
-            ("Open editor", "", () => Current.OpenEditor()), ("Bring back the last card", "", () => Current.cards?.BringBack()),
+            ("Open editor", "", () => Current.OpenEditor()), ("Bring back the last card", "", () => Current.cards?.BringBack()), ("Past snips", "", () => Current.ShowPast()),
             ("Unlock the pins", "", () => pins.ForEach(p => p.Lock(false))), ("Close all pins", "", () => pins.ForEach(p => p.Leave())),
             null,
             ("Settings", "", () => Current.ShowSettings()), ("Exit", "", () => Current.Exit_Click()));
         MenuItem Item(int at) => (MenuItem)menu.Items[at];
-        var (first, again, back, unlock, close) = (Item(0), Item(3), Item(5), Item(6), Item(7));
+        var (first, again, back, unlock, close) = (Item(0), Item(3), Item(5), Item(7), Item(8));
+        Item(6).Visibility = PastSnips.On || PastSnips.All.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         first.FontWeight = FontWeights.SemiBold;
         again.IsEnabled = LastArea != null;
         back.IsEnabled = canBringBack;
@@ -240,11 +361,15 @@ public partial class App : Application
     {
         tray?.Dispose();
         if (hotkey != null) Native.UnregisterHotKey(0, HotkeyId);
+        foreach (string action in more.Keys) Native.UnregisterHotKey(0, IdOf(action));
         if (keys != null) Native.UnregisterHotKey(0, SignalId);
         // The tray icon is only there in the copy that runs, not in one that just woke it.
-        if (tray != null) ImageActions.DeleteTempFiles();
+        if (tray != null && !undecided) ImageActions.DeleteTempFiles();
         base.OnExit(e);
     }
+
+    /// <summary>Brings up the window that is open, or else the small start screen.</summary>
+    void ShowStart() => BringUp(Windows.OfType<EditorWindow>().LastOrDefault() ?? new EditorWindow(small: true));
 
     /// <summary>Shows a picture, or a blank canvas, in an unused editor window or a new one. Work in progress is never replaced.</summary>
     internal EditorWindow OpenEditor(PaintDocument? picture = null)
@@ -252,17 +377,28 @@ public partial class App : Application
         var editors = Windows.OfType<EditorWindow>().ToList();
         var editor = picture == null ? editors.LastOrDefault() : editors.FirstOrDefault(w => w.IsUntouched);
         editor ??= new EditorWindow();
-        if (picture != null) editor.Load(picture);
-        editor.Show();
+        // A minimized window has no size that a picture could be fitted into.
         if (editor.WindowState == WindowState.Minimized) editor.WindowState = WindowState.Normal;
-        editor.Activate();
+        editor.ShowEditor();
+        if (picture != null) editor.Load(picture);
+        BringUp(editor);
         return editor;
     }
 
-    internal void EditorClosed()
+    static void BringUp(EditorWindow editor)
     {
-        if (tray == null || Windows.OfType<EditorWindow>().Any(w => w.IsVisible)) return;
-        tray.ShowBalloonTip(3000, T("SnipPro is still running"), HotkeyName == null ? T("Click the tray icon to snip.") : T("Press {0} or click the tray icon to snip.", Keys(HotkeyName)), Forms.ToolTipIcon.None);
+        editor.Show();
+        if (editor.WindowState == WindowState.Minimized) editor.WindowState = WindowState.Normal;
+        editor.Activate();
+    }
+
+    /// <summary>Opens the past snips, or brings them to the front.</summary>
+    internal void ShowPast()
+    {
+        var past = Windows.OfType<PastWindow>().FirstOrDefault() ?? new PastWindow();
+        past.Show();
+        if (past.WindowState == WindowState.Minimized) past.WindowState = WindowState.Normal;
+        past.Activate();
     }
 
     void ShowCard(PaintDocument picture)
@@ -290,11 +426,11 @@ public partial class App : Application
     }
 
     /// <summary>The editor that new snips can be added to: the last one with something in it.</summary>
-    EditorWindow? OpenPicture => Windows.OfType<EditorWindow>().LastOrDefault(w => !w.IsUntouched);
+    EditorWindow? OpenPicture => Windows.OfType<EditorWindow>().LastOrDefault(w => !w.IsUntouched && !w.IsVideo);
 
     /// <summary>Freezes the screen and opens the snipping overlay.</summary>
     /// <param name="addTo">The editor whose picture gets the snip as a new layer.</param>
-    internal async void Capture(SnipMode mode, int delay = 0, bool hideEditors = false, bool record = false, EditorWindow? addTo = null)
+    internal async void Capture(SnipMode mode, int delay = 0, bool hideEditors = false, bool record = false, EditorWindow? addTo = null, SnipGoal goal = SnipGoal.None)
     {
         if (busy || overlay != null) return;
         busy = true;
@@ -304,13 +440,15 @@ public partial class App : Application
             if (delay > 0) await CountDown(delay);
             if (hideEditors)
             {
-                hidden = [.. Windows.OfType<Window>().Where(w => w is EditorWindow or SettingsWindow && w.IsVisible && w.WindowState != WindowState.Minimized)];
+                hidden = [.. Windows.OfType<Window>().Where(w => w is EditorWindow or SettingsWindow or PastWindow && w.IsVisible && w.WindowState != WindowState.Minimized)];
                 foreach (var w in hidden) w.Hide();
                 // Give the desktop time to finish the closing animation, or the window is still in the shot.
                 await Task.Delay(250);
             }
             var desktop = Native.VirtualScreen;
-            overlay = new OverlayWindow(Native.GrabScreen(desktop), desktop, Native.OpenWindows(), mode, canAdd: OpenPicture != null, record, adding: addTo != null, LastArea);
+            // First of all, because it may move while the screen is grabbed.
+            var pointer = ShowsPointer && !record ? Native.GrabPointer(desktop) : null;
+            overlay = new OverlayWindow(Native.GrabScreen(desktop), desktop, Native.OpenWindows(), mode, canAdd: OpenPicture != null, record, adding: addTo != null, LastArea, goal, pointer);
         }
         finally
         {
@@ -326,9 +464,10 @@ public partial class App : Application
         };
         // One of them may have been closed meanwhile, such as the settings when they were opened anew.
         void ShowAgain() { foreach (var w in hidden.Where(w => Windows.OfType<Window>().Contains(w))) w.Show(); }
-        overlay.EditRequested += picture => OpenEditor(picture);
-        overlay.Finished += ShowCard;
-        overlay.PinRequested += (picture, place) => Pin(picture, place);
+        overlay.EditRequested += picture => { PastSnips.Keep(picture); OpenEditor(picture); };
+        overlay.Finished += picture => { PastSnips.Keep(picture); ShowCard(picture); };
+        overlay.Copied += PastSnips.SaveCopy;
+        overlay.PinRequested += (picture, place) => { PastSnips.Keep(picture); Pin(picture, place); };
         overlay.AddRequested += Add;
         void Add(IReadOnlyList<Layer> parts)
         {
@@ -358,12 +497,13 @@ public partial class App : Application
             if (addTo != null) Add([new Layer("Snip", null, Mark.Picture(page, default))]);
             else OpenEditor(new PaintDocument(page));
         };
-        overlay.DelayRequested += (m, seconds) => Capture(m, seconds, hideEditors, record, addTo);
+        overlay.DelayRequested += (m, seconds) => Capture(m, seconds, hideEditors, record, addTo, goal);
         overlay.RecordRequested += area =>
         {
             if (Windows.OfType<RecordingWindow>().Any()) { ShowAgain(); return; }
             var recording = new RecordingWindow(area);
             recording.Closed += (_, _) => ShowAgain();
+            recording.Finished += reel => OpenVideo(reel);
             recording.Show();
         };
         overlay.Show();
