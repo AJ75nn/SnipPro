@@ -58,13 +58,17 @@ static class ImageActions
         return path;
     }
 
-    /// <summary>Deletes the pictures that were handed to other programs, except those still being read.</summary>
+    /// <summary>Deletes the pictures that were handed to other programs, except those still being read, and recordings that a crash left behind.</summary>
     public static void DeleteTempFiles()
     {
         if (!Directory.Exists(TempFolder)) return;
-        foreach (var folder in Directory.EnumerateDirectories(TempFolder))
-            try { Directory.Delete(folder, recursive: true); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        foreach (var folder in Directory.EnumerateDirectories(TempFolder)) DeleteTemp(folder);
+    }
+
+    public static void DeleteTemp(string folder)
+    {
+        try { Directory.Delete(folder, recursive: true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     static bool ToClipboard(Action write)

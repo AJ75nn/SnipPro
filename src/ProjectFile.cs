@@ -24,7 +24,7 @@ static class ProjectFile
     public static void Save(PaintDocument picture, string path)
     {
         // Built in memory first: a failure must not leave the user's existing file damaged.
-        File.WriteAllBytes(path, Pack(picture).ToArray());
+        Imaging.WriteFile(path, Pack(picture).ToArray());
     }
 
     public static MemoryStream Pack(PaintDocument picture)

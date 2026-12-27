@@ -94,7 +94,48 @@ static class Imaging
         // Encode in memory first: a failed encode must not leave the user's existing file truncated.
         using var buffer = new MemoryStream();
         encoder.Save(buffer);
-        File.WriteAllBytes(path, buffer.ToArray());
+        WriteFile(path, buffer.ToArray());
+    }
+
+    /// <summary>Writes a file. An old one is only replaced once the new one is complete, so a full disk or a crash can't leave the user with neither.</summary>
+    public static void WriteFile(string path, byte[] bytes)
+    {
+        if (!File.Exists(path)) { File.WriteAllBytes(path, bytes); return; }
+        // The file a link stands for is the one to replace, not the link.
+        path = File.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName ?? Path.GetFullPath(path);
+        // Fails right here when the old file is write-protected or in use.
+        File.Open(path, FileMode.Open, FileAccess.Write, FileShare.Read).Dispose();
+        string fresh = Path.Combine(Path.GetDirectoryName(path)!, "SnipPro " + Path.GetRandomFileName());
+        try
+        {
+            using var file = File.Create(fresh);
+            file.Write(bytes);
+            file.Flush(flushToDisk: true);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // A folder where files may be changed but not added.
+            File.WriteAllBytes(path, bytes);
+            return;
+        }
+        catch (IOException)
+        {
+            Drop();
+            throw;
+        }
+        try { File.Replace(fresh, path, null); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Some network drives and programs that have the old file open don't allow the swap. Should this fail too, the new file stays as the only whole one.
+            File.WriteAllBytes(path, bytes);
+            Drop();
+        }
+        // A virus scanner may still hold it. That says nothing about whether the picture was saved.
+        void Drop()
+        {
+            try { File.Delete(fresh); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
     }
 
     /// <summary>The connected area of similar colour around a point.</summary>

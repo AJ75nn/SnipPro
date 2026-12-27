@@ -216,6 +216,15 @@ public partial class App : Application
         Shutdown();
     }
 
+    /// <summary>Windows wants to sign out or restart. Unless SnipPro refuses, WPF closes every window then, even one whose user wants to stay with unsaved work.</summary>
+    protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
+    {
+        base.OnSessionEnding(e);
+        e.Cancel = e.Cancel || Windows.OfType<Window>().Any(HoldsWork);
+    }
+
+    internal static bool HoldsWork(Window window) => window is EditorWindow { HasUnsavedWork: true } or RecordingWindow;
+
     protected override void OnExit(ExitEventArgs e)
     {
         tray?.Dispose();

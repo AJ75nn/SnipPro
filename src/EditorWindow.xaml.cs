@@ -64,6 +64,7 @@ sealed partial class EditorWindow : Window
     static Visibility If(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
 
     public bool IsUntouched => blank && !Doc.Dirty && !Paper.HasUncommitted;
+    public bool HasUnsavedWork => Doc.Dirty || !kept || Paper.HasUncommitted;
 
     public EditorWindow()
     {

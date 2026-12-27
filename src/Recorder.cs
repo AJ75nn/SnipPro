@@ -71,6 +71,7 @@ sealed class Recorder(Int32Rect area, string path)
         // Enough for sharp text: about 9 Mbit/s for a 1080p screen.
         profile.Video.Bitrate = (uint)Math.Clamp(width * height * scale * scale * Fps * 0.15, 1_000_000, 40_000_000);
 
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         using var file = File.Create(path);
         var job = await new MediaTranscoder().PrepareMediaStreamSourceTranscodeAsync(source, file.AsRandomAccessStream(), profile);
         if (!job.CanTranscode) throw new NotSupportedException(T("Windows can't encode this video ({0}).", job.FailureReason));
@@ -114,7 +115,8 @@ sealed class Recorder(Int32Rect area, string path)
 /// <summary>Small bar with the running time and a Stop button, plus a red frame around the recorded area.</summary>
 sealed class RecordingWindow : Window
 {
-    readonly string temp = Path.Combine(Path.GetTempPath(), $"SnipPro {Guid.NewGuid():N}.mp4");
+    /// <summary>In a folder of its own that is cleaned up at the next start, should SnipPro not get to it.</summary>
+    internal readonly string Temp = Path.Combine(ImageActions.TempFolder, Guid.NewGuid().ToString("N"), "Recording.mp4");
     readonly Recorder recorder;
     readonly Window frame;
     readonly TextBlock time = new() { Foreground = Brushes.White, FontSize = 14, Width = 48, VerticalAlignment = VerticalAlignment.Center, Text = "00:00" };
@@ -122,7 +124,7 @@ sealed class RecordingWindow : Window
 
     public RecordingWindow(Int32Rect area)
     {
-        recorder = new Recorder(area, temp);
+        recorder = new Recorder(area, Temp);
         Title = "SnipPro";
         ThemeMode = ThemeMode.Dark;
         WindowStyle = WindowStyle.None;
@@ -199,7 +201,7 @@ sealed class RecordingWindow : Window
         {
             timer.Stop();
             done = true;
-            File.Delete(temp);
+            ImageActions.DeleteTemp(Path.GetDirectoryName(Temp)!);
             Close();
         }
     }
@@ -216,7 +218,7 @@ sealed class RecordingWindow : Window
             };
             if (dialog.ShowDialog() == true)
             {
-                try { File.Move(temp, dialog.FileName, overwrite: true); return; }
+                try { File.Move(Temp, dialog.FileName, overwrite: true); return; }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
                     Message.Show($"{T("Could not save the recording there.")}\n\n{e.Message}", MessageBoxImage.Error);
