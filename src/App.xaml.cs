@@ -77,7 +77,26 @@ public partial class App : Application
         if (Native.RegisterHotKey(0, SignalId, Native.ModNoRepeat, KeyCatcher.Signal))
             keys = new KeyCatcher(Native.VkSnapshot, () => ThreadPool.QueueUserWorkItem(_ => Native.PressKey(KeyCatcher.Signal)));
         // Keys the user chose are not replaced by others, because those may be meant for another program.
-        _ = Shortcut.Parse(Registry.GetValue(Lang.SettingsKey, "Shortcut", null) as string) is { } chosen ? UseKeys(chosen) : Shortcut.Defaults.Any(UseKeys);
+        var chosen = Shortcut.Parse(Registry.GetValue(Lang.SettingsKey, "Shortcut", null) as string);
+        bool Take() => chosen is { } keys ? UseKeys(keys) : Shortcut.Defaults.Any(UseKeys);
+        if (Take()) return;
+        // While Windows starts, another program may have them for a moment.
+        var again = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        again.Tick += (_, _) =>
+        {
+            // The user may have chosen others meanwhile.
+            if (hotkey == null && !Take()) return;
+            again.Stop();
+            ShowKeys();
+        };
+        again.Start();
+    }
+
+    /// <summary>Tells the keys that start a snip wherever they are shown.</summary>
+    void ShowKeys()
+    {
+        NameTray();
+        foreach (var editor in Windows.OfType<EditorWindow>()) editor.ShowShortcut();
     }
 
     /// <summary>Switches to other keys. When they are taken, the old ones stay and the result is false.</summary>
@@ -149,8 +168,7 @@ public partial class App : Application
         if (dialog.ShowDialog() == true)
         {
             Registry.SetValue(Lang.SettingsKey, "Shortcut", HotkeyName!);
-            NameTray();
-            foreach (var editor in Windows.OfType<EditorWindow>()) editor.ShowShortcut();
+            ShowKeys();
         }
         CatchPrintScreen();
     }
