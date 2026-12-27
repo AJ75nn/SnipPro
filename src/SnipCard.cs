@@ -135,7 +135,18 @@ sealed class CardWindow : FloatingWindow
         foreach (var old in Cards.Skip(room).ToList()) old.Leave();
         MarkNewest();
         card.Arrive();
+        card.Count(!InUse);
         return card;
+    }
+
+    /// <summary>Someone is at the cards, or has put them away for later. None may go then, because the others would move away from under the pointer.</summary>
+    bool InUse => hidden || Cards.Any(c => c.InUse);
+
+    /// <summary>Lets the time of all cards run, or stops it while they are in use. After that it starts anew.</summary>
+    internal void Count()
+    {
+        bool run = !InUse;
+        foreach (var card in Cards) card.Count(run);
     }
 
     /// <summary>Takes a card out once it has faded. The ones above it move down.</summary>
@@ -149,6 +160,8 @@ sealed class CardWindow : FloatingWindow
         foreach (var above in stack.Children.OfType<SnipCard>().Take(at)) above.MoveDown(SnipCard.High + Gap);
         MarkNewest();
         if (focused) Cards.ElementAtOrDefault(Math.Min(at, Cards.Count() - 1))?.Focus();
+        // The pointer may have been at the card that went.
+        Count();
         if (stack.Children.Count > 0) return;
         // The next card must not start out hidden.
         ShowAgain();
@@ -176,6 +189,7 @@ sealed class CardWindow : FloatingWindow
         wheel = 0;
         if (hidden || stack.Children.Count == 0) return;
         hidden = true;
+        Count();
         Motion.Run(shift, TranslateTransform.YProperty, Out, Motion.Calm, done: () =>
         {
             // They may be on their way back already.
@@ -190,6 +204,7 @@ sealed class CardWindow : FloatingWindow
     {
         if (!hidden) return;
         hidden = false;
+        Count();
         tab.Visibility = Visibility.Collapsed;
         stack.Visibility = Visibility.Visible;
         Motion.Run(shift, TranslateTransform.YProperty, 0, Motion.Calm);
@@ -211,9 +226,12 @@ sealed class SnipCard : Grid
     readonly Border ring = new() { CornerRadius = new CornerRadius(Corner), BorderBrush = Brushes.White, BorderThickness = new Thickness(2.5), Visibility = Visibility.Collapsed, IsHitTestVisible = false };
     readonly TranslateTransform place = new();
     readonly ScaleTransform size = new();
+    readonly DispatcherTimer clock = new();
     EditorWindow? editor;
     Point? pressed;
-    bool busy, dragging;
+    /// <summary>A window of Windows that belongs to this card is open, for saving or sharing.</summary>
+    bool asking;
+    bool busy, dragging, fading;
 
     /// <summary>The snip with everything drawn on it still editable.</summary>
     public PaintDocument Picture { get; }
@@ -266,9 +284,12 @@ sealed class SnipCard : Grid
             null,
             ("Hide the cards", "Esc", window.HideCards), ("Close", "Del", Leave));
 
-        MouseEnter += (_, _) => Refresh();
+        // Windows does not tell when its share window closes, but the pointer only gets here after that.
+        MouseEnter += (_, _) => { asking = false; Refresh(); };
         MouseLeave += (_, _) => Refresh();
         IsKeyboardFocusedChanged += (_, _) => Refresh();
+        ContextMenu.Closed += (_, _) => Refresh();
+        clock.Tick += (_, _) => { if (fading || !Motion.On) Leave(); else FadeAway(); };
     }
 
     /// <summary>No more pixels than the card can show, also on a monitor with large scaling.</summary>
@@ -358,6 +379,35 @@ sealed class SnipCard : Grid
         Fade(message, busy);
         tools.IsHitTestVisible = buttons;
         if (!Leaving) Motion.Run(this, OpacityProperty, dragging || editor != null && !near ? Pale : 1, Motion.Leave, Motion.Quick);
+        window.Count();
+    }
+
+    /// <summary>The pointer, the keyboard or the menu is at this card.</summary>
+    internal bool InUse => IsMouseOver || IsKeyboardFocused || dragging || ContextMenu.IsOpen;
+
+    /// <summary>Lets the time run after which the card goes by itself, or stops it. A card with something open or to say stays.</summary>
+    internal void Count(bool run)
+    {
+        run &= !busy && !asking && editor == null;
+        // Time that runs already goes on, or each new card would keep the older ones.
+        if (run == clock.IsEnabled) return;
+        if (run)
+        {
+            clock.Interval = TimeSpan.FromMilliseconds(Motion.On ? Motion.Rest : Motion.Rest + Motion.Fade);
+            clock.Start();
+            return;
+        }
+        clock.Stop();
+        if (fading) Motion.Run(this, OpacityProperty, 1, Motion.Leave, Motion.Quick);
+        fading = false;
+    }
+
+    void FadeAway()
+    {
+        fading = true;
+        Motion.Run(this, OpacityProperty, 0, Motion.Fade);
+        // Leaving takes a moment of its own.
+        clock.Interval = TimeSpan.FromMilliseconds(Motion.Fade - Motion.Vanish);
     }
 
     internal void Arrive()
@@ -374,6 +424,7 @@ sealed class SnipCard : Grid
     {
         if (Leaving) return;
         Leaving = true;
+        clock.Stop();
         IsHitTestVisible = false;
         foreach (var side in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty }) Motion.Run(size, side, 0.8, Motion.Vanish, Motion.Away);
         Motion.Run(this, OpacityProperty, 0, Motion.Vanish, Motion.Away, done: () => window.Remove(this));
@@ -404,7 +455,16 @@ sealed class SnipCard : Grid
 
     void Save(bool keep)
     {
-        if (ImageActions.SaveAs(Picture, window) != null) Say(T("Saved"), keep);
+        bool saved;
+        asking = true;
+        Refresh();
+        try { saved = ImageActions.SaveAs(Picture, window) != null; }
+        finally
+        {
+            asking = false;
+            Refresh();
+        }
+        if (saved) Say(T("Saved"), keep);
     }
 
     void Pin(bool keep)
@@ -434,6 +494,8 @@ sealed class SnipCard : Grid
 
     async void Share()
     {
+        asking = true;
+        Refresh();
         // Windows only shows its share window for the one in front.
         window.Activate();
         await ImageActions.Share(image, window);

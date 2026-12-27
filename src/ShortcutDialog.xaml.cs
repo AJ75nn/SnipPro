@@ -11,11 +11,21 @@ sealed partial class ShortcutDialog : Window
     Shortcut? keys;
     ModifierKeys held;
 
+    /// <summary>The user wants no keys for this any more.</summary>
+    public bool Removed { get; private set; }
+
     /// <param name="use">Switches to other keys. Returns false when they are taken.</param>
-    public ShortcutDialog(Shortcut? current, Func<Shortcut, bool> use)
+    /// <param name="action">What the keys start, when that is not a new snip. Such keys can also be removed.</param>
+    public ShortcutDialog(Shortcut? current, Func<Shortcut, bool> use, string? action = null)
     {
         this.use = use;
         InitializeComponent();
+        if (action != null)
+        {
+            Lead.Text = T("Press the keys for “{0}”.", T(action));
+            PrintHint.Visibility = Visibility.Collapsed;
+            RemoveButton.Visibility = current == null ? Visibility.Collapsed : Visibility.Visible;
+        }
         if (current is { } known) Show(known); else SaveButton.IsEnabled = false;
         Loaded += (_, _) => Field.Focus();
     }
@@ -46,6 +56,12 @@ sealed partial class ShortcutDialog : Window
         if ((e.Key == Key.System ? e.SystemKey : e.Key) != Key.Snapshot || held == ModifierKeys.None) return;
         e.Handled = true;
         Show(new(held, Key.Snapshot));
+    }
+
+    void Remove_Click(object sender, RoutedEventArgs e)
+    {
+        Removed = true;
+        DialogResult = true;
     }
 
     void Save_Click(object sender, RoutedEventArgs e)

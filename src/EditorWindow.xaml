@@ -70,7 +70,7 @@
     </ContextMenu>
   </Window.Resources>
 
-  <DockPanel FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}" Language="{Binding Script, Source={x:Static local:Lang.Current}}">
+  <DockPanel FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}" Language="{Binding Script, Source={x:Static local:Lang.Current}}" AllowDrop="True" Background="Transparent" DragOver="File_DragOver" Drop="File_Drop">
     <!-- Commands -->
     <Border DockPanel.Dock="Top" Padding="8,6" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}">
       <DockPanel>
@@ -82,7 +82,7 @@
             <TextBlock Text="{local:T 'New'}" VerticalAlignment="Center"/>
           </StackPanel>
         </Button>
-        <Button Click="AddSnip_Click" ToolTip="{local:T 'Add a new snip to this picture as a new layer'}" Height="36" Margin="0,0,6,0">
+        <Button x:Name="AddButton" Click="AddSnip_Click" ToolTip="{local:T 'Add a new snip to this picture as a new layer'}" Height="36" Margin="0,0,6,0">
           <StackPanel Orientation="Horizontal">
             <TextBlock Text="&#xE710;" FontFamily="{StaticResource Icons}" FontSize="14" VerticalAlignment="Center" Margin="0,0,8,0"/>
             <TextBlock Text="{local:T 'Add'}" VerticalAlignment="Center"/>
@@ -119,8 +119,17 @@
           <StackPanel Orientation="Horizontal"><Grid><TextBlock Style="{StaticResource Symbol}" Text="&#xE916;"/><Path x:Name="NoDelay" Style="{StaticResource IconPath}" Data="M1,2 L16,17"/></Grid><TextBlock x:Name="DelayText" FontSize="12" Margin="5,0,0,0" VerticalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ButtonBase}}"/><TextBlock Style="{StaticResource Chevron}"/></StackPanel>
         </Button>
         <Border Style="{StaticResource Divider}"/>
+        <!-- Only on the start screen, where it brings up all that is hidden there. -->
+        <Button x:Name="EditButton" Click="EditMode_Click" ToolTip="{local:T 'Show all the tools for drawing and editing'}" Height="36" Margin="2,0" Visibility="Collapsed">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Text="&#xE70F;" FontFamily="{StaticResource Icons}" FontSize="14" VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <TextBlock Text="{local:T 'Edit Mode'}" VerticalAlignment="Center"/>
+          </StackPanel>
+        </Button>
+        <StackPanel x:Name="EditCommands" Orientation="Horizontal">
         <Button Style="{StaticResource IconButton}" Content="&#xE7C3;" ToolTip="{local:T 'New picture', Keys='Ctrl+N'}" Click="New_Click"/>
         <Button Style="{StaticResource IconButton}" Content="&#xE838;" ToolTip="{local:T 'Open', Keys='Ctrl+O'}" Click="Open_Click"/>
+        <Button x:Name="PastButton" Style="{StaticResource IconButton}" Content="&#xE81C;" ToolTip="{local:T 'Past snips'}" Click="Past_Click"/>
         <Button Style="{StaticResource IconButton}" Content="&#xE74E;" ToolTip="{local:T 'Save ({0}). Save as: {1}', Keys='Ctrl+S|Ctrl+Shift+S'}" Click="Save_Click"/>
         <Border Style="{StaticResource Divider}"/>
         <Button x:Name="UndoButton" Style="{StaticResource IconButton}" Content="&#xE7A7;" ToolTip="{local:T 'Undo', Keys='Ctrl+Z'}" Click="Undo_Click"/>
@@ -131,7 +140,7 @@
         <Button Style="{StaticResource IconButton}" Content="&#xE77F;" ToolTip="{local:T 'Paste', Keys='Ctrl+V'}" Click="Paste_Click"/>
         <Border Style="{StaticResource Divider}"/>
         <Button x:Name="CropButton" Style="{StaticResource IconButton}" Content="&#xE7A8;" ToolTip="{local:T 'Crop the picture to the selection', Keys='Ctrl+Shift+X'}" Click="Crop_Click"/>
-        <Button Style="{StaticResource IconButton}" Content="&#xE740;" ToolTip="{local:T 'Resize', Keys='Ctrl+W'}" Click="Resize_Click"/>
+        <Button Style="{StaticResource IconButton}" Content="&#xE740;" ToolTip="{local:T 'Resize', Keys='Ctrl+W'}" Click="Resize_Click" x:Name="ResizeButton"/>
         <Button x:Name="RotateButton" Style="{StaticResource DropButton}" ToolTip="{local:T 'Rotate or flip'}" Click="Menu_Click">
           <Button.ContextMenu>
             <ContextMenu MenuItem.Click="Turn_Click" FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}">
@@ -188,12 +197,13 @@
           </Button.ContextMenu>
           <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Symbol}" Text="&#xE72D;"/><TextBlock Style="{StaticResource Chevron}"/></StackPanel>
         </Button>
+        </StackPanel>
       </StackPanel>
       </DockPanel>
     </Border>
 
     <!-- Status -->
-    <Border DockPanel.Dock="Bottom" Padding="12,3" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}">
+    <Border x:Name="StatusPart" DockPanel.Dock="Bottom" Padding="12,3" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}">
       <DockPanel Height="32">
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
           <Button Style="{StaticResource SmallButton}" Content="&#xE9A6;" ToolTip="{local:T 'Fit to window', Keys='Ctrl+0'}" Click="Fit_Click"/>
@@ -211,8 +221,35 @@
       </DockPanel>
     </Border>
 
+    <!-- Timeline of a video -->
+    <Border x:Name="FilmPart" DockPanel.Dock="Bottom" Padding="8,2,8,4" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" Visibility="Collapsed">
+      <DockPanel Height="208">
+        <DockPanel DockPanel.Dock="Top">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <Button Style="{StaticResource SmallButton}" Content="&#xE71F;" Tag="Out" ToolTip="{local:T 'Make the timeline shorter'}" Click="LineZoom_Click"/>
+            <Button Style="{StaticResource SmallButton}" Content="&#xE8A3;" Tag="In" ToolTip="{local:T 'Make the timeline longer'}" Click="LineZoom_Click"/>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal">
+            <Button x:Name="PlayButton" Style="{StaticResource IconButton}" Content="&#xE768;" ToolTip="{local:T 'Play or pause', Keys='Space'}" Click="Play_Click"/>
+            <TextBlock x:Name="TimeText" Style="{StaticResource Small}" MinWidth="104" TextAlignment="Center" Margin="4,0"/>
+            <Border Style="{StaticResource Divider}"/>
+            <Button x:Name="SplitButton" Style="{StaticResource IconButton}" Content="&#xE8C6;" ToolTip="{local:T 'Split here', Keys='Ctrl+K'}" Click="Split_Click"/>
+            <Button x:Name="DeletePartButton" Style="{StaticResource IconButton}" Content="&#xE74D;" ToolTip="{local:T 'Cut this part out', Keys='Del'}" Click="DeletePart_Click"/>
+            <Button x:Name="CutBeforeButton" Style="{StaticResource IconButton}" ToolTip="{local:T 'Cut off everything before'}" Click="CutBefore_Click"><Path Style="{StaticResource IconPath}" Data="M15,1 V17 M11,9 H2 M6,5 L2,9 L6,13"/></Button>
+            <Button x:Name="CutAfterButton" Style="{StaticResource IconButton}" ToolTip="{local:T 'Cut off everything after'}" Click="CutAfter_Click"><Path Style="{StaticResource IconPath}" Data="M2,1 V17 M6,9 H15 M11,5 L15,9 L11,13"/></Button>
+            <Border Style="{StaticResource Divider}"/>
+            <Button Style="{StaticResource IconButton}" Content="&#xEE71;" ToolTip="{local:T 'Open this frame as a picture'}" Click="Frame_Click"/>
+          </StackPanel>
+        </DockPanel>
+        <!-- Time runs from left to right in every language. -->
+        <ScrollViewer x:Name="FilmScroll" FlowDirection="LeftToRight" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Focusable="False">
+          <local:Timeline x:Name="FilmLine" HorizontalAlignment="Left" VerticalAlignment="Top" AutomationProperties.Name="{local:T 'Timeline'}"/>
+        </ScrollViewer>
+      </DockPanel>
+    </Border>
+
     <!-- Tools -->
-    <Border DockPanel.Dock="Left" Padding="6,8" BorderThickness="0,0,1,0" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}">
+    <Border x:Name="ToolsPart" DockPanel.Dock="Left" Padding="6,8" BorderThickness="0,0,1,0" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}">
       <ScrollViewer VerticalScrollBarVisibility="Hidden">
         <StackPanel x:Name="Tools" ToggleButton.Checked="Tool_Checked">
           <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:Tool.Move}" ToolTip="{local:T 'Pick and move elements ({0}). Double-click text to edit it', Keys='V'}">
@@ -251,16 +288,43 @@
           <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:Tool.Redact}" ToolTip="{local:T 'Redact: hide private parts', Keys='R'}">
             <Path Data="{StaticResource RedactBars}" FlowDirection="LeftToRight" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
           </RadioButton>
+          <!-- Only for videos. -->
+          <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:Tool.Focus}" ToolTip="{local:T 'Zoom the video in on an area', Keys='F'}" Visibility="Collapsed">
+            <Path Style="{StaticResource IconPath}" Data="M1,5 V1 H5 M13,1 H17 V5 M17,13 V17 H13 M5,17 H1 V13 M9,5.500 V12.500 M5.500,9 H12.500"/>
+          </RadioButton>
           <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:Tool.Zoom}" Content="&#xE71E;" ToolTip="{local:T 'Magnifier ({0}). Right-click zooms out', Keys='Z'}"/>
         </StackPanel>
       </ScrollViewer>
     </Border>
 
     <!-- Properties -->
-    <Border DockPanel.Dock="Right" Width="264" BorderThickness="1,0,0,0" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}">
+    <Border x:Name="SidePart" DockPanel.Dock="Right" Width="264" BorderThickness="1,0,0,0" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}">
       <DockPanel x:Name="Side" Margin="14,0" SizeChanged="Side_SizeChanged">
         <ScrollViewer x:Name="Properties" DockPanel.Dock="Top" VerticalScrollBarVisibility="Auto" Focusable="False" Margin="0,0,-12,0">
         <StackPanel Margin="0,0,12,0">
+          <StackPanel x:Name="FilmOptions" Visibility="Collapsed">
+            <TextBlock Text="{local:T 'This part'}" Style="{StaticResource Heading}"/>
+            <DockPanel Margin="0,0,0,6">
+              <ComboBox x:Name="SpeedBox" DockPanel.Dock="Right" Width="110" SelectionChanged="Speed_Changed" AutomationProperties.LabeledBy="{Binding ElementName=SpeedLabel}"/>
+              <TextBlock x:Name="SpeedLabel" Text="{local:T 'Speed'}" Style="{StaticResource Small}"/>
+            </DockPanel>
+            <StackPanel x:Name="PartVolumeRow">
+              <DockPanel><TextBlock x:Name="PartVolumeText" DockPanel.Dock="Right" Style="{StaticResource Small}"/><TextBlock Text="{local:T 'Volume'}" Style="{StaticResource Small}"/></DockPanel>
+              <Slider x:Name="PartVolume" Maximum="200" Value="100" IsMoveToPointEnabled="True" ValueChanged="Volume_Changed" AutomationProperties.Name="{local:T 'Volume'}"/>
+            </StackPanel>
+            <TextBlock x:Name="WholeHeader" Text="{local:T 'Whole video'}" Style="{StaticResource Heading}"/>
+            <StackPanel x:Name="SoundRow">
+              <DockPanel><TextBlock x:Name="SoundVolumeText" DockPanel.Dock="Right" Style="{StaticResource Small}"/><TextBlock Text="{local:T 'Sound of the computer'}" Style="{StaticResource Small}"/></DockPanel>
+              <Slider x:Name="SoundVolume" Maximum="200" Value="100" IsMoveToPointEnabled="True" ValueChanged="Volume_Changed" AutomationProperties.Name="{local:T 'Sound of the computer'}"/>
+            </StackPanel>
+            <StackPanel x:Name="VoiceRow">
+              <DockPanel><TextBlock x:Name="VoiceVolumeText" DockPanel.Dock="Right" Style="{StaticResource Small}"/><TextBlock Text="{local:T 'Microphone'}" Style="{StaticResource Small}"/></DockPanel>
+              <Slider x:Name="VoiceVolume" Maximum="200" Value="100" IsMoveToPointEnabled="True" ValueChanged="Volume_Changed" AutomationProperties.Name="{local:T 'Microphone'}"/>
+            </StackPanel>
+            <CheckBox x:Name="ClicksBox" Content="{local:T 'Show clicks'}" Click="Overlay_Click"/>
+            <CheckBox x:Name="KeysBox" Content="{local:T 'Show shortcuts'}" Click="Overlay_Click"/>
+            <Button x:Name="ZoomClicksButton" Content="{local:T 'Zoom in on clicks'}" ToolTip="{local:T 'Adds a zoom for each click. Each one can be moved, resized and deleted.'}" Click="ZoomClicks_Click" HorizontalAlignment="Stretch" Margin="0,6,0,0"/>
+          </StackPanel>
           <StackPanel x:Name="ArrangeOptions">
             <TextBlock Text="{local:T 'Arrange'}" Style="{StaticResource Heading}"/>
             <!-- Left and right mean the picture's, in every language. -->
@@ -358,7 +422,7 @@
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" ButtonBase.Click="Arrange_Click">
             <Button x:Name="GroupButton" Style="{StaticResource SmallButton}" Content="&#xE8F4;" Tag="Group" ToolTip="{local:T 'Group layers', Keys='Ctrl+G'}"/>
             <Button x:Name="LockButton" Style="{StaticResource SmallButton}" Content="&#xE72E;" Tag="Lock" ToolTip="{local:T 'Lock or unlock the picked layers'}"/>
-            <Button Style="{StaticResource SmallButton}" Content="&#xE710;" Tag="Add" ToolTip="{local:T 'Add an empty layer'}"/>
+            <Button x:Name="AddLayerButton" Style="{StaticResource SmallButton}" Content="&#xE710;" Tag="Add" ToolTip="{local:T 'Add an empty layer'}"/>
           </StackPanel>
           <TextBlock Text="{local:T 'Layers'}" Style="{StaticResource Heading}" Margin="0,6"/>
         </DockPanel>
@@ -426,8 +490,10 @@
       </DockPanel>
     </Border>
 
-    <!-- Paper -->
-    <Grid FlowDirection="LeftToRight">
+    <!-- Paper, or on the start screen the keys that start a snip -->
+    <Grid>
+    <TextBlock x:Name="StartText" FontSize="14" Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24" Visibility="Collapsed"/>
+    <Grid x:Name="PaperPart" FlowDirection="LeftToRight">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
       <local:Ruler x:Name="TopRuler" Grid.Column="1" Height="18" Cursor="SizeNS" ToolTip="{local:T 'Drag from here to add a guide'}"/>
@@ -438,6 +504,7 @@
           <local:CanvasView x:Name="Paper" HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.Name="{local:T 'Picture'}" ContextMenu="{StaticResource LayerMenu}"/>
         </Border>
       </ScrollViewer>
+    </Grid>
     </Grid>
   </DockPanel>
 </Window>

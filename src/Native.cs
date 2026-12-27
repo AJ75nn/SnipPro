@@ -48,7 +48,7 @@ static class Native
     delegate bool EnumProc(IntPtr hwnd, IntPtr param);
     public delegate nint KeyProc(int code, nint message, nint data);
 
-    public const int WhKeyboardLowLevel = 13;
+    public const int WhKeyboardLowLevel = 13, WhMouseLowLevel = 14;
     public const uint KeyUp = 0x80;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -56,6 +56,26 @@ static class Native
 
     /// <summary>Whether Shift, Ctrl, Alt or a Windows key is down right now.</summary>
     public static bool ModifierHeld => new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C }.Any(key => GetAsyncKeyState(key) < 0);
+
+    /// <summary>Which keys are down that make a shortcut out of another key. AltGr is the right Alt key.</summary>
+    public static (bool Ctrl, bool Alt, bool Shift, bool Win, bool AltGr) HeldKeys =>
+        (GetAsyncKeyState(0x11) < 0, GetAsyncKeyState(0x12) < 0, GetAsyncKeyState(0x10) < 0, GetAsyncKeyState(0x5B) < 0 || GetAsyncKeyState(0x5C) < 0, GetAsyncKeyState(0xA5) < 0);
+
+    [DllImport("user32.dll")] static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(nint hwnd, nint process);
+    [DllImport("user32.dll")] static extern nint GetKeyboardLayout(uint thread);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ToUnicodeEx(uint key, uint scan, byte[] state, StringBuilder text, int size, uint flags, nint layout);
+
+    /// <summary>Whether a key types a sign together with Ctrl+Alt, on the keyboard of the program in front.</summary>
+    public static bool Types(uint key, uint scan)
+    {
+        const byte down = 0x80;
+        const uint leaveStateAlone = 4;
+        var state = new byte[256];
+        foreach (int held in new[] { 0x11, 0x12, 0xA2, 0xA4 }) state[held] = down;
+        if (GetAsyncKeyState(0x10) < 0) state[0x10] = down;
+        return ToUnicodeEx(key, scan, state, new StringBuilder(8), 8, leaveStateAlone, GetKeyboardLayout(GetWindowThreadProcessId(GetForegroundWindow(), 0))) != 0;
+    }
 
     /// <summary>Also right when another program has the keyboard.</summary>
     public static bool CtrlHeld => GetAsyncKeyState(0x11) < 0;
@@ -109,6 +129,50 @@ static class Native
     {
         const int exStyle = -20, toolWindow = 0x80;
         SetWindowLong(hwnd, exStyle, GetWindowLong(hwnd, exStyle) | toolWindow);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct CursorInfo { public int Size, Flags; public IntPtr Handle; public int X, Y; }
+
+    [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CursorInfo info);
+
+    /// <summary>Draws the mouse pointer, which screen grabs leave out, into a picture of the screen that begins at a point. Gives its box, or null when it is hidden.</summary>
+    public static Gdi.Rectangle? DrawPointer(Gdi.Graphics g, int left, int top)
+    {
+        var info = new CursorInfo { Size = Marshal.SizeOf<CursorInfo>() };
+        if (!GetCursorInfo(ref info) || info.Flags != 1 || info.Handle == 0) return null;
+        using var cursor = new Forms.Cursor(info.Handle);
+        var box = new Gdi.Rectangle(new Gdi.Point(info.X - left - cursor.HotSpot.X, info.Y - top - cursor.HotSpot.Y), cursor.Size);
+        cursor.Draw(g, box);
+        return box;
+    }
+
+    /// <summary>The mouse pointer as an element that lies where it is on the screen, or null when it is hidden.</summary>
+    public static Mark? GrabPointer(Int32Rect screen)
+    {
+        const int side = 256;
+        var at = Forms.Cursor.Position;
+        // Windows does not tell how see-through it is. Drawn on black and on white, the difference shows it.
+        Gdi.Rectangle? box = null;
+        int[] On(Gdi.Color back)
+        {
+            using var bmp = new Gdi.Bitmap(side, side, Gdi.Imaging.PixelFormat.Format32bppRgb);
+            using (var g = Gdi.Graphics.FromImage(bmp))
+            {
+                g.Clear(back);
+                box = DrawPointer(g, at.X - side / 2, at.Y - side / 2);
+            }
+            return Imaging.Pixels(ToImage(bmp));
+        }
+        var (black, white) = (On(Gdi.Color.Black), On(Gdi.Color.White));
+        if (box == null) return null;
+        var pixels = black.Zip(white).Select(p =>
+        {
+            int seen = Math.Max(0, (p.Second & 255) - (p.First & 255));
+            // Pointers such as the text cursor turn the colors around. They are drawn black.
+            return (p.First & 255) > (p.Second & 255) ? unchecked((int)0xFF000000) : 255 - seen << 24 | p.First & 0xFFFFFF;
+        }).ToArray();
+        return Imaging.Trim(Imaging.FromPixels(pixels, side, side)) is { } part ? Mark.Picture(part.Image, part.At + new Vector(at.X - side / 2 - screen.X, at.Y - side / 2 - screen.Y)) : null;
     }
 
     /// <summary>The rectangle around all monitors. Its origin is negative when a monitor sits left of or above the main one.</summary>

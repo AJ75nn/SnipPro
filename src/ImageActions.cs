@@ -21,7 +21,7 @@ namespace SnipPro;
 /// <summary>What can be done with a finished picture, whether it comes from the overlay or the editor.</summary>
 static class ImageActions
 {
-    public static string OpenFilter => T("Pictures and projects") + "|*.snippro;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.ico|" + T("All files") + "|*.*";
+    public static string OpenFilter => T("Pictures, videos and projects") + "|*.snippro;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.ico;*.webp;*.heic;*.heif;" + string.Join(';', ProjectFile.VideoTypes.Select(t => "*" + t)) + "|" + T("All files") + "|*.*";
     static string SaveFilter => "PNG|*.png|" + T("SnipPro project (keeps everything editable)") + "|*.snippro|JPEG|*.jpg|Bitmap|*.bmp|GIF|*.gif|TIFF|*.tif";
 
     /// <summary>Clipboard format for elements, so that SnipPro gets them back as what they are and not as a picture.</summary>
@@ -62,9 +62,13 @@ static class ImageActions
     public static void DeleteTempFiles()
     {
         if (!Directory.Exists(TempFolder)) return;
-        foreach (var folder in Directory.EnumerateDirectories(TempFolder))
-            try { Directory.Delete(folder, recursive: true); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        foreach (var folder in Directory.EnumerateDirectories(TempFolder)) DeleteTemp(folder);
+    }
+
+    public static void DeleteTemp(string folder)
+    {
+        try { Directory.Delete(folder, recursive: true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     static bool ToClipboard(Action write)

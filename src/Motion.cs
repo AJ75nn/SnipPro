@@ -17,6 +17,9 @@ static class Motion
     /// <summary>For what goes back to its place.</summary>
     public static readonly Spring Calm = new(0.86);
 
+    /// <summary>How long a card that nobody points at is there, and how long it then takes to fade away. The self-check has less patience.</summary>
+    internal static double Rest = 2000, Fade = 2000;
+
     /// <summary>Set by the self-check, which draws no frames.</summary>
     internal static bool? Forced;
 
