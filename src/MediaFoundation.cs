@@ -9,7 +9,7 @@ namespace SnipPro;
 static class Mf
 {
     public const int VideoStream = unchecked((int)0xFFFFFFFC), AudioStream = unchecked((int)0xFFFFFFFD), AllStreams = unchecked((int)0xFFFFFFFE), WholeFile = unchecked((int)0xFFFFFFFF);
-    public const int EndOfStream = 2;
+    public const int Broken = 1, EndOfStream = 2, TypeChanged = 0x20;
     /// <summary>Media Foundation counts time in units of 100 nanoseconds.</summary>
     public const double Second = 10_000_000;
 

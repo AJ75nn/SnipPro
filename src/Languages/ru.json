@@ -368,5 +368,6 @@
   "Press the keys for “{0}”.": "Нажмите клавиши для «{0}».",
   "Get text from the screen": "Получить текст с экрана",
   "Pin an area of the screen": "Закрепить область экрана",
-  "Space": "Пробел"
+  "Space": "Пробел",
+  "The video is damaged.": "Видео повреждено."
 }

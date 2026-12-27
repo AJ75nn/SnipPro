@@ -58,6 +58,8 @@ sealed class SoundTrack : IDisposable
     const int Head = 44;
     /// <summary>The clocks of sound cards run a little differently. Smaller differences are left alone, because each correction can be heard.</summary>
     const int Slack = Rate * 40 / 1000;
+    /// <summary>Longer sound, or a longer silence in it, is not taken from files, in seconds. A few false bytes could fill the disk otherwise.</summary>
+    internal const double Longest = 12 * 3600, LongestGap = 3600;
 
     readonly FileStream file;
     readonly Lock gate = new();
@@ -160,12 +162,45 @@ sealed class SoundTrack : IDisposable
 
     public void Dispose() => file.Dispose();
 
+    /// <summary>How long Windows may take for the next bit of sound.</summary>
+    internal static TimeSpan Patience = TimeSpan.FromSeconds(10);
+
     /// <summary>Unpacks the sound of a video. Null when it has none.</summary>
+    /// <exception cref="InvalidDataException">The file is damaged.</exception>
     public static SoundTrack? FromVideo(string path, string wav)
+    {
+        SoundTrack? track = null, made = null;
+        Exception? error = null;
+        int read = 0, before = -1;
+        // On a thread of its own, because the decoder of Windows never comes back from some damaged files.
+        var work = new Thread(() =>
+        {
+            try { made = Unpack(path, () => track = Create(wav), ref read); }
+            catch (Exception e) { error = e; }
+        }) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "Sound of a video" };
+        work.Start();
+        while (!work.Join(Patience))
+        {
+            int now = Volatile.Read(ref read);
+            if (now == before)
+            {
+                // Nothing can end that thread. Without the file it stops as soon as it comes back.
+                track?.Dispose();
+                throw new InvalidDataException(T("The video is damaged."));
+            }
+            before = now;
+        }
+        if (error != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(error);
+        return made;
+    }
+
+    static SoundTrack? Unpack(string path, Func<SoundTrack> create, ref int read)
     {
         Mf.Start();
         Mf.MFCreateSourceReaderFromURL(path, null, out var reader);
         IMFMediaType? wanted = null, type = null;
+        SoundTrack? track = null;
+        bool done = false;
         try
         {
             reader.SetStreamSelection(Mf.AllStreams, false);
@@ -180,10 +215,14 @@ sealed class SoundTrack : IDisposable
             reader.GetCurrentMediaType(Mf.AudioStream, out type);
             type.GetUINT32(Mf.SampleRate, out int rate);
             type.GetUINT32(Mf.Channels, out int channels);
-            var track = Create(wav);
+            if (rate is < 1000 or > 1_000_000 || channels is < 1 or > 64) throw new InvalidDataException(T("The video is damaged."));
+            track = create();
             while (true)
             {
                 reader.ReadSample(Mf.AudioStream, 0, out _, out int flags, out long time, out var sample);
+                // Every further read would give the same error, without an end. What was heard until then is still good.
+                if ((flags & Mf.Broken) != 0) break;
+                Interlocked.Increment(ref read);
                 if (sample != null)
                 {
                     sample.ConvertToContiguousBuffer(out var buffer);
@@ -193,20 +232,26 @@ sealed class SoundTrack : IDisposable
                     buffer.Unlock();
                     Mf.Free(buffer);
                     Mf.Free(sample);
+                    if (IsTooFar(time / Mf.Second, track.Samples)) throw new InvalidDataException(T("The video is damaged."));
                     track.Put(time / Mf.Second, Even(sound, channels, rate));
                 }
                 if ((flags & Mf.EndOfStream) != 0) break;
             }
             track.Finish();
+            done = true;
             return track;
         }
         finally
         {
+            // An open file could not be deleted.
+            if (!done) track?.Dispose();
             Mf.Free(type);
             Mf.Free(wanted);
             Mf.Free(reader);
         }
     }
+
+    internal static bool IsTooFar(double time, long samples) => !(time <= Longest && time - (double)samples / Rate <= LongestGap);
 
     /// <summary>Sound of any kind as two sides with the usual rate.</summary>
     // shortcut: straight lines between samples and only the first two channels, use the resampler of Windows if anyone hears it.

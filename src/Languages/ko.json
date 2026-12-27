@@ -368,5 +368,6 @@
   "Press the keys for “{0}”.": "“{0}”에 쓸 키를 누르세요.",
   "Get text from the screen": "화면에서 텍스트 가져오기",
   "Pin an area of the screen": "화면 영역 고정",
-  "Space": "스페이스"
+  "Space": "스페이스",
+  "The video is damaged.": "동영상이 손상되었습니다."
 }

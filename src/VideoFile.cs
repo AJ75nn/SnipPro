@@ -34,19 +34,27 @@ sealed class VideoReader : IDisposable
         wanted.SetGUID(Mf.MajorType, Mf.Video);
         wanted.SetGUID(Mf.Subtype, Mf.Rgb32);
         reader.SetCurrentMediaType(Mf.VideoStream, 0, wanted);
-        reader.GetCurrentMediaType(Mf.VideoStream, out var type);
-        type.GetUINT64(Mf.FrameSize, out long size);
-        (Width, Height) = ((int)(size >> 32), (int)size);
-        // Negative when the bottom row comes first.
-        stride = type.GetUINT32(Mf.Stride, out int s) == 0 ? s : Width * 4;
+        (Width, Height, stride) = Shape();
+        if (Width is < 1 or > PaintDocument.MaxSide || Height is < 1 or > PaintDocument.MaxSide || Math.Abs((long)stride) < Width * 4L || Math.Abs((long)stride) * Height > int.MaxValue) throw Damaged();
         reader.GetPresentationAttribute(Mf.WholeFile, Mf.Duration, out var length);
-        Mf.Free(type);
         Mf.Free(wanted);
         Mf.Free(switches);
         next = Read() ?? throw new InvalidDataException(T("The video is empty."));
         late = next.Value.Time;
         next = (next.Value.Sample, 0);
         Length = length.Value / Mf.Second - late;
+    }
+
+    static InvalidDataException Damaged() => new(T("The video is damaged."));
+
+    /// <summary>The size of the frames and the bytes from one row to the next, which are negative when the bottom row comes first.</summary>
+    (int Width, int Height, int Stride) Shape()
+    {
+        reader.GetCurrentMediaType(Mf.VideoStream, out var type);
+        type.GetUINT64(Mf.FrameSize, out long size);
+        int width = (int)(size >> 32), row = type.GetUINT32(Mf.Stride, out int s) == 0 ? s : width * 4;
+        Mf.Free(type);
+        return (width, (int)size, row);
     }
 
     /// <summary>The time from which the last frame that was asked for shows.</summary>
@@ -88,6 +96,12 @@ sealed class VideoReader : IDisposable
         {
             reader.ReadSample(Mf.VideoStream, 0, out _, out int flags, out long time, out var sample);
             ended = (flags & Mf.EndOfStream) != 0;
+            // After an error every further read gives the same error, without an end.
+            if ((flags & Mf.Broken) != 0 || (flags & Mf.TypeChanged) != 0 && Shape() != (Width, Height, stride))
+            {
+                Mf.Free(sample);
+                throw Damaged();
+            }
             // Some reads only tell that something changed.
             if (sample != null) return (sample, Math.Max(0, time / Mf.Second - late));
         }
@@ -100,8 +114,10 @@ sealed class VideoReader : IDisposable
         buffer.Lock(out nint data, out _, out int length);
         try
         {
+            // A file can promise more than a frame holds. Reading on would take whatever lies behind it in memory.
+            if (length < Math.Abs(stride) * Height) throw Damaged();
             BitmapSource bitmap;
-            if (stride > 0) bitmap = BitmapSource.Create(Width, Height, 96, 96, PixelFormats.Bgr32, null, data, Math.Min(length, stride * Height), stride);
+            if (stride > 0) bitmap = BitmapSource.Create(Width, Height, 96, 96, PixelFormats.Bgr32, null, data, stride * Height, stride);
             else
             {
                 var rows = new byte[-stride * Height];
@@ -248,6 +264,7 @@ sealed class VideoWriter : IDisposable
         while (true)
         {
             reader.ReadSample(Mf.VideoStream, 0, out _, out int flags, out long time, out var sample);
+            if ((flags & Mf.Broken) != 0) throw new InvalidDataException(T("The video is damaged."));
             bool ended = (flags & Mf.EndOfStream) != 0;
             for (; at < samples && (ended || (double)at / SoundTrack.Rate <= time / Mf.Second); at += block.Length / 2)
             {

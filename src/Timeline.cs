@@ -95,7 +95,7 @@ sealed class Timeline : FrameworkElement
             Tell(() => peaks = loud);
         }
         // The video was closed meanwhile, or can't be read. Then the player says so.
-        catch (Exception e) when (e is COMException or IOException or ObjectDisposedException) { }
+        catch (Exception e) when (e is COMException or IOException or InvalidDataException or ObjectDisposedException) { }
     }
 
     /// <summary>The moment of the finished video that shows, in seconds.</summary>

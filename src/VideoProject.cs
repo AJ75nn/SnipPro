@@ -58,14 +58,17 @@ static partial class ProjectFile
             {
                 film = Read(zip, video: true);
                 var picture = VideoIn(zip) ?? throw new InvalidDataException(T("The project is damaged."));
-                foreach (var entry in new[] { picture, zip.GetEntry(Reel.SoundName), zip.GetEntry(Reel.VoiceName) })
+                // A few bytes in the file can stand for so many that they fill the disk.
+                void Unpack(ZipArchiveEntry entry, double most)
                 {
-                    if (entry == null) continue;
-                    // A few bytes in the file can stand for so many that they fill the disk.
-                    double most = entry == picture ? 2.0 * entry.CompressedLength + 1_000_000 : (film.Film!.Length + 10) * SoundTrack.Rate * 4;
                     if (entry.Length > most) throw new InvalidDataException(T("The project is damaged."));
                     entry.ExtractToFile(Path.Combine(folder, entry.Name));
                 }
+                Unpack(picture, 2.0 * picture.CompressedLength + 1_000_000);
+                // How long the sound may be is up to the video itself, not to what the project says about it.
+                double length;
+                using (var reader = new VideoReader(Path.Combine(folder, picture.Name))) length = Math.Min(reader.Length, SoundTrack.Longest);
+                foreach (string name in new[] { Reel.SoundName, Reel.VoiceName }) if (zip.GetEntry(name) is { } sound) Unpack(sound, (length + 10) * SoundTrack.Rate * 4);
             }
             return Opened(film, Reel.Project(folder, film.Film!, path));
         }

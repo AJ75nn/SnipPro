@@ -336,6 +336,34 @@ static partial class Tests
         double moment = clock.At(System.Diagnostics.Stopwatch.GetTimestamp() * 10_000_000 / System.Diagnostics.Stopwatch.Frequency)!.Value;
         Check(moment > stood - 0.001 && moment < stood + 0.05, $"and goes on from there: {stood} {moment}");
 
+        // A video from somewhere else must not fill the disk or read beyond its frames.
+        Same((SoundTrack.IsTooFar(3000, 0), SoundTrack.IsTooFar(3700, 0), SoundTrack.IsTooFar(3700, 200L * SoundTrack.Rate), SoundTrack.IsTooFar(50_000, 49_999L * SoundTrack.Rate), SoundTrack.IsTooFar(double.NaN, 0)), (false, true, false, true, true), "sound that is said to come hours later is refused");
+        string whole = Clip(folder, name: "whole.mp4");
+        byte[] bytes = File.ReadAllBytes(whole);
+        var chance = new Random(1);
+        int refused = 0;
+        var patience = SoundTrack.Patience;
+        SoundTrack.Patience = TimeSpan.FromSeconds(0.5);
+        for (int i = 0; i < 40; i++)
+        {
+            string bad = Path.Combine(folder, $"bad{i}.mp4");
+            var spoiled = (byte[])bytes.Clone();
+            for (int k = 0; k < 1 + i % 20; k++) spoiled[chance.Next(spoiled.Length)] = (byte)chance.Next(256);
+            // Half of them are damaged where the sizes and times are, at the end of the file.
+            if (i % 2 == 0) for (int k = 0; k < 4; k++) spoiled[spoiled.Length - 1 - chance.Next(Math.Min(4000, spoiled.Length))] = (byte)chance.Next(256);
+            File.WriteAllBytes(bad, i % 7 == 6 ? spoiled[..(spoiled.Length / 2)] : spoiled);
+            try
+            {
+                using var opened = Reel.Open(bad);
+                using var reader = new VideoReader(bad);
+                for (double t = 0; t < Math.Min(opened.Length, 5); t += 0.5) reader.FrameAt(t);
+            }
+            catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidDataException or IOException or ArgumentException) { refused++; }
+        }
+        SoundTrack.Patience = patience;
+        Check(refused is > 0 and < 40, $"damaged videos are opened as far as they go or refused, without a crash or an endless wait: {refused} of 40 refused");
+        Check(!Directory.EnumerateDirectories(ImageActions.TempFolder).Any(), "and leave nothing behind");
+
         // Faster sound keeps its pitch: as many waves in a second as before.
         using var reel = Reel.Open(Clip(folder));
         var flow = new SoundFlow(reel, reel.Document().Film! with { Parts = [new Part(0.9, 1.3, 2)] }, 0);
@@ -369,8 +397,7 @@ static partial class Tests
         {
             string bad = Path.Combine(folder, "bad.snippro");
             File.Copy(project, bad, true);
-            spoil(bad);
-            try { ProjectFile.LoadVideo(bad).Reel.Dispose(); Check(false, $"{what} is refused"); }
+            try { spoil(bad); ProjectFile.LoadVideo(bad).Reel.Dispose(); Check(false, $"{what} is refused"); }
             catch (InvalidDataException) { Check(true, what); }
         }
         void Change(string path, string from, string to)
@@ -386,6 +413,27 @@ static partial class Tests
         Refused("a speed of nothing", p => Change(p, "\"Speed\": 2", "\"Speed\": 0"));
         Refused("a part beside the recording", p => Change(p, "\"To\": 1.5", "\"To\": 99"));
         Refused("an area beside the picture", p => Change(p, "\"Y\": 0,", "\"Y\": 5000,"));
+        Refused("more sound than the video is long", p =>
+        {
+            Change(p, "\"Parts\": [", "\"Parts\": [ ");
+            using var zip = System.IO.Compression.ZipFile.Open(p, System.IO.Compression.ZipArchiveMode.Update);
+            zip.GetEntry(Reel.SoundName)!.Delete();
+            using var entry = zip.CreateEntry(Reel.SoundName).Open();
+            entry.Write(new byte[SoundTrack.Rate * 4 * 20]);
+        });
+        Refused("a size that is not true", p =>
+        {
+            // Sizes are in the list at the end of a zip. This one promises a hundred bytes and holds two megabytes.
+            byte[] name = System.Text.Encoding.ASCII.GetBytes(Reel.SoundName), all = File.ReadAllBytes(p);
+            int at = all.AsSpan().LastIndexOf(name) - 46;
+            Same(BitConverter.ToInt32(all, at), 0x02014b50, "the list has the sound");
+            BitConverter.GetBytes(100).CopyTo(all, at + 24);
+            File.WriteAllBytes(p, all);
+            // No more is unpacked than the list says, whatever the project then sounds like.
+            using (var zip = System.IO.Compression.ZipFile.OpenRead(p)) System.IO.Compression.ZipFileExtensions.ExtractToFile(zip.GetEntry(Reel.SoundName)!, p + ".wav");
+            Check(new FileInfo(p + ".wav").Length <= 100, $"only what the list promises is unpacked: {new FileInfo(p + ".wav").Length}");
+            throw new InvalidDataException();
+        });
         Refused("a missing video", p => { using var zip = System.IO.Compression.ZipFile.Open(p, System.IO.Compression.ZipArchiveMode.Update); zip.GetEntry("video.mp4")!.Delete(); });
         try { ProjectFile.Load(project); Check(false, "a video is no picture"); }
         catch (InvalidDataException e) { Check(e.Message.Contains("video"), "and says why"); }

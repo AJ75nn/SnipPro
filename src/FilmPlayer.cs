@@ -126,7 +126,7 @@ sealed class FilmPlayer : IDisposable
                 else if (playing) Thread.Sleep(4);
             }
         }
-        catch (Exception e) when (e is COMException or IOException) { ui.BeginInvoke(() => { if (!quit) Failed?.Invoke(e.Message); }); }
+        catch (Exception e) when (e is COMException or IOException or InvalidDataException) { ui.BeginInvoke(() => { if (!quit) Failed?.Invoke(e.Message); }); }
     }
 
     public void Dispose()

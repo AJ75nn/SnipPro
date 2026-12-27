@@ -368,5 +368,6 @@
   "Press the keys for “{0}”.": "「{0}」のキーを押してください。",
   "Get text from the screen": "画面からテキストを取得",
   "Pin an area of the screen": "画面の領域をピン留め",
-  "Space": "スペース"
+  "Space": "スペース",
+  "The video is damaged.": "動画が壊れています。"
 }
