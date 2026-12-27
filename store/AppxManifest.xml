@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+         xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+         IgnorableNamespaces="uap desktop rescap">
+  <!-- Name, Publisher and PublisherDisplayName are stand-ins. The Store only takes the ones from Partner Center, "View app identity details", once the name is reserved. -->
+  <Identity Name="SnipPro.NotRegistered" Publisher="CN=NotRegistered" Version="VERSION.0" ProcessorArchitecture="x64"/>
+  <Properties>
+    <DisplayName>SnipPro</DisplayName>
+    <PublisherDisplayName>Not registered</PublisherDisplayName>
+    <Logo>Assets\Store.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0"/>
+  </Dependencies>
+  <!-- The languages in src/Languages, English first because it is the one for everybody else. -->
+  <Resources>
+    <Resource Language="en-US"/>
+    <Resource Language="ar"/>
+    <Resource Language="de"/>
+    <Resource Language="es"/>
+    <Resource Language="fa"/>
+    <Resource Language="fr"/>
+    <Resource Language="hi"/>
+    <Resource Language="it"/>
+    <Resource Language="ja"/>
+    <Resource Language="ko"/>
+    <Resource Language="pt-BR"/>
+    <Resource Language="ru"/>
+    <Resource Language="tr"/>
+    <Resource Language="zh-Hans"/>
+  </Resources>
+  <Applications>
+    <Application Id="SnipPro" Executable="SnipPro.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="SnipPro" Description="Snip the screen, then draw on it, save and share" BackgroundColor="transparent" Square150x150Logo="Assets\Tile.png" Square44x44Logo="Assets\Icon.png"/>
+      <Extensions>
+        <!-- Off until the user switches on "Start with Windows". -->
+        <desktop:Extension Category="windows.startupTask" Executable="SnipPro.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="SnipPro" Enabled="false" DisplayName="SnipPro"/>
+        </desktop:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust"/>
+  </Capabilities>
+</Package>

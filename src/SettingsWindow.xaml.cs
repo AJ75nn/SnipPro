@@ -31,7 +31,7 @@ sealed partial class SettingsWindow : Window
         LanguageBox.SelectedIndex = choices.FindIndex(c => c.Code == Lang.Choice);
         filling = false;
         KeysButton.Content = App.HotkeyName == null ? T("Change shortcut…") : Keys(App.HotkeyName);
-        StartBox.IsChecked = App.StartsWithWindows;
+        ShowStart();
         CardsBox.IsChecked = App.LeavesCards;
         foreach (var box in ViewBoxes.Children.OfType<CheckBox>()) box.IsChecked = EditorWindow.View.HasFlag(AidOf(box));
     }
@@ -52,7 +52,14 @@ sealed partial class SettingsWindow : Window
         Fill();
     }
 
-    void Start_Click(object sender, RoutedEventArgs e) => App.StartsWithWindows = StartBox.IsChecked == true;
+    async void ShowStart() => StartBox.IsChecked = await App.StartsWithWindows();
+
+    async void Start_Click(object sender, RoutedEventArgs e)
+    {
+        await App.StartWithWindows(StartBox.IsChecked == true);
+        // Windows may have refused.
+        ShowStart();
+    }
 
     void Cards_Click(object sender, RoutedEventArgs e) => App.LeavesCards = CardsBox.IsChecked == true;
 
