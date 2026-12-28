@@ -176,6 +176,17 @@ static partial class Tests
                 saving = ImageActions.SaveTo(editor, doc, folder + "/flat.png");
                 Settle();
                 Check(saving is { IsCompleted: true, Result: true }, "a flat picture holds nothing, so nothing is asked");
+                // The layer of the words goes, and the ones above it move down.
+                editor.Board.Press(new Point(35, 88));
+                editor.Board.Release();
+                Same(editor.Board.Picked?.Text, "Note", "a text beside the area is picked");
+                doc.KeepsHidden = null;
+                Save();
+                Answer("Make permanent");
+                Same((editor.Dirty, Hidden(path)), (false, (false, false)), "the editor saves it for good too");
+                Check(editor.Board.Picked?.Text is null or "Note", $"nothing else is picked then: {editor.Board.Picked?.Text}");
+                Press(editor, PhysicalKey.Delete);
+                Check(doc.Marks.Any(m => m.Text == "More"), "and Delete takes no other element");
                 doc.MarkSaved();
                 editor.Close();
                 Settle();
