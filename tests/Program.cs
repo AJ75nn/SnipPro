@@ -1646,6 +1646,7 @@ static partial class Tests
         var manifest = System.Xml.Linq.XDocument.Load(Path.Combine(Path.GetDirectoryName(ThisFile())!, "..", "store", "AppxManifest.xml"));
         IEnumerable<string?> All(string element, string attribute) => manifest.Descendants().Where(e => e.Name.LocalName == element).Select(e => (string?)e.Attribute(attribute));
         Same(All("StartupTask", "TaskId").Single(), App.StartupId, "the startup entry");
+        Check(ProjectFile.Is(manifest.Descendants().Single(e => e.Name.LocalName == "FileType").Value), "projects open with a double click");
         // The Store names the languages of the manifest.
         Same(string.Join(" ", All("Resource", "Language").Select(l => l!.Split('-')[0]).Order()), string.Join(" ", Lang.All.Select(l => l.Code).Order()), "the languages");
         Check(!App.InPackage, "the self-check does not run in the package");

@@ -39,6 +39,15 @@
         <desktop:Extension Category="windows.startupTask" Executable="SnipPro.exe" EntryPoint="Windows.FullTrustApplication">
           <desktop:StartupTask TaskId="SnipPro" Enabled="false" DisplayName="SnipPro"/>
         </desktop:Extension>
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="snippro">
+            <uap:DisplayName>SnipPro project</uap:DisplayName>
+            <uap:Logo>Assets\Icon.png</uap:Logo>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.snippro</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
       </Extensions>
     </Application>
   </Applications>

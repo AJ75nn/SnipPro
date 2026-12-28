@@ -23,6 +23,8 @@ sealed partial class SettingsWindow : Window
             text.SetBinding(TextBlock.TextProperty, Bind(action.Text));
             KeyRows.Children.Add(new DockPanel { Style = (Style)FindResource("Row"), Children = { button, text } });
         }
+        // The manifest of the package links projects, and which app opens them is chosen in Windows.
+        if (App.InPackage) LinkBox.Visibility = Visibility.Collapsed;
         // On a low screen the parts scroll.
         MaxHeight = SystemParameters.WorkArea.Height;
         Fill();
