@@ -180,7 +180,8 @@ static class Message
     public static async Task<int> Ask(Window? owner, string text, params string[] buttons)
     {
         int pressed = -1;
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
+        // Three answers can be too long for one row, in Russian for example.
+        var row = new WrapPanel { ItemSpacing = 8, LineSpacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
         var window = new Window
         {
             Title = "SnipPro", Width = 420, SizeToContent = SizeToContent.Height, CanResize = false, FlowDirection = Flow, Topmost = owner == null,
@@ -232,10 +233,21 @@ static class ImageActions
 
     public static async Task<bool> SaveTo(Window owner, PaintDocument picture, string path)
     {
+        // Redacted areas can't be drawn here yet, but projects from Windows have them.
+        var here = (path.ToUpperInvariant(), picture.CoverCount);
+        bool keep = false;
+        if (ProjectFile.Is(path) && picture.KeepsHidden != here && picture.HidesContent)
+            switch (await Message.Ask(owner, T("This project still holds what lies under the redacted areas. Anyone who opens it can move them away."), T("Make permanent"), T("Keep editable"), T("Cancel")))
+            {
+                case 0: picture.MakePermanent(); break;
+                case 1: keep = true; break;
+                default: return false;
+            }
         try
         {
             if (ProjectFile.Is(path)) ProjectFile.Save(picture, path);
             else Imaging.Save(picture.Flatten(), path);
+            if (keep) picture.KeepsHidden = here;
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException)
