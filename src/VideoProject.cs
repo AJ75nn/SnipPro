@@ -83,7 +83,8 @@ static partial class ProjectFile
     static (PaintDocument, Reel) Opened(PaintDocument film, Reel reel)
     {
         var view = film.Film!.View;
-        if (view.X + view.Width <= reel.Width && view.Y + view.Height <= reel.Height && film.Film.Length <= reel.Length + 1) return (film, reel);
+        // Subtracted, because a sum with a number from the file can be too large for an int and then counts as negative.
+        if (view.X <= reel.Width - view.Width && view.Y <= reel.Height - view.Height && film.Film.Length <= reel.Length + 1) return (film, reel);
         reel.Dispose();
         throw new InvalidDataException(T("The project is damaged."));
     }
