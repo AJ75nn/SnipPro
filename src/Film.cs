@@ -93,9 +93,11 @@ sealed record Film(double Length, Part[] Parts, Int32Rect View, Click[] Clicks, 
     public Film Trim(int part, bool end, double recorded)
     {
         var old = Parts[part];
+        double first = part > 0 ? Parts[part - 1].To : 0, last = part + 1 < Parts.Length ? Parts[part + 1].From : Length;
+        // Where there is less room than the shortest part needs, it takes all there is.
         return With(part, end
-            ? old with { To = Math.Clamp(recorded, old.From + Least, part + 1 < Parts.Length ? Parts[part + 1].From : Length) }
-            : old with { From = Math.Clamp(recorded, part > 0 ? Parts[part - 1].To : 0, old.To - Least) });
+            ? old with { To = Math.Clamp(recorded, Math.Min(old.From + Least, last), last) }
+            : old with { From = Math.Clamp(recorded, first, Math.Max(first, old.To - Least)) });
     }
 
     /// <summary>Leaves out all before or after a time of the finished video. Null when nearly nothing would be left.</summary>

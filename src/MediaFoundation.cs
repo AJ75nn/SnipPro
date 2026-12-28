@@ -108,11 +108,13 @@ interface IMFSample : IMFAttributes
     new void Skip23(); new void Skip24(); new void Skip25(); new void Skip26(); new void Skip27(); new void Skip28(); new void Skip29(); new void Skip30();
     void Skip31(); void Skip32(); void Skip33();
     void SetSampleTime(long time);
-    void Skip35();
+    [PreserveSig] int GetSampleDuration(out long duration);
     void SetSampleDuration(long duration);
     void Skip37(); void Skip38();
     void ConvertToContiguousBuffer(out IMFMediaBuffer buffer);
     void AddBuffer(IMFMediaBuffer buffer);
+    void Skip41(); void Skip42();
+    void GetTotalLength(out int length);
 }
 
 [ComImport, Guid("045FA593-8799-42b8-BC8D-8968C6453507"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -132,10 +134,10 @@ interface IMFSourceReader
     [PreserveSig] int GetNativeMediaType(int stream, int index, out IMFMediaType type);
     void GetCurrentMediaType(int stream, out IMFMediaType type);
     void SetCurrentMediaType(int stream, nint reserved, IMFMediaType type);
-    void SetCurrentPosition(in Guid format, in PropVariant position);
+    [PreserveSig] int SetCurrentPosition(in Guid format, in PropVariant position);
     void ReadSample(int stream, int control, out int actual, out int flags, out long time, out IMFSample? sample);
     void Skip8(); void Skip9();
-    void GetPresentationAttribute(int stream, in Guid key, out PropVariant value);
+    [PreserveSig] int GetPresentationAttribute(int stream, in Guid key, out PropVariant value);
 }
 
 [ComImport, Guid("3137f1cd-fe5e-4805-a5d8-fb477448cb3d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

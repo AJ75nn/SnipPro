@@ -90,10 +90,11 @@ static partial class ProjectFile
     static bool IsSound(Film film, Contents c)
     {
         if (film is not { Length: > 0 and < Film.Longest, Parts.Length: > 0, Clicks: not null, Keys: not null, Sound: >= 0 and <= 4, Voice: >= 0 and <= 4 } || film.View is not { X: >= 0, Y: >= 0 } || film.View.Width != c.Width || film.View.Height != c.Height) return false;
-        double from = 0;
+        // A video can be shorter than a part may be. Then it is kept as a whole.
+        double from = 0, least = Math.Min(Film.Least / 2, film.Length);
         foreach (var part in film.Parts)
         {
-            if (part is not { Speed: >= 0.1 and <= 16, Volume: >= 0 and <= 4 } || !(part.From >= from) || !(part.To - part.From >= Film.Least / 2) || part.To > film.Length + 0.001) return false;
+            if (part is not { Speed: >= 0.1 and <= 16, Volume: >= 0 and <= 4 } || !(part.From >= from) || !(part.To - part.From >= least) || part.To > film.Length + 0.001) return false;
             from = part.To;
         }
         return film.Clicks.All(k => k != null && Math.Abs(k.At.X) < 1e6 && Math.Abs(k.At.Y) < 1e6) && film.Keys.All(k => k is { Keys.Length: < 60 });
