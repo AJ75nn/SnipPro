@@ -18,7 +18,7 @@ sealed class Timeline : FrameworkElement
     enum Drag { None, Seek, TrimStart, TrimEnd, MoveBar, BarStart, BarEnd }
 
     /// <summary>Space left and right, so that the ends can be grabbed.</summary>
-    const double Pad = 12, Ruler = 20, Track = 44, Wave = 24, Lane = 22, Gap = 4, Grip = 6;
+    const double Pad = 16, Ruler = 26, Track = 44, Wave = 24, Lane = 22, Gap = 4, Grip = 6;
     const double ThumbHeight = 44;
 
     readonly DrawingVisual head = new();
@@ -38,6 +38,12 @@ sealed class Timeline : FrameworkElement
     Point from;
     int grabbed;
     Film? filmBefore;
+    // The outer handles move on the untrimmed track. Internal cuts and playback rates still belong to the edit.
+    Film? track;
+    const double SplitSpace = 2 * Pad + 5;
+    double Insets => 2 * Pad + ((track?.Parts.Length ?? 1) - 1) * SplitSpace;
+    internal double LeftEdge => X(0);
+    internal double RightEdge => X(doc?.Film?.Duration ?? 0);
     Layer? before;
     /// <summary>Which bar lies in which row. It stays as it is during a drag, or the bar would jump away from the pointer.</summary>
     Dictionary<int, int> lanes = [];
@@ -65,6 +71,7 @@ sealed class Timeline : FrameworkElement
         if (doc != null) doc.Changed -= Refresh;
         (doc, reel, position, zoom, peaks, drag) = (document, video, 0, 1, [], Drag.None);
         pictures.Clear();
+        track = null;
         if (doc == null || reel == null) return;
         doc.Changed += Refresh;
         Refresh();
@@ -114,6 +121,20 @@ sealed class Timeline : FrameworkElement
 
     void Refresh()
     {
+        if (doc?.Film is { } film)
+        {
+            // Hold each segment's source range while either end is trimmed. Keep the other segments anchored.
+            bool same = track?.Parts.Length == film.Parts.Length;
+            var parts = (Part[])film.Parts.Clone();
+            for (int i = 0; i < parts.Length; i++)
+            {
+                Part old = same ? track!.Parts[i] : parts[i];
+                double first = i == 0 ? 0 : Math.Max(parts[i - 1].To, Math.Min(old.From, parts[i].From));
+                double last = i == parts.Length - 1 ? film.Length : Math.Min(parts[i + 1].From, Math.Max(old.To, parts[i].To));
+                parts[i] = parts[i] with { From = first, To = last };
+            }
+            track = film with { Parts = parts };
+        }
         if (drag == Drag.None) Arrange();
         InvalidateMeasure();
         InvalidateVisual();
@@ -125,7 +146,11 @@ sealed class Timeline : FrameworkElement
 
     void Fit()
     {
-        if (doc?.Film is { } film && drag == Drag.None) scale = Math.Clamp((Room - 2 * Pad - 2) / Math.Max(0.1, film.Duration), 0.5, 400) * zoom;
+        if (track == null || drag != Drag.None) return;
+        double next = Math.Clamp((Room - Insets - 2) / Math.Max(0.1, track.Duration), 0.5, 4000) * zoom;
+        if (next == scale) return;
+        scale = next;
+        DrawHead();
     }
 
     public void Zoom(double by)
@@ -137,7 +162,7 @@ sealed class Timeline : FrameworkElement
     protected override Size MeasureOverride(Size room)
     {
         Fit();
-        return new Size(doc?.Film is { } film ? film.Duration * scale + 2 * Pad : 0, Ruler + Track + Wave + Gap + (lanes.Count == 0 ? 1 : lanes.Values.Max() + 1) * Lane + Gap);
+        return new Size(track is { } film ? film.Duration * scale + Insets : 0, Ruler + Track + Wave + Gap + (lanes.Count == 0 ? 1 : lanes.Values.Max() + 1) * Lane + Gap);
     }
 
     /// <summary>Puts the bars into as few rows as possible. Zooms come first and have rows of their own.</summary>
@@ -166,13 +191,38 @@ sealed class Timeline : FrameworkElement
     /// <summary>Where the moment that shows lies, in pixels.</summary>
     public double HeadX => X(position);
 
-    double X(double played) => Pad + played * scale;
-    double At(double x) => Math.Clamp((x - Pad) / scale, 0, doc!.Film!.Duration);
+    double AxisX(double time, int index) => Pad + index * SplitSpace + time * scale;
+
+    internal (double Start, double End) Edges(int index)
+    {
+        var source = track!.Parts[index];
+        var part = doc!.Film!.Parts[index];
+        double x = AxisX(track.StartOf(index) + (part.From - source.From) / part.Speed, index);
+        return (x, x + part.Length * scale);
+    }
+
+    double X(double played, bool end = false)
+    {
+        if (doc?.Film is not { } film || track == null) return Pad;
+        int index = film.PartAt(end ? Math.Max(0, played - 1e-8) : played);
+        return Edges(index).Start + (played - film.StartOf(index)) * scale;
+    }
+
+    double At(double x)
+    {
+        var film = doc!.Film!;
+        for (int i = 0; i < film.Parts.Length; i++)
+        {
+            var (start, end) = Edges(i);
+            if (x <= end) return film.StartOf(i) + Math.Max(0, x - start) / scale;
+        }
+        return film.Duration;
+    }
 
     Rect BarOf(int index)
     {
         var (start, end) = Span(doc!.Film!, doc.Layers[index]);
-        return new Rect(X(start), Ruler + Track + Wave + Gap + lanes[index] * Lane + 1, Math.Max(8, (end - start) * scale), Lane - 3);
+        return new Rect(X(start), Ruler + Track + Wave + Gap + lanes[index] * Lane + 1, Math.Max(8, X(end, end: true) - X(start)), Lane - 3);
     }
 
     // ---- Look --------------------------------------------------------------------------------------------------
@@ -187,10 +237,11 @@ sealed class Timeline : FrameworkElement
     {
         // Without a background, clicks beside the bars would fall through.
         dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
-        if (doc?.Film is not { } film || reel == null) return;
-        DrawRuler(dc, film.Duration);
+        if (doc?.Film is not { } film || track == null || reel == null) return;
+        DrawRuler(dc, track.Duration);
         int current = film.PartAt(position);
-        for (int i = 0; i < film.Parts.Length; i++) DrawPart(dc, film, i, film.Parts.Length > 1 && i == current);
+        for (int i = 0; i < track.Parts.Length; i++) DrawPart(dc, track, i, track.Parts.Length > 1 && i == current);
+
         var picked = doc.Selection.ToHashSet();
         foreach (int index in lanes.Keys.Where(i => i < doc.Layers.Count && doc.Layers[i].Mark != null)) DrawBar(dc, index, picked.Contains(index));
     }
@@ -201,15 +252,18 @@ sealed class Timeline : FrameworkElement
         double step = new[] { 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600 }.FirstOrDefault(s => s * scale >= 56, 1800);
         for (double at = 0; at <= duration + 0.001; at += step)
         {
-            dc.DrawLine(new Pen(ink, 1), new Point(X(at), Ruler - 5), new Point(X(at), Ruler - 1));
-            dc.DrawText(Words(Clock(at, exact: step < 1), ink, 10), new Point(X(at) + 3, 1));
+            double x = AxisX(at, track!.PartAt(at));
+            dc.DrawLine(new Pen(ink, 1), new Point(x, Ruler - 5), new Point(x, Ruler - 1));
+            var label = Words(Clock(at, exact: step < 1), ink, 10);
+            if (x + 4 + label.Width < ActualWidth)
+                dc.DrawText(label, new Point(x + 4, 1));
         }
     }
 
     void DrawPart(DrawingContext dc, Film film, int index, bool current)
     {
         var part = film.Parts[index];
-        var box = new Rect(X(film.StartOf(index)), Ruler, Math.Max(2, part.Length * scale - 2), Track + Wave);
+        var box = new Rect(AxisX(film.StartOf(index), index), Ruler, part.Length * scale, Track + Wave);
         dc.PushClip(new RectangleGeometry(box, 5, 5));
         dc.DrawRectangle(Look("ControlStrongFillColorDefaultBrush"), null, box);
         if (pictures.Count > 0)
@@ -240,16 +294,44 @@ sealed class Timeline : FrameworkElement
             dc.DrawGeometry(null, new Pen(Look("AccentFillColorDefaultBrush"), 1.4), shape);
         }
         dc.Pop();
+        var (left, right) = Edges(index);
         if (part.Speed != 1)
         {
             var speed = Words(Ltr($"{part.Speed.ToString(CultureInfo.InvariantCulture)}×"), Brushes.White);
-            if (speed.Width + 14 < box.Width)
+            if (speed.Width + 18 < right - left)
             {
-                dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xC8, 0x20, 0x20, 0x22)), null, new Rect(box.X + 5, box.Y + 5, speed.Width + 10, speed.Height + 2), 4, 4);
-                dc.DrawText(speed, new Point(box.X + 10, box.Y + 6));
+                dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0xC8, 0x20, 0x20, 0x22)), null, new Rect(left + 5, box.Y + 5, speed.Width + 10, speed.Height + 2), 4, 4);
+                dc.DrawText(speed, new Point(left + 10, box.Y + 6));
             }
         }
-        dc.DrawRoundedRectangle(null, new Pen(current ? Look("AccentFillColorDefaultBrush") : Look("ControlStrongStrokeColorDefaultBrush"), current ? 2 : 1), Rect.Inflate(box, -0.5, -0.5), 5, 5);
+        DrawTrim(dc, index, left, right, box, current);
+    }
+
+    void DrawTrim(DrawingContext dc, int index, double left, double right, Rect box, bool current)
+    {
+        // Keep the two outside trim handles visible even on a single, unsplit recording.
+        const double height = Track + Wave;
+        var shade = new SolidColorBrush(Color.FromArgb(154, 20, 23, 30));
+        if (left > box.Left) dc.DrawRectangle(shade, null, new Rect(box.Left, Ruler, left - box.Left, height));
+        if (right < box.Right) dc.DrawRectangle(shade, null, new Rect(right, Ruler, box.Right - right, height));
+        bool active = current || track!.Parts.Length == 1 || (drag is Drag.TrimStart or Drag.TrimEnd && grabbed == index);
+        var accent = active ? Look("AccentFillColorDefaultBrush") : Look("TextFillColorSecondaryBrush");
+        var ink = active ? Look("TextOnAccentFillColorPrimaryBrush") : Look("SolidBackgroundFillColorBaseBrush");
+        var selection = new Rect(left - Pad, Ruler, right - left + 2 * Pad, height);
+        dc.PushClip(new RectangleGeometry(selection, 6, 6));
+        dc.DrawRectangle(accent, null, new Rect(left, Ruler, right - left, 2));
+        dc.DrawRectangle(accent, null, new Rect(left, Ruler + height - 2, right - left, 2));
+        void Handle(double x, bool held)
+        {
+            dc.DrawRectangle(accent, null, new Rect(x, Ruler, Pad, height));
+            if (held) dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(48, 0, 0, 0)), null, new Rect(x, Ruler, Pad, height));
+            double y = Ruler + height / 2;
+            foreach (double offset in new[] { 5.0, 9.0 })
+                dc.DrawRoundedRectangle(ink, null, new Rect(x + offset, y - 8, 2, 16), 1, 1);
+        }
+        Handle(left - Pad, drag == Drag.TrimStart && grabbed == index);
+        Handle(right, drag == Drag.TrimEnd && grabbed == index);
+        dc.Pop();
     }
 
     void DrawBar(DrawingContext dc, int index, bool picked)
@@ -274,10 +356,10 @@ sealed class Timeline : FrameworkElement
     {
         using var dc = head.RenderOpen();
         if (doc?.Film == null) return;
-        double x = X(position);
+        double x = Math.Clamp(HeadX, LeftEdge, RightEdge);
         var ink = Look("TextFillColorPrimaryBrush");
-        dc.DrawLine(new Pen(ink, 1.5), new Point(x, 4), new Point(x, Math.Max(ActualHeight, Ruler + Track + Wave)));
-        dc.DrawGeometry(ink, null, Geometry.Parse(string.Create(CultureInfo.InvariantCulture, $"M{x - 6},2 H{x + 6} V8 L{x},15 L{x - 6},8 Z")));
+        dc.DrawLine(new Pen(ink, 1.5), new Point(x, Ruler - 4), new Point(x, Math.Max(ActualHeight, Ruler + Track + Wave)));
+        dc.DrawGeometry(ink, null, Geometry.Parse(string.Create(CultureInfo.InvariantCulture, $"M{x - 5},14 H{x + 5} V19 L{x},25 L{x - 5},19 Z")));
     }
 
     // ---- Mouse -------------------------------------------------------------------------------------------------
@@ -326,10 +408,11 @@ sealed class Timeline : FrameworkElement
         if (p.Y >= Ruler && p.Y < Ruler + Track + Wave)
             for (int i = 0; i < film.Parts.Length; i++)
             {
-                double start = X(film.StartOf(i)), end = start + film.Parts[i].Length * scale, grip = Math.Min(Grip, (end - start) / 4);
+                var (start, end) = Edges(i);
+                double grip = Math.Min(2, (end - start) / 4);
                 // Between two parts the one the pointer is on counts, beside the video its ends do.
-                if (p.X >= (i == 0 ? start - Pad : start) && p.X < start + grip) return (Drag.TrimStart, i);
-                if (p.X >= end - grip && p.X < (i == film.Parts.Length - 1 ? end + Pad : end)) return (Drag.TrimEnd, i);
+                if (p.X >= start - Pad && p.X < start + grip) return (Drag.TrimStart, i);
+                if (p.X >= end - grip && p.X < end + Pad) return (Drag.TrimEnd, i);
             }
         return (Drag.Seek, 0);
     }
@@ -358,17 +441,20 @@ sealed class Timeline : FrameworkElement
         if (drag == Drag.Seek) { Sought?.Invoke(At(p.X)); return; }
         double by = (p.X - from.X) / scale;
         // A shaky click must not change anything.
-        if (Math.Abs(p.X - from.X) < 3 && ReferenceEquals(film, filmBefore) && ReferenceEquals(doc.Layers[Math.Min(grabbed, doc.Layers.Count - 1)], before)) return;
+        if (Math.Abs(p.X - from.X) < 3 && ReferenceEquals(film, filmBefore) && (before == null || ReferenceEquals(doc.Layers[Math.Min(grabbed, doc.Layers.Count - 1)], before))) return;
         if (drag is Drag.TrimStart or Drag.TrimEnd)
         {
             var part = filmBefore!.Parts[grabbed];
             bool end = drag == Drag.TrimEnd;
+            if (part.To - part.From < Film.Least - 1e-8) return;
             var trimmed = filmBefore.Trim(grabbed, end, (end ? part.To : part.From) + by * part.Speed);
             doc.SetFilm(trimmed, gesture);
             // Shows the new first or last frame.
-            Sought?.Invoke(end ? Math.Max(0, trimmed.StartOf(grabbed) + trimmed.Parts[grabbed].Length - 0.02) : trimmed.StartOf(grabbed));
+            double startAt = trimmed.StartOf(grabbed);
+            Sought?.Invoke(end ? startAt + Math.Max(0, trimmed.Parts[grabbed].Length - 0.001) : startAt);
             return;
         }
+        if (film.Parts.Length > 1) by = At(p.X) - At(from.X);
         var (start, stop) = Span(film, before!);
         double Snap(double played) => free ? played : film.Parts.Select((_, i) => film.StartOf(i)).Append(film.Duration).Append(position).OrderBy(t => Math.Abs(t - played)).First() is var near && Math.Abs(near - played) * scale < 6 ? near : played;
         double from2 = before!.From ?? 0, to2 = before.To ?? film.Length;
@@ -400,7 +486,7 @@ sealed class Timeline : FrameworkElement
     protected override void OnMouseWheel(MouseWheelEventArgs e)
     {
         base.OnMouseWheel(e);
-        if (Keyboard.Modifiers != ModifierKeys.Control) return;
+        if (drag != Drag.None || Keyboard.Modifiers != ModifierKeys.Control) return;
         e.Handled = true;
         Zoom(e.Delta > 0 ? 1.25 : 1 / 1.25);
     }

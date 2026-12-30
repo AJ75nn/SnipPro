@@ -30,6 +30,8 @@ sealed record KeyPress(double Time, string Keys);
 [method: JsonConstructor]
 sealed record Film(double Length, Part[] Parts, Int32Rect View, Click[] Clicks, KeyPress[] Keys, bool ShowClicks = false, bool ShowKeys = false, double Sound = 1, double Voice = 1)
 {
+    public RecordingPlan? Recording { get; init; }
+
     /// <summary>The shortest part, and the shortest time of a drawing.</summary>
     public const double Least = 0.1;
     /// <summary>A recording has to be shorter than this, in seconds. That is over eleven days, and only a damaged file claims more.</summary>

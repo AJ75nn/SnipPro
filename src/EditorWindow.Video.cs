@@ -103,6 +103,14 @@ sealed partial class EditorWindow
         PlayButton.Content = playing ? "\uE769" : "\uE768";
     }
 
+    void Compressor_Click(object sender, RoutedEventArgs e)
+    {
+        if (reel == null) return;
+        Stand();
+        Paper.Commit();
+        new CompressorWindow(Doc.Snapshot(), reel) { Owner = this }.ShowDialog();
+    }
+
     void Play_Click(object sender, RoutedEventArgs e)
     {
         if (player == null) return;
@@ -225,7 +233,7 @@ sealed partial class EditorWindow
         HintStatus.Text = T("Saved");
         if (ProjectFile.Is(file)) path = file;
         // A GIF has no sound and few pictures, and a video saved beside an open project leaves that project as it was. Closing still asks then.
-        else if (path != null || Path.GetExtension(file).Equals(".gif", StringComparison.OrdinalIgnoreCase)) return false;
+        else if (reel?.Lossless == true || path != null || Path.GetExtension(file).Equals(".gif", StringComparison.OrdinalIgnoreCase)) return false;
         if (path != null) Doc.KeepsHidden = Hidden(path);
         kept = true;
         Doc.MarkSaved();

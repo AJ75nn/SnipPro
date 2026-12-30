@@ -8,8 +8,9 @@ namespace SnipPro;
 /// <summary>Reads the frames of a video as pictures. Going forward is fast; going back starts again at the key frame before. For one thread at a time.</summary>
 sealed class VideoReader : IDisposable
 {
-    readonly IMFSourceReader reader;
-    readonly int stride;
+    readonly IMFSourceReader reader = null!;
+    readonly LosslessReader? lossless;
+    readonly int stride, frameHeight;
     /// <summary>The frame that shows, and the one that takes its place.</summary>
     (IMFSample Sample, double Time)? current, next;
     BitmapSource? picture;
@@ -26,6 +27,12 @@ sealed class VideoReader : IDisposable
     /// <exception cref="InvalidDataException">It is damaged or empty.</exception>
     public VideoReader(string path)
     {
+        if (Path.GetExtension(path) == LosslessWriter.Extension)
+        {
+            lossless = new LosslessReader(path);
+            (Width, Height, Length) = (lossless.Width, lossless.Height, lossless.Length);
+            return;
+        }
         Mf.Start();
         var switches = Mf.Switches(Mf.Converts);
         Mf.MFCreateSourceReaderFromURL(path, switches, out reader);
@@ -35,8 +42,8 @@ sealed class VideoReader : IDisposable
         wanted.SetGUID(Mf.MajorType, Mf.Video);
         wanted.SetGUID(Mf.Subtype, Mf.Rgb32);
         reader.SetCurrentMediaType(Mf.VideoStream, 0, wanted);
-        (Width, Height, stride) = Shape();
-        if (Width is < 1 or > PaintDocument.MaxSide || Height is < 1 or > PaintDocument.MaxSide || Math.Abs((long)stride) < Width * 4L || Math.Abs((long)stride) * Height > int.MaxValue) throw Damaged();
+        (Width, Height, stride, frameHeight) = Shape();
+        if (Width is < 1 or > PaintDocument.MaxSide || Height is < 1 or > PaintDocument.MaxSide || Math.Abs((long)stride) < Width * 4L || Math.Abs((long)stride) * frameHeight > int.MaxValue) throw Damaged();
         reader.GetPresentationAttribute(Mf.WholeFile, Mf.Duration, out var length);
         Mf.Free(wanted);
         Mf.Free(switches);
@@ -53,21 +60,36 @@ sealed class VideoReader : IDisposable
     static InvalidDataException Damaged() => new(T("The video is damaged."));
 
     /// <summary>The size of the frames and the bytes from one row to the next, which are negative when the bottom row comes first.</summary>
-    (int Width, int Height, int Stride) Shape()
+    (int Width, int Height, int Stride, int FrameHeight) Shape()
     {
         reader.GetCurrentMediaType(Mf.VideoStream, out var type);
         type.GetUINT64(Mf.FrameSize, out long size);
         int width = (int)(size >> 32), row = type.GetUINT32(Mf.Stride, out int s) == 0 ? s : width * 4;
+        // HEVC can store 1088 rows for a 1080-line picture. Respect the display area, not the padding.
+        int height = (int)size;
+        if (reader.GetNativeMediaType(Mf.VideoStream, 0, out var native) == 0)
+        {
+            // The RGB conversion can drop MF_MT_MINIMUM_DISPLAY_APERTURE. Read it from the compressed stream.
+            var key = new Guid("d7388766-18fe-48c6-a177-ee894867c8c4");
+            var area = new byte[16];
+            if (native.GetBlob(key, area, area.Length, out int used) == 0 && used == area.Length && BitConverter.ToInt64(area) == 0)
+            {
+                int w = BitConverter.ToInt32(area, 8), h = BitConverter.ToInt32(area, 12);
+                if (w > 0 && h > 0 && w <= width && h <= height) (width, height) = (w, h);
+            }
+            Mf.Free(native);
+        }
         Mf.Free(type);
-        return (width, (int)size, row);
+        return (width, height, row, (int)size);
     }
 
     /// <summary>The time from which the last frame that was asked for shows.</summary>
-    public double Time => current?.Time ?? 0;
+    public double Time => lossless?.Time ?? current?.Time ?? 0;
 
     /// <summary>The frame that shows at a time. Before the first and after the last one it is the nearest.</summary>
     public BitmapSource FrameAt(double time)
     {
+        if (lossless != null) return lossless.FrameAt(time);
         Move(time);
         return picture ??= Picture(current!.Value.Sample);
     }
@@ -102,7 +124,7 @@ sealed class VideoReader : IDisposable
             reader.ReadSample(Mf.VideoStream, 0, out _, out int flags, out long time, out var sample);
             ended = (flags & Mf.EndOfStream) != 0;
             // After an error every further read gives the same error, without an end.
-            if ((flags & Mf.Broken) != 0 || (flags & Mf.TypeChanged) != 0 && Shape() != (Width, Height, stride))
+            if ((flags & Mf.Broken) != 0 || (flags & Mf.TypeChanged) != 0 && Shape() != (Width, Height, stride, frameHeight))
             {
                 Mf.Free(sample);
                 throw Damaged();
@@ -120,13 +142,13 @@ sealed class VideoReader : IDisposable
         try
         {
             // A file can promise more than a frame holds. Reading on would take whatever lies behind it in memory.
-            if (length < Math.Abs(stride) * Height) throw Damaged();
+            if (length < Math.Abs(stride) * frameHeight) throw Damaged();
             BitmapSource bitmap;
             if (stride > 0) bitmap = BitmapSource.Create(Width, Height, 96, 96, PixelFormats.Bgr32, null, data, stride * Height, stride);
             else
             {
                 var rows = new byte[-stride * Height];
-                for (int y = 0; y < Height; y++) Marshal.Copy(data + (Height - 1 - y) * -stride, rows, y * -stride, -stride);
+                for (int y = 0; y < Height; y++) Marshal.Copy(data + (frameHeight - 1 - y) * -stride, rows, y * -stride, -stride);
                 bitmap = BitmapSource.Create(Width, Height, 96, 96, PixelFormats.Bgr32, null, rows, -stride);
             }
             bitmap.Freeze();
@@ -141,6 +163,7 @@ sealed class VideoReader : IDisposable
 
     public void Dispose()
     {
+        if (lossless != null) { lossless.Dispose(); return; }
         Mf.Free(current?.Sample);
         Mf.Free(next?.Sample);
         (current, next) = (null, null);
@@ -152,7 +175,8 @@ sealed class VideoReader : IDisposable
 sealed class VideoWriter : IDisposable
 {
     readonly IMFSinkWriter writer;
-    readonly int width, height, video, audio = -1;
+    readonly int width, height;
+    int video, audio = -1;
 
     /// <param name="like">A video whose frames are taken over as they are. Null encodes pictures.</param>
     VideoWriter(string path, int width, int height, int fps, int bitrate, bool sound, IMFMediaType? like, bool hardware)
@@ -161,8 +185,17 @@ sealed class VideoWriter : IDisposable
         (this.width, this.height) = (width, height);
         // Without the second switch it would wait whenever sound and picture are not handed over in step.
         var switches = hardware ? Mf.Switches(Mf.Hardware, Mf.Unhurried) : Mf.Switches(Mf.Unhurried);
-        Mf.MFCreateSinkWriterFromURL(path, 0, switches, out writer);
-        Mf.Free(switches);
+        try { Mf.MFCreateSinkWriterFromURL(path, 0, switches, out writer); }
+        finally { Mf.Free(switches); }
+        try
+        {
+            Configure(like, bitrate, sound, fps);
+        }
+        catch { Mf.Free(writer); throw; }
+    }
+
+    void Configure(IMFMediaType? like, int bitrate, bool sound, int fps)
+    {
         if (like != null)
         {
             writer.AddStream(like, out video);
@@ -219,11 +252,14 @@ sealed class VideoWriter : IDisposable
         }
     }
 
+    internal static VideoWriter Encode(string path, int width, int height, int fps, int bitrate, bool sound, bool hardware) =>
+        new(path, width, height, fps, bitrate, sound, null, hardware);
+
     /// <summary>A video that is encoded from pictures. Both sides have to be even.</summary>
     public static VideoWriter Create(string path, int width, int height, int fps, int bitrate, bool sound)
     {
         // Not every graphics card takes every size. The encoder of Windows then does it.
-        try { return new VideoWriter(path, width, height, fps, bitrate, sound, null, hardware: true); }
+        try { return new VideoWriter(path, width, height, fps, bitrate, sound, null, hardware: RecordChoice.Hardware); }
         catch (COMException) { return new VideoWriter(path, width, height, fps, bitrate, sound, null, hardware: false); }
     }
 

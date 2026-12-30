@@ -223,10 +223,12 @@ static class Imaging
         });
     }
 
+    internal static double SprayRadius(double size) => Math.Max(4, size);
+
     /// <summary>Scatters airbrush dots inside a circle.</summary>
     public static void Spray(WriteableBitmap bmp, Point at, double size, Color color, double opacity)
     {
-        double radius = Math.Max(4, size);
+        double radius = SprayRadius(size);
         int ink = Premultiplied(Color.FromArgb((byte)(opacity * 255), color.R, color.G, color.B));
         var hits = new HashSet<(int, int)>();
         for (int i = 0; i < 6 + radius; i++)

@@ -14,7 +14,8 @@ sealed class Reel : IDisposable
     /// <summary>Loudness is looked up in steps of this many seconds.</summary>
     public const double PeakStep = 0.02;
 
-    sealed record Notes(Click[] Clicks, KeyPress[] Keys);
+    sealed record Notes(Click[] Clicks, KeyPress[] Keys, RecordingPlan? Recording = null);
+    public RecordingPlan? Recording { get; private set; }
 
     readonly string folder;
     float[]? peaks;
@@ -37,6 +38,7 @@ sealed class Reel : IDisposable
     public Click[] Clicks { get; private init; } = [];
     public KeyPress[] Keys { get; private init; } = [];
     /// <summary>It was recorded here. The video itself is silent then, and its sound lies beside it.</summary>
+    public bool Lossless => System.IO.Path.GetExtension(Path) == LosslessWriter.Extension;
     public bool Own => System.IO.Path.GetDirectoryName(Path) == folder;
     /// <summary>The name of the file that was opened, or null for a new recording.</summary>
     public string? Name { get; private init; }
@@ -49,17 +51,21 @@ sealed class Reel : IDisposable
     }
 
     /// <summary>The recording before anything is changed in it. Shortcuts are only noted when the user wants to see them.</summary>
-    public PaintDocument Document() => new(First, new Film(Length, Width, Height, Clicks, Keys) with { ShowClicks = Clicks.Length > 0 && RecordChoice.Clicks, ShowKeys = Keys.Length > 0 });
+    public PaintDocument Document() => new(First, new Film(Length, Width, Height, Clicks, Keys) with { ShowClicks = Clicks.Length > 0 && RecordChoice.Clicks, ShowKeys = Keys.Length > 0, Recording = this.Recording });
 
     /// <summary>A recording that was just finished in its folder.</summary>
-    public static Reel Recorded(string folder, Click[] clicks, KeyPress[] keys)
+    public static Reel Recorded(string folder, Click[] clicks, KeyPress[] keys, RecordingPlan? recording = null)
     {
-        File.WriteAllText(System.IO.Path.Combine(folder, NotesName), JsonSerializer.Serialize(new Notes(clicks, keys), ProjectFile.Plain));
-        return InFolder(folder, clicks, keys, null);
+        File.WriteAllText(System.IO.Path.Combine(folder, NotesName), JsonSerializer.Serialize(new Notes(clicks, keys, recording), ProjectFile.Plain));
+        return InFolder(folder, clicks, keys, null, recording);
     }
 
-    static Reel InFolder(string folder, Click[] clicks, KeyPress[] keys, string? name) =>
-        Make(ProjectFile.VideoTypes.Select(type => System.IO.Path.Combine(folder, VideoStem + type)).FirstOrDefault(File.Exists) ?? throw new InvalidDataException(T("The video is empty.")), folder, () => SoundTrack.Open(System.IO.Path.Combine(folder, SoundName)), () => SoundTrack.Open(System.IO.Path.Combine(folder, VoiceName)), clicks, keys, name);
+    static Reel InFolder(string folder, Click[] clicks, KeyPress[] keys, string? name, RecordingPlan? recording = null)
+    {
+        var reel = Make(ProjectFile.ProjectVideoTypes.Select(type => System.IO.Path.Combine(folder, VideoStem + type)).FirstOrDefault(File.Exists) ?? throw new InvalidDataException(T("The video is empty.")), folder, () => SoundTrack.Open(System.IO.Path.Combine(folder, SoundName)), () => SoundTrack.Open(System.IO.Path.Combine(folder, VoiceName)), clicks, keys, name);
+        reel.Recording = recording;
+        return reel;
+    }
 
     /// <summary>What a crash left of a recording, or null when there is nothing to save.</summary>
     /// <param name="film">The state of the work on it, if there was any.</param>
@@ -70,15 +76,15 @@ sealed class Reel : IDisposable
             // A video that was opened from a file still lies where it was, only its sound is here.
             string source = System.IO.Path.Combine(folder, SourceName);
             if (film != null && File.Exists(source)) return File.ReadAllText(source) is var path && File.Exists(path) ? Make(path, folder, () => SoundTrack.Open(System.IO.Path.Combine(folder, SoundName)), () => null, film.Clicks, film.Keys, System.IO.Path.GetFileName(path)) : null;
-            if (film != null) return InFolder(folder, film.Clicks, film.Keys, null);
+            if (film != null) return InFolder(folder, film.Clicks, film.Keys, null, film.Recording);
             string notes = System.IO.Path.Combine(folder, NotesName);
-            return File.Exists(notes) && JsonSerializer.Deserialize<Notes>(File.ReadAllText(notes), ProjectFile.Plain) is { Clicks: { } clicks, Keys: { } keys } ? InFolder(folder, clicks, keys, null) : null;
+            return File.Exists(notes) && JsonSerializer.Deserialize<Notes>(File.ReadAllText(notes), ProjectFile.Plain) is { Clicks: { } clicks, Keys: { } keys } note ? InFolder(folder, clicks, keys, null, note.Recording) : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or JsonException or System.Runtime.InteropServices.COMException) { return null; }
     }
 
     /// <summary>The files of a project, unpacked into a folder.</summary>
-    public static Reel Project(string folder, Film film, string path) => InFolder(folder, film.Clicks, film.Keys, System.IO.Path.GetFileName(path));
+    public static Reel Project(string folder, Film film, string path) => InFolder(folder, film.Clicks, film.Keys, System.IO.Path.GetFileName(path), film.Recording);
 
     /// <summary>Opens any video that Windows can play. The file itself is only read.</summary>
     /// <exception cref="System.Runtime.InteropServices.COMException">Windows can't read it.</exception>

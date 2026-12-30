@@ -29,6 +29,7 @@ public partial class App : Application
     Forms.NotifyIcon? tray;
     HwndSource? front;
     OverlayWindow? overlay;
+    Launcher? launcher;
     KeyCatcher? keys;
     CardWindow? cards;
     bool busy;
@@ -127,6 +128,7 @@ public partial class App : Application
     {
         var editor = Windows.OfType<EditorWindow>().FirstOrDefault(w => w.IsUntouched) ?? new EditorWindow();
         if (editor.WindowState == WindowState.Minimized) editor.WindowState = WindowState.Normal;
+        launcher?.Close();
         editor.ShowEditor();
         editor.Load(reel, film);
         BringUp(editor);
@@ -207,11 +209,19 @@ public partial class App : Application
         if (hotkey == Shortcut.PrintScreen || more.ContainsValue(Shortcut.PrintScreen) || Windows.OfType<ShortcutDialog>().Any()) keys?.Start(); else keys?.Stop();
     }
 
-    /// <summary>Opens the settings, over an editor or in the middle of the screen. They hold nothing unsaved, so an open window is replaced.</summary>
-    internal void ShowSettings(Window? owner = null)
+    /// <summary>Opens the settings, over an editor or in the middle of the screen. Keep an open draft.</summary>
+    internal void ShowSettings(Window? owner = null, bool recording = false)
     {
-        Windows.OfType<SettingsWindow>().FirstOrDefault()?.Close();
+        if (Windows.OfType<SettingsWindow>().FirstOrDefault() is { } open)
+        {
+            if (recording) open.ShowRecording();
+            open.Show();
+            open.WindowState = WindowState.Normal;
+            open.Activate();
+            return;
+        }
         var settings = new SettingsWindow { Owner = owner, ShowInTaskbar = owner == null, WindowStartupLocation = owner == null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner };
+        if (recording) settings.ShowRecording();
         settings.Show();
         settings.Activate();
     }
@@ -276,29 +286,49 @@ public partial class App : Application
         set { if (value is { } area) Registry.SetValue(Lang.SettingsKey, "LastArea", area.ToString(CultureInfo.InvariantCulture)); }
     }
 
-    /// <param name="action">One of <see cref="MoreKeys"/>, or null for a new snip.</param>
-    internal void ChangeShortcut(Window owner, string? action = null)
+    internal static Shortcut? ShortcutFor(string action) => action == "" ? hotkey : KeysFor(action);
+
+    /// <param name="action">One of <see cref="MoreKeys"/>, or empty for a new snip.</param>
+    internal bool ChooseShortcut(Window owner, string action, Shortcut? current, out Shortcut? value)
     {
-        if (action != null)
+        Shortcut? picked = null;
+        var dialog = new ShortcutDialog(current, key => { picked = key; return true; },
+            action == "" ? null : MoreKeys.First(k => k.Name == action).Text) { Owner = owner };
+        CatchPrintScreen();
+        try
         {
-            var other = new ShortcutDialog(KeysFor(action), keys => UseKeys(keys, action), MoreKeys.First(k => k.Name == action).Text) { Owner = owner };
-            CatchPrintScreen();
-            if (other.ShowDialog() == true)
+            bool accepted = dialog.ShowDialog() == true;
+            value = dialog.Removed ? null : picked;
+            return accepted;
+        }
+        finally { CatchPrintScreen(); }
+    }
+
+    internal void ApplyShortcuts(Dictionary<string, Shortcut?> draft)
+    {
+        var old = draft.Keys.ToDictionary(name => name, ShortcutFor);
+        void Release()
+        {
+            foreach (var name in draft.Keys)
             {
-                if (other.Removed && more.Remove(action)) Native.UnregisterHotKey(0, IdOf(action));
-                Registry.SetValue(Lang.SettingsKey, "Shortcut." + action, KeysFor(action)?.ToString() ?? "");
+                if (name == "") { Native.UnregisterHotKey(0, HotkeyId); hotkey = null; }
+                else if (more.Remove(name)) Native.UnregisterHotKey(0, IdOf(name));
             }
-            CatchPrintScreen();
-            return;
         }
-        var dialog = new ShortcutDialog(hotkey, keys => UseKeys(keys)) { Owner = owner };
-        CatchPrintScreen();
-        if (dialog.ShowDialog() == true)
+        Release();
+        foreach (var (name, keys) in draft)
         {
-            Registry.SetValue(Lang.SettingsKey, "Shortcut", HotkeyName!);
-            ShowKeys();
+            if (keys is not Shortcut key || UseKeys(key, name == "" ? null : name)) continue;
+            Release();
+            foreach (var item in old)
+                if (item.Value is Shortcut previous) UseKeys(previous, item.Key == "" ? null : item.Key);
+            CatchPrintScreen();
+            throw new InvalidOperationException(T("Windows or another program already uses {0}. Choose other keys.", Keys(key.ToString())));
         }
+        foreach (var (name, keys) in draft)
+            Registry.SetValue(Lang.SettingsKey, name == "" ? "Shortcut" : "Shortcut." + name, keys?.ToString() ?? "");
         CatchPrintScreen();
+        ShowKeys();
     }
 
     void CreateTray()
@@ -337,7 +367,7 @@ public partial class App : Application
             ("Open editor", "", () => Current.OpenEditor()), ("Bring back the last card", "", () => Current.cards?.BringBack()), ("Past snips", "", () => Current.ShowPast()),
             ("Unlock the pins", "", () => pins.ForEach(p => p.Lock(false))), ("Close all pins", "", () => pins.ForEach(p => p.Leave())),
             null,
-            ("Settings", "", () => Current.ShowSettings()), ("Exit", "", () => Current.Exit_Click()));
+            ("Start screen", "", () => Current.ShowStart()), ("Settings", "", () => Current.ShowSettings()), ("Exit", "", () => Current.Exit_Click()));
         MenuItem Item(int at) => (MenuItem)menu.Items[at];
         var (first, again, back, unlock, close) = (Item(0), Item(3), Item(5), Item(7), Item(8));
         Item(6).Visibility = PastSnips.On || PastSnips.All.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -384,7 +414,25 @@ public partial class App : Application
     }
 
     /// <summary>Brings up the window that is open, or else the small start screen.</summary>
-    void ShowStart() => BringUp(Windows.OfType<EditorWindow>().LastOrDefault() ?? new EditorWindow(small: true));
+    void ShowStart()
+    {
+        launcher?.Close();
+        var start = Windows.OfType<EditorWindow>().FirstOrDefault(w => w.IsStart) ?? new EditorWindow(small: true);
+        BringUp(start);
+        FloatingTools.Constrain(start);
+    }
+
+    internal void Collapse(EditorWindow start)
+    {
+        var box = Native.Bounds(start);
+        launcher ??= new Launcher(ShowStart);
+        launcher.Closed += (_, _) => launcher = null;
+        launcher.Show();
+        int side = (int)(54 * Native.ScaleAt(box.X, box.Y));
+        Native.Place(launcher, new Int32Rect(box.X, box.Y, side, side));
+        FloatingTools.Constrain(launcher);
+        start.Hide();
+    }
 
     /// <summary>Shows a picture, or a blank canvas, in an unused editor window or a new one. Work in progress is never replaced.</summary>
     internal EditorWindow OpenEditor(PaintDocument? picture = null)
@@ -394,6 +442,7 @@ public partial class App : Application
         editor ??= new EditorWindow();
         // A minimized window has no size that a picture could be fitted into.
         if (editor.WindowState == WindowState.Minimized) editor.WindowState = WindowState.Normal;
+        launcher?.Close();
         editor.ShowEditor();
         if (picture != null) editor.Load(picture);
         BringUp(editor);
@@ -513,10 +562,10 @@ public partial class App : Application
             else OpenEditor(new PaintDocument(page));
         };
         overlay.DelayRequested += (m, seconds) => Capture(m, seconds, hideEditors, record, addTo, goal);
-        overlay.RecordRequested += area =>
+        overlay.RecordRequested += (area, limit) =>
         {
             if (Windows.OfType<RecordingWindow>().Any()) { ShowAgain(); return; }
-            var recording = new RecordingWindow(area, overlay.RecordLimit);
+            var recording = new RecordingWindow(area, limit);
             recording.Closed += (_, _) => ShowAgain();
             recording.Finished += reel => OpenVideo(reel);
             recording.Show();

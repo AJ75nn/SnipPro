@@ -24,4 +24,12 @@
     <EmbeddedResource Include="Languages\*.json" WithCulture="false" LogicalName="SnipPro.Languages.%(Filename)%(Extension)" />
     <InternalsVisibleTo Include="SnipPro.Tests" />
   </ItemGroup>
+  <!-- Local companion, kept separate from the single-file executable. -->
+  <PropertyGroup>
+    <SnipProFFmpeg Condition="'$(SnipProFFmpeg)' == ''">$(MSBuildProjectDirectory)\..\dist\tools\ffmpeg.exe</SnipProFFmpeg>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('$(SnipProFFmpeg)')">
+    <Content Include="$(SnipProFFmpeg)" Link="ffmpeg.exe" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
 </Project>

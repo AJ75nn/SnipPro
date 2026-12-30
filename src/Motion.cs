@@ -24,7 +24,17 @@ static class Motion
     internal static bool? Forced;
 
     /// <summary>False when the user has switched animations off in Windows. Everything is then at its end at once.</summary>
-    public static bool On => Forced ?? SystemParameters.ClientAreaAnimation;
+    static bool? reduced;
+    internal static bool Reduced
+    {
+        get => reduced ??= Microsoft.Win32.Registry.GetValue(Lang.SettingsKey, "ReduceMotion", null) is 1;
+        set
+        {
+            Microsoft.Win32.Registry.SetValue(Lang.SettingsKey, "ReduceMotion", value ? 1 : 0);
+            reduced = value;
+        }
+    }
+    public static bool On => Forced ?? (!Reduced && SystemParameters.ClientAreaAnimation);
 
     /// <summary>Changes a value over time. It starts from what is on screen now unless told otherwise, so it can turn round halfway.</summary>
     /// <param name="done">It may come even after another movement of the same value took over, so it has to look whether it is still wanted.</param>

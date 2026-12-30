@@ -9,7 +9,7 @@ namespace SnipPro;
 
 /// <summary>How a video is saved.</summary>
 /// <param name="Scale">1 keeps the size of the picture.</param>
-sealed record ExportChoice(bool Gif, double Scale, int Fps, int TargetMbps = 0)
+sealed record ExportChoice(bool Gif, double Scale, int Fps, int TargetMbps = 0, int TargetKbps = 0)
 {
     public static readonly ExportChoice Whole = new(false, 1, 30);
     /// <summary>A GIF has no sound and hardly any compression, so a long one would be larger than anyone wants.</summary>
@@ -17,8 +17,11 @@ sealed record ExportChoice(bool Gif, double Scale, int Fps, int TargetMbps = 0)
 
     public int Bitrate(PaintDocument doc)
     {
+        if (TargetKbps > 0) return checked(TargetKbps * 1000);
         if (TargetMbps > 0) return TargetMbps * 1_000_000;
         var (width, height) = SizeOf(doc);
+        if (doc.Film?.Recording is { Kbps: >= 64 and <= 40000 } recording)
+            return (int)Math.Clamp(recording.Kbps * 1000 * Scale * Scale, 64_000, 40_000_000);
         return (int)Math.Clamp((double)width * height * Fps * 0.15, 1_000_000, 40_000_000);
     }
 
@@ -36,21 +39,41 @@ static class FilmExport
     /// <summary>Saves the video. The file only appears once it is complete.</summary>
     /// <param name="done">Is told how much is done, from 0 to 1.</param>
     /// <exception cref="OperationCanceledException">The user has changed their mind.</exception>
-    public static void Save(PaintDocument doc, Reel reel, string path, ExportChoice choice, Action<double>? done = null, CancellationToken stop = default)
+    public static void Save(PaintDocument doc, Reel reel, string path, ExportChoice choice, Action<double>? done = null, CancellationToken stop = default, double? previewSeconds = null, bool overwrite = true)
     {
         doc = doc.Snapshot();
         string fresh = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, $"SnipPro {Path.GetRandomFileName()}{Path.GetExtension(path)}");
         try
         {
             if (choice.Gif) SaveGif(doc, reel, fresh, choice, done, stop);
-            else if (choice == ExportChoice.Whole && IsUnchanged(doc, reel)) SaveAsRecorded(doc.Film!, reel, fresh);
-            else SaveVideo(doc, reel, fresh, choice, done, stop);
-            File.Move(fresh, path, overwrite: true);
+            else if (previewSeconds == null && UsesX264(doc, choice))
+                SaveX264(doc, reel, fresh, choice, done, stop);
+            else if (previewSeconds == null && CanReuse(doc, reel, choice)) SaveAsRecorded(doc.Film!, reel, fresh);
+            else
+            {
+                var (width, height) = choice.SizeOf(doc);
+                var hardware = VideoAcceleration.Select(width, height, choice.Fps, choice.Bitrate(doc), Path.GetExtension(path), stop);
+                try { SaveVideo(doc, reel, fresh, choice, done, stop, hardware, previewSeconds); }
+                catch (Exception e) when (hardware && e is COMException or ArgumentException)
+                {
+                    stop.ThrowIfCancellationRequested();
+                    File.Delete(fresh);
+                    SaveVideo(doc, reel, fresh, choice, done, stop, false, previewSeconds);
+                }
+            }
+            stop.ThrowIfCancellationRequested();
+            File.Move(fresh, path, overwrite);
         }
         finally { File.Delete(fresh); }
     }
 
     /// <summary>Whether the frames can be taken over as they were recorded. The sound may still have another volume.</summary>
+    internal static bool CanReuse(PaintDocument doc, Reel reel, ExportChoice choice)
+    {
+        int fps = doc.Film?.Recording?.Fps ?? 30;
+        return choice == new ExportChoice(false, 1, fps) && IsUnchanged(doc, reel);
+    }
+
     static bool IsUnchanged(PaintDocument doc, Reel reel)
     {
         var film = doc.Film!;
@@ -61,21 +84,53 @@ static class FilmExport
             && doc.Layers.All(l => l.Paper && l is { Visible: true, Opacity: 1 }) && !(film.ShowClicks && film.Clicks.Length > 0) && !(film.ShowKeys && film.Keys.Length > 0);
     }
 
+    internal static bool UsesX264(PaintDocument doc, ExportChoice choice) =>
+        X264.Available && !choice.Gif && choice.TargetMbps == 0 && choice.TargetKbps == 0
+        && doc.Film?.Recording is { Codec: VideoCodec.X264 } p && X264.Valid(p.Crf, p.Preset, p.KeyInterval);
+
+    static void SaveX264(PaintDocument doc, Reel reel, string path, ExportChoice choice, Action<double>? done, CancellationToken stop)
+    {
+        var film = doc.Film!;
+        bool reuse = CanReuse(doc, reel, choice);
+        if (reuse && (!reel.Own || !reel.HasSound)) { File.Copy(reel.Path, path); return; }
+        var (width, height) = choice.SizeOf(doc);
+        var plan = film.Recording!.Value with { Width = width, Height = height, Fps = choice.Fps };
+        // A new path avoids touching the source even when audio muxing is cancelled.
+        string video = reuse ? reel.Path : reel.HasSound ? path + ".video.mp4" : path;
+        try
+        {
+            if (!reuse)
+            {
+                int frames = Math.Max(1, (int)Math.Round(film.Duration * choice.Fps));
+                using var writer = X264.Video(video, plan, stop);
+                foreach (var (pixels, at) in Frames(doc, reel, width, height, frames, choice.Fps, stop))
+                {
+                    writer.Write(pixels);
+                    done?.Invoke((at + 1.0) / frames * (reel.HasSound ? .9 : 1));
+                }
+                writer.Finish();
+            }
+            if (reel.HasSound)
+                X264.AddSound(video, path, new SoundFlow(reel, film, 0), (long)Math.Round(film.Duration * SoundTrack.Rate), stop);
+            done?.Invoke(1);
+        }
+        finally { if (!reuse && reel.HasSound) File.Delete(video); }
+    }
+
     static void SaveAsRecorded(Film film, Reel reel, string path)
     {
         if (!reel.Own || !reel.HasSound) File.Copy(reel.Path, path);
         else VideoWriter.AddSound(reel.Path, path, (long)(film.Length * SoundTrack.Rate), (at, block) => reel.Mix(film, at, block));
     }
 
-    static void SaveVideo(PaintDocument doc, Reel reel, string path, ExportChoice choice, Action<double>? done, CancellationToken stop)
+    static void SaveVideo(PaintDocument doc, Reel reel, string path, ExportChoice choice, Action<double>? done, CancellationToken stop, bool hardware, double? previewSeconds)
     {
         var film = doc.Film!;
         var (width, height) = choice.SizeOf(doc);
-        // Enough for sharp text: about 9 Mbit/s for a 1080p screen.
         int bitrate = choice.Bitrate(doc);
-        using var writer = VideoWriter.Create(path, width, height, choice.Fps, bitrate, reel.HasSound);
+        using var writer = VideoWriter.Encode(path, width, height, choice.Fps, bitrate, reel.HasSound, hardware);
         var flow = new SoundFlow(reel, film, 0);
-        int frames = Math.Max(1, (int)Math.Round(film.Duration * choice.Fps));
+        int frames = Math.Max(1, (int)Math.Round(Math.Min(film.Duration, previewSeconds ?? film.Duration) * choice.Fps));
         foreach (var (pixels, at) in Frames(doc, reel, width, height, frames, choice.Fps, stop))
         {
             writer.Add(pixels, (double)at / choice.Fps, 1.0 / choice.Fps);

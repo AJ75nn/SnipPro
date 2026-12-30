@@ -1,0 +1,78 @@
+<Window x:Class="SnipPro.CompressorWindow" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:SnipPro"
+        Title="{local:T 'Video Compressor'}" Width="834" Height="566" MinWidth="700" MinHeight="450"
+        ShowInTaskbar="False" WindowStartupLocation="CenterOwner" UseLayoutRounding="True">
+  <Window.Resources>
+    <Style x:Key="Panel" TargetType="Border">
+      <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="16"/>
+      <Setter Property="Padding" Value="18,8"/>
+    </Style>
+    <Style x:Key="Line" TargetType="TextBlock" BasedOn="{StaticResource Small}">
+      <Setter Property="TextWrapping" Value="Wrap"/>
+      <Setter Property="Margin" Value="0,2,10,2"/>
+    </Style>
+  </Window.Resources>
+  <DockPanel Margin="18" FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}" Language="{Binding Script, Source={x:Static local:Lang.Current}}">
+    <DockPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
+      <Button x:Name="Back" DockPanel.Dock="Left" Click="Back_Click" Content="{local:T 'Back'}" MinWidth="100"/>
+      <Button x:Name="Compress" DockPanel.Dock="Right" Content="{local:T 'Compress'}" Click="Compress_Click" Style="{DynamicResource AccentButtonStyle}" MinWidth="126"/>
+      <Button x:Name="Preview" DockPanel.Dock="Right" Content="{local:T 'Preview'}" Click="Preview_Click" Margin="0,0,10,0" MinWidth="100"/>
+      <ProgressBar x:Name="Progress" Margin="14,0" Height="6" Maximum="1" Visibility="Hidden"/>
+    </DockPanel>
+    <TextBlock x:Name="Status" DockPanel.Dock="Bottom" Margin="4,10,4,0" TextWrapping="Wrap"/>
+    <Grid>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="4*"/><ColumnDefinition Width="5*"/></Grid.ColumnDefinitions>
+      <Border Style="{StaticResource Panel}" Margin="0,0,10,0">
+        <DockPanel>
+          <TextBlock DockPanel.Dock="Top" Text="{local:T 'Source'}" Style="{StaticResource Heading}" FontSize="18" Margin="0,6,0,10"/>
+          <StackPanel DockPanel.Dock="Bottom" Margin="0,10,0,10">
+            <TextBlock x:Name="OriginalName" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+            <TextBlock x:Name="Original" Margin="0,6" TextWrapping="Wrap" LineHeight="23" FlowDirection="LeftToRight"/>
+            <TextBlock x:Name="Devices" Style="{StaticResource Line}"/>
+          </StackPanel>
+          <Grid Background="#14151C">
+            <Image x:Name="Still" Stretch="Uniform"/>
+            <MediaElement x:Name="Player" LoadedBehavior="Manual" UnloadedBehavior="Close" Visibility="Collapsed" MediaFailed="PlaybackFailed"/>
+          </Grid>
+        </DockPanel>
+      </Border>
+      <Border Grid.Column="1" Style="{StaticResource Panel}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel x:Name="Fields">
+            <TextBlock Text="{local:T 'Output'}" Style="{StaticResource Heading}" FontSize="18" Margin="0,6,0,10"/>
+            <TextBox x:Name="OutputName" AutomationProperties.Name="{local:T 'Rename'}" MaxLength="200" FlowDirection="LeftToRight"/>
+            <DockPanel Margin="0,14,0,0">
+              <TextBlock DockPanel.Dock="Right" Text="MB" Margin="6,0,0,0" VerticalAlignment="Center"/>
+              <TextBox x:Name="Target" DockPanel.Dock="Right" Width="106" AutomationProperties.Name="{local:T 'Size'}" FlowDirection="LeftToRight"/>
+              <StackPanel>
+                <TextBlock Text="{local:T 'Size'}" Style="{StaticResource Line}"/>
+                <TextBlock x:Name="Reduction" FlowDirection="LeftToRight" FontWeight="SemiBold"/>
+              </StackPanel>
+            </DockPanel>
+            <Slider x:Name="Budget" Margin="0,5,0,8" AutomationProperties.Name="{local:T 'Size'}" FlowDirection="LeftToRight"/>
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="1.15*"/></Grid.ColumnDefinitions>
+              <Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition Height="44"/><RowDefinition Height="44"/><RowDefinition Height="38"/></Grid.RowDefinitions>
+              <TextBlock Text="{local:T 'Format'}" Style="{StaticResource Line}"/>
+              <ComboBox x:Name="Format" Grid.Column="1" VerticalAlignment="Center" AutomationProperties.Name="{local:T 'Format'}"/>
+              <TextBlock Grid.Row="1" Text="{local:T 'Resolution'}" Style="{StaticResource Line}"/>
+              <ComboBox x:Name="Resolution" Grid.Column="1" Grid.Row="1" VerticalAlignment="Center" AutomationProperties.Name="{local:T 'Resolution'}"/>
+              <TextBlock Grid.Row="2" Text="{local:T 'Video bitrate'}" Style="{StaticResource Line}"/>
+              <DockPanel Grid.Column="1" Grid.Row="2" VerticalAlignment="Center">
+                <TextBlock DockPanel.Dock="Right" Text="kb/s" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                <TextBox x:Name="Rate" FlowDirection="LeftToRight" AutomationProperties.Name="{local:T 'Video bitrate'}"/>
+              </DockPanel>
+              <TextBlock Grid.Row="3" Text="{local:T 'Duration'}" Style="{StaticResource Line}"/>
+              <TextBlock x:Name="Length" Grid.Row="3" Grid.Column="1" VerticalAlignment="Center" FlowDirection="LeftToRight"/>
+            </Grid>
+            <TextBlock x:Name="Estimate" TextWrapping="Wrap" Margin="0,6"/>
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+    </Grid>
+  </DockPanel>
+</Window>

@@ -33,6 +33,17 @@ static partial class Tests
         // The user's own settings, past snips and unsaved work stay out of it.
         string own = $@"Software\SnipPro self-check {Environment.ProcessId}", folder = Directory.CreateTempSubdirectory("SnipPro").FullName;
         (Lang.SettingsKey, ImageActions.TempFolder, PastSnips.Folder) = (@"HKEY_CURRENT_USER\" + own, Path.Combine(folder, "temp"), Path.Combine(folder, "past"));
+        if (only is ["live workflow"])
+        {
+            try { LiveWorkflow(); }
+            finally
+            {
+                Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(own, false);
+                try { Directory.Delete(folder, true); } catch (IOException) { }
+            }
+            Console.WriteLine($"{checks} live checks, {failures} failed");
+            return failures == 0 ? 0 : 1;
+        }
         // A plain Application: SnipPro's own App would register the hotkey and tray icon.
         var app = new Application { ThemeMode = ThemeMode.Light, ShutdownMode = ShutdownMode.OnExplicitShutdown, Resources = new ResourceDictionary { Source = new Uri("/SnipPro;component/Styles.xaml", UriKind.Relative) } };
         // Whoever sits here must not be disturbed, and a message would wait for a click forever.
@@ -46,12 +57,16 @@ static partial class Tests
             ("boxes", Boxes), ("unsaved", Unsaved), ("replacing", Replacing), ("toolbars", Toolbars), ("fill", Fill), ("eraser", Eraser), ("marks", Marks), ("shapes", AllShapes),
             ("undo", UndoRedo), ("picture", WholePicture), ("turning", Turning), ("layers", Layers), ("filling", Filling), ("canvas", CanvasPieces), ("elements", Elements),
             ("together", Together), ("groups", Groups), ("order", Order), ("snapping", Snapping), ("guides", Guides), ("panel", Panel), ("start screen", StartScreen), ("snip bar", SnipBar), ("last area", LastArea), ("angles", Angles), ("breaks", LineBreaks), ("areas", Areas), ("edges", CanvasEdges), ("pasting", Pasting), ("instant", Instant), ("handling", Handling), ("numbers", Numbers), ("collage", Collage), ("files", Files), ("projects", Projects), ("overlay", Overlay), ("overlay drawings", OverlayDrawings), ("pieces", Pieces), ("cards", Cards), ("card time", CardTime), ("handed out", HandedOut), ("settings", Settings), ("pins", Pins), ("redact", Redact),
-            ("films", Films), ("film document", FilmDocument), ("timeline", TimelineMouse), ("video files", VideoFiles), ("video lengths", VideoLengths), ("sound tracks", SoundTracks), ("video projects", VideoProjects), ("recovery", Recovering), ("noted keys", NotedKeys), ("video window", VideoWindow), ("past snips", Past), ("links", Links), ("exact", Exact),
+            ("films", Films), ("film document", FilmDocument), ("timeline", TimelineMouse), ("compression", Compression), ("x264", X264Workflow), ("lossless", Lossless), ("video files", VideoFiles), ("video lengths", VideoLengths), ("sound tracks", SoundTracks), ("video projects", VideoProjects), ("recovery", Recovering), ("noted keys", NotedKeys), ("video window", VideoWindow), ("past snips", Past), ("links", Links), ("exact", Exact),
             ("stitching", Stitching), ("ocr", Ocr), ("recording", Recording), ("print key", PrintKey), ("shortcut", ChosenKeys), ("messages", Messages), ("colors", PickedColors), ("tray", Tray), ("translations", Translations), ("store package", StorePackage), ("every text", EveryText), ("languages", Languages), ("fonts", ReadableFonts), ("right to left", RightToLeft),
         })
             try { if (only == null || only.Contains(name)) test(); }
             catch (Exception e) { failures++; Console.WriteLine($"FAILED: {name}: {e.GetType().Name} {e.Message}\n{string.Join("\n", (e.StackTrace ?? "").Split('\n').Where(l => l.Contains("SnipPro")))}"); }
 
+        if (only is ["size probe"]) SizeProbe();
+        if (only is ["codec lab"]) CodecLab();
+        if (only is ["record presets"]) RecordPresets();
+        if (only is ["encoder probe"]) EncoderProbe();
         if (shots != null)
         {
             Shoot(shots, "light");
@@ -75,6 +90,9 @@ static partial class Tests
 
     static void Toolbars()
     {
+        var small = new Rect(0, 0, 1152, 648);
+        var pair = OverlayWindow.PlaceBars(new Rect(200, 60, 500, 420), small, new Size(72, 510), new Size(738, 72), 15);
+        Check(small.Contains(pair.Tools) && small.Contains(pair.Actions) && !pair.Tools.IntersectsWith(pair.Actions), "tall palette stays visible next to the action row");
         var monitor = new Rect(1920, 0, 1920, 1080);
         var (tools, actions) = (new Size(46, 314), new Size(380, 46));
         foreach (var sel in new[]
@@ -1154,6 +1172,14 @@ static partial class Tests
         Same(Shown(), "PhotoButton ModeButton DelayButton EditButton StartText", "the start screen");
         Same((start.Title, start.IsUntouched, start.ResizeMode), ("SnipPro", true, ResizeMode.CanMinimize), "it has no picture to name");
         Check(((TextBlock)start.FindName("StartText")).Text != "", "it says how to snip");
+        double compact = start.Width;
+        for (int n = 0; n < 3; n++)
+        {
+            Press(start.VideoButton);
+            Check(start.ActionLabel.Text == "Record" && start.VideoButton.IsChecked == true && start.Sources.Visibility == Visibility.Visible && start.Width > compact, "video mode exposes sources without starting");
+            Press(start.PhotoButton);
+            Check(start.ActionLabel.Text == "Capture" && start.PhotoButton.IsChecked == true && start.Sources.Visibility == Visibility.Collapsed && start.Width == compact, "compact capture mode");
+        }
         Press((ButtonBase)start.FindName("EditButton"));
         const string whole = "PhotoButton ModeButton DelayButton AddButton EditCommands StatusPart ToolsPart SidePart PaperPart";
         Same(Shown(), whole, "Edit Mode brings up the rest");
@@ -1197,7 +1223,13 @@ static partial class Tests
         Same(overlay.RecordLimit, null, "recording defaults to manual stop");
         ((ComboBox)overlay.FindName("StopAfter")).SelectedIndex = 3;
         Same(overlay.RecordLimit, (TimeSpan?)TimeSpan.FromMinutes(1), "the recording limit uses active time");
-        overlay.RecordRequested += a => area = a;
+        bool closedBeforeRecording = false;
+        overlay.Closed += (_, _) => closedBeforeRecording = true;
+        overlay.RecordRequested += (a, limit) =>
+        {
+            Check(closedBeforeRecording && limit == TimeSpan.FromMinutes(1), "recording carries the limit after the overlay was released");
+            area = a;
+        };
         Press(start);
         Same(area, new Int32Rect(50, 60, 300, 200), "the picked area is recorded");
     }
@@ -1313,7 +1345,7 @@ static partial class Tests
         Int32Rect? recorded = null;
         bool ready = false;
         overlay.Closed += (_, _) => ready = overlay.KeepDesktop;
-        overlay.RecordRequested += r => recorded = r;
+        overlay.RecordRequested += (r, _) => recorded = r;
         ((Button)overlay.FindName("RecordButton")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         Same((recorded, ready), ((Int32Rect?)new Int32Rect(60, 50, 400, 300), true), "recording gets the area and keeps hidden editors away");
     }
@@ -1516,6 +1548,22 @@ static partial class Tests
             Check(editor.ResizeStroke(120) && paper.StrokeSize == initial + 1, $"{tool} grows by one pixel");
             Check(editor.ResizeStroke(-120) && paper.StrokeSize == initial, $"{tool} shrinks by one pixel");
         }
+        paper.Tool = Tool.Brush;
+        paper.StrokeSize = 33;
+        paper.LayoutTransform = new ScaleTransform(2, 2);
+        Same(editor.BrushDiameter, 66.0, "brush footprint follows canvas zoom");
+        paper.Tool = Tool.Airbrush;
+        Same(editor.BrushDiameter, 132.0, "spray size is its radius");
+        var preview = (BrushPreview)editor.FindName("BrushRing");
+        preview.Set(new Point(47, 42), 33);
+        LayOut(preview, new Size(100, 100));
+        var ring = new RenderTargetBitmap(100, 100, 96, 96, PixelFormats.Pbgra32);
+        ring.Render(preview);
+        var pixels = Imaging.Pixels(ring);
+        Check(pixels[42 * 100 + 30] != 0 && pixels[42 * 100 + 63] != 0 &&
+              pixels[25 * 100 + 47] != 0 && pixels[58 * 100 + 47] != 0, "33 px ring is centered at the pointer");
+        Check(!preview.IsHitTestVisible && pixels[42 * 100 + 38] == 0, "ring leaves the artwork visible and clickable");
+        preview.Clear();
         paper.Tool = Tool.Move;
         Check(!editor.ResizeStroke(120), "move keeps normal scrolling");
         editor.Close();
@@ -1560,7 +1608,7 @@ static partial class Tests
         pin.Close();
         foreach (var other in Application.Current.Windows.OfType<PinWindow>().ToList()) other.Close();
         var menu = App.MakeTrayMenu(true);
-        Same(string.Join(", ", Shown(menu)), "New snip, Snip a window, Snip the full screen, Snip the last area, Open editor, Bring back the last card, Settings, Exit", "the menu without pins");
+        Same(string.Join(", ", Shown(menu)), "New snip, Snip a window, Snip the full screen, Snip the last area, Open editor, Bring back the last card, Start screen, Settings, Exit", "the menu without pins");
         MenuItem Item(string text) => menu.Items.OfType<MenuItem>().Single(i => (string)i.Header == text);
         Same((Item("New snip").FontWeight, Item("Snip the last area").IsEnabled, Item("Bring back the last card").IsEnabled), (FontWeights.SemiBold, App.LastArea != null, true), "what a click on the icon does stands out");
     }
@@ -1833,6 +1881,18 @@ static partial class Tests
                     }
                 }
             }
+            var settings = dialogs.OfType<SettingsWindow>().Single();
+            for (int tab = 0; tab < settings.Sections.Items.Count; tab++)
+            {
+                settings.Sections.SelectedIndex = tab;
+                LayOut((FrameworkElement)settings.Content, new Size(settings.Width - 16, settings.Height - 39));
+                Check(settings.SaveButton.ActualWidth >= 100 && settings.CancelButton.ActualWidth >= 100, $"{code} settings tab {tab} actions visible");
+            }
+            var launcher = dialogs.OfType<EditorWindow>().First(w => w.IsStart);
+            Press(launcher.VideoButton);
+            LayOut((FrameworkElement)launcher.Content, new Size(launcher.Width - 16, launcher.Height - 39));
+            Check(launcher.Sources.ActualWidth > 300 && launcher.Primary.ActualWidth == 112, $"{code} video mode fits");
+            Press(launcher.PhotoButton);
             // The longest hints of the status bar, in a window of the usual size.
             LayOut((FrameworkElement)editor.Content, new Size(editor.Width - 16, editor.Height - 39));
             var hint = (TextBlock)editor.FindName("HintStatus");
@@ -2335,7 +2395,50 @@ static partial class Tests
             EditorWindow.View = Aids.All;
             var (settings, editor, cards) = (new SettingsWindow(), new EditorWindow(), new CardWindow());
             T Find<T>(string name) => (T)settings.FindName(name);
-            void Click(CheckBox box) { box.IsChecked = !box.IsChecked; Press(box); }
+            void Click(CheckBox box) { box.IsChecked = !box.IsChecked; Press(box); settings.Apply().GetAwaiter().GetResult(); }
+            Same(settings.Sections.Items.Count, 6, "each settings section has a tab");
+            var cancel = new SettingsWindow();
+            cancel.ShowRecording(new Int32Rect(0, 0, 3840, 2160));
+            Same(cancel.Preset.SelectedIndex, 1, "balanced starts selected");
+            Check(cancel.RecordPreview.Text.Contains("1920 × 1080"), "preview of 4K recording at full HD");
+            cancel.Preset.SelectedIndex = 4;
+            Check(!cancel.Limit.IsEnabled && !cancel.BitRate.IsEnabled && cancel.Encoder.SelectedIndex == 3, "lossless has no scaling or bitrate");
+            cancel.Preset.SelectedIndex = 3;
+            Check(cancel.Limit.IsEnabled && cancel.Speed.SelectedItem is 8 && cancel.RecordPreview.Text.Contains("kB/s"), "tiny preset restores bitrate controls");
+            Press(cancel.MuteSources);
+            Check(cancel.RecordPreview.Text.Contains("8.3 kB/s") && cancel.MuteSources.Visibility == Visibility.Collapsed, "tiny silent MP4 budget");
+            cancel.Preset.SelectedIndex = 0;
+            Check(cancel.Encoder.SelectedIndex == 2 && cancel.Engine.SelectedIndex == 0 && cancel.RecordPreview.Text.Contains("1.5 Mbps"), "AV1 small file");
+            cancel.Preset.SelectedIndex = 5;
+            Check(cancel.RecordPreview.Text.Contains("1280 × 720"), "small recording preview");
+            cancel.CardsBox.IsChecked = false;
+            cancel.LanguageBox.SelectedIndex = 2;
+            Press(cancel.CancelButton);
+            Check(App.LeavesCards && Lang.Choice == null && RecordingProfile.Current == RecordingProfile.Balanced, "cancel discards all tabs");
+            settings.Encoder.SelectedIndex = (int)VideoCodec.X264;
+            Check(settings.X264Options.Visibility == Visibility.Visible && !settings.BitRate.IsEnabled && settings.Crf.SelectedItem is 24, "CRF controls instead of bitrate");
+            settings.Crf.SelectedItem = 21;
+            settings.CpuPreset.SelectedItem = "fast";
+            settings.KeyInterval.SelectedItem = 120;
+            settings.Apply().GetAwaiter().GetResult();
+            Same(RecordingProfile.Current, RecordingProfile.Obs with { Crf = 21, Preset = "fast", KeyInterval = 120 }, "save CRF, speed and GOP");
+            var advanced = new SettingsWindow();
+            Check(advanced.RecordPreview.Text.Contains("CRF 21") && advanced.KeyInterval.SelectedItem is 120 && advanced.CpuPreset.SelectedItem is "fast", "reopen CRF settings");
+            advanced.Close();
+            settings.Preset.SelectedIndex = 2;
+            settings.Speed.SelectedItem = 25;
+            settings.Encoder.SelectedIndex = 1;
+            settings.BitRate.SelectedIndex = Array.IndexOf(RecordingProfile.Rates, 3500);
+            Same(settings.Preset.SelectedIndex, 6, "manual values become custom");
+            settings.Apply().GetAwaiter().GetResult();
+            Same(RecordingProfile.Current, new RecordingProfile(1440, 25, 3500, VideoCodec.Hevc), "record settings saved");
+            var reopened = new SettingsWindow();
+            Same((reopened.Speed.SelectedItem, reopened.Encoder.SelectedIndex), ((object)25, 1), "recording settings restored");
+            reopened.Close();
+            settings.Encoder.SelectedIndex = 0;
+            settings.Preset.SelectedIndex = 1;
+            settings.Apply().GetAwaiter().GetResult();
+            Same(RecordingProfile.Current, RecordingProfile.Balanced, "restore balanced preset");
             object? Kept(string name) => Microsoft.Win32.Registry.GetValue(Lang.SettingsKey, name, null);
             bool closed = false;
             cards.Closed += (_, _) => closed = true;
@@ -2392,6 +2495,8 @@ static partial class Tests
             var list = Find<ComboBox>("LanguageBox");
             Same((list.Items.Count, list.SelectedIndex), (Lang.All.Length + 1, 0), "the language follows Windows at first");
             list.SelectedIndex = 1 + Array.FindIndex(Lang.All, l => l.Code == "de");
+            Check(Lang.Choice == null, "language is a draft");
+            settings.Apply().GetAwaiter().GetResult();
             Wait(50);
             Same((Lang.Current.Code, Kept("Language"), settings.Title), ("de", "de", "Einstellungen"), "another language");
             Same((list.SelectedItem, list.Items[0]), ("Deutsch", "Wie Windows"), "the list follows and keeps its choice");
@@ -2520,6 +2625,9 @@ static partial class Tests
         var start = new EditorWindow(small: true);
         Shot((FrameworkElement)start.Content, new Size(start.Width - 16, start.Height - 39), $"{folder}/start-{theme}.png", (Brush)start.FindResource("SolidBackgroundFillColorBaseBrush"));
 
+        Press(start.VideoButton);
+        Shot((FrameworkElement)start.Content, new Size(start.Width - 16, start.Height - 39), $"{folder}/video-start-{theme}.png", (Brush)start.FindResource("SolidBackgroundFillColorBaseBrush"));
+        Press(start.PhotoButton);
         var words = PaintDocument.Blank(520, 200);
         foreach (var (cover, i) in Enum.GetValues<Cover>().Select((c, i) => (c, i)))
         {
@@ -2549,11 +2657,23 @@ static partial class Tests
         }
         var colors = new ColorPicker(Colors.SeaGreen);
         Shot((FrameworkElement)colors.Content, new Size(340, 380), $"{folder}/colors-{theme}.png", (Brush)colors.FindResource("SolidBackgroundFillColorBaseBrush"));
-        Shot(App.MakeTrayMenu(true), new Size(260, 340), $"{folder}/tray-{theme}.png", Brushes.SteelBlue);
+        Shot(App.MakeTrayMenu(true), new Size(260, 430), $"{folder}/tray-{theme}.png", Brushes.SteelBlue);
 
         var settings = new SettingsWindow();
-        Shot((FrameworkElement)settings.Content, new Size(444, 1180), $"{folder}/settings-{theme}.png", (Brush)settings.FindResource("SolidBackgroundFillColorBaseBrush"));
+        Shot((FrameworkElement)settings.Content, new Size(settings.Width - 16, settings.Height - 39), $"{folder}/settings-{theme}.png", (Brush)settings.FindResource("SolidBackgroundFillColorBaseBrush"));
 
+        settings = new SettingsWindow();
+        settings.ShowRecording(new Int32Rect(0, 0, 3840, 2160));
+        LayOut((FrameworkElement)settings.Content, new Size(settings.Width - 16, settings.Height - 39));
+        Shot((FrameworkElement)settings.Content, new Size(settings.Width - 16, settings.Height - 39), $"{folder}/quality-{theme}.png", (Brush)settings.FindResource("SolidBackgroundFillColorBaseBrush"));
+
+        foreach (var (index, label) in new[] { (3, "tiny"), (4, "lossless") })
+        {
+            var options = new SettingsWindow();
+            options.ShowRecording(new Int32Rect(0, 0, 1458, 1456));
+            options.Preset.SelectedIndex = index;
+            Shot((FrameworkElement)options.Content, new Size(options.Width - 16, options.Height - 39), $"{folder}/{label}-{theme}.png", (Brush)options.FindResource("SolidBackgroundFillColorBaseBrush"));
+        }
         var pin = new PinWindow(paper.Doc);
         LayOut((FrameworkElement)pin.Content, new Size(520, 310));
         // As if the pointer were on it.

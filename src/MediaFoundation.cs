@@ -68,7 +68,7 @@ interface IMFAttributes
     [PreserveSig] int GetUINT64(in Guid key, out long value);
     void Skip7();
     [PreserveSig] int GetGUID(in Guid key, out Guid value);
-    void Skip9(); void Skip10(); void Skip11(); void Skip12(); void Skip13(); void Skip14(); void Skip15(); void Skip16(); void Skip17(); void Skip18();
+    void Skip9(); void Skip10(); void GetAllocatedString(in Guid key, [MarshalAs(UnmanagedType.LPWStr)] out string value, out int length); void Skip12(); [PreserveSig] int GetBlob(in Guid key, [Out, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 2)] byte[] data, int size, out int used); void Skip14(); void Skip15(); void Skip16(); void Skip17(); void Skip18();
     void SetUINT32(in Guid key, int value);
     void SetUINT64(in Guid key, long value);
     void Skip21();
@@ -84,7 +84,7 @@ interface IMFMediaType : IMFAttributes
     [PreserveSig] new int GetUINT64(in Guid key, out long value);
     new void Skip7();
     [PreserveSig] new int GetGUID(in Guid key, out Guid value);
-    new void Skip9(); new void Skip10(); new void Skip11(); new void Skip12(); new void Skip13(); new void Skip14(); new void Skip15(); new void Skip16(); new void Skip17(); new void Skip18();
+    new void Skip9(); new void Skip10(); new void GetAllocatedString(in Guid key, [MarshalAs(UnmanagedType.LPWStr)] out string value, out int length); new void Skip12(); [PreserveSig] new int GetBlob(in Guid key, [Out, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 2)] byte[] data, int size, out int used); new void Skip14(); new void Skip15(); new void Skip16(); new void Skip17(); new void Skip18();
     new void SetUINT32(in Guid key, int value);
     new void SetUINT64(in Guid key, long value);
     new void Skip21();
@@ -100,7 +100,7 @@ interface IMFSample : IMFAttributes
     [PreserveSig] new int GetUINT64(in Guid key, out long value);
     new void Skip7();
     [PreserveSig] new int GetGUID(in Guid key, out Guid value);
-    new void Skip9(); new void Skip10(); new void Skip11(); new void Skip12(); new void Skip13(); new void Skip14(); new void Skip15(); new void Skip16(); new void Skip17(); new void Skip18();
+    new void Skip9(); new void Skip10(); new void GetAllocatedString(in Guid key, [MarshalAs(UnmanagedType.LPWStr)] out string value, out int length); new void Skip12(); [PreserveSig] new int GetBlob(in Guid key, [Out, MarshalAs(UnmanagedType.LPArray, SizeParamIndex = 2)] byte[] data, int size, out int used); new void Skip14(); new void Skip15(); new void Skip16(); new void Skip17(); new void Skip18();
     new void SetUINT32(in Guid key, int value);
     new void SetUINT64(in Guid key, long value);
     new void Skip21();

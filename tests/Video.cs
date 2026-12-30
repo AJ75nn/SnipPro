@@ -209,30 +209,30 @@ static partial class Tests
         doc.Add(new Mark { Tool = Tool.Text, Text = "Hi", Points = [new Point(10, 10)] });
         doc.SetTimes(1, 1, 2);
         var line = new Timeline();
-        // 4 seconds on 824 pixels: 200 for each, after 12 on the left.
-        LayOut(new Grid { Children = { line } }, new Size(826, 300));
+        // 4 seconds on 832 pixels: 200 for each, after 16 on the left.
+        LayOut(new Grid { Children = { line } }, new Size(834, 300));
         line.Load(doc, reel);
-        LayOut((FrameworkElement)line.Parent, new Size(826, 300));
+        LayOut((FrameworkElement)line.Parent, new Size(834, 300));
         double sought = -1;
         int picked = -1;
         line.Sought += s => line.Position = sought = s;
         line.Picked += p => picked = p;
         void Pull(double x, double y, double by, bool free = true) { line.Press(new Point(x, y)); line.MoveTo(new Point(x + by, y), free); line.Release(); }
         string Times() => FormattableString.Invariant($"{doc.Layers[1].From:0.00}-{doc.Layers[1].To:0.00}");
-        line.Press(new Point(412, 40));
+        line.Press(new Point(416, 40));
         line.Release();
         Same(Math.Round(sought, 2), 2.0, "a click goes to that moment");
-        const double bar = 20 + 44 + 24 + 4 + 10;
+        const double bar = 26 + 44 + 24 + 4 + 10;
         Pull(300, bar, 100);
         Same((Times(), picked), ("1.50-2.50", 1), "a bar is moved and picked");
-        Pull(313, bar, -80);
+        Pull(317, bar, -80);
         Same(Times(), "1.10-2.50", "its beginning");
-        Pull(511, bar, 40);
+        Pull(515, bar, 40);
         Same(Times(), "1.10-2.70", "its end");
         Pull(400, bar, 1);
         Same(Times(), "1.10-2.70", "a shaky click changes nothing");
         line.Position = 3;
-        Pull(551, bar, 57, free: false);
+        Pull(555, bar, 57, free: false);
         Same(Times(), "1.10-3.00", "it snaps to the moment that shows");
         Pull(400, bar, 900);
         Same(Times(), "2.10-4.00", "and stops at the end");
@@ -242,17 +242,67 @@ static partial class Tests
         for (int i = 0; i < 6; i++) doc.Undo();
         Same(Times(), "1.00-2.00", "each drag is one step to undo");
 
-        Pull(12, 50, 200);
+        var bounds = new Size(834, 300);
+        Same((line.LeftEdge, line.RightEdge), (16.0, 816.0), "both handles fit exactly outside the uncut frames");
+        line.Press(new Point(8, 50));
+        line.MoveTo(new Point(108, 50));
+        LayOut((FrameworkElement)line.Parent, bounds);
+        Same((line.LeftEdge, line.RightEdge, line.HeadX), (116.0, 816.0, 116.0), "left grip follows the pointer and the right edge stays fixed during a drag");
+        line.MoveTo(new Point(208, 50));
+        line.Release();
+        LayOut((FrameworkElement)line.Parent, bounds);
         Same((doc.Film!.Parts.Single(), Math.Round(sought, 2)), (new Part(1, 4), 0.0), "the beginning is trimmed, and its frame shows");
-        LayOut((FrameworkElement)line.Parent, new Size(826, 300));
-        // Three seconds now fill the space.
-        Pull(811, 50, -266.5);
+        Same((line.LeftEdge, line.RightEdge), (216.0, 816.0), "left grip stays where released");
+        Pull(824, 50, -200);
+        LayOut((FrameworkElement)line.Parent, bounds);
+        Same((line.LeftEdge, line.RightEdge), (216.0, 616.0), "right grip moves independently");
         Same(Math.Round(doc.Film.Parts.Single().To, 1), 3.0, "the end is trimmed");
+        Pull(416, 40, 0);
+        Same(sought, 1.0, "seeking subtracts the trimmed start");
+        Pull(208, 50, -200);
+        Pull(624, 50, 200);
+        Same((line.LeftEdge, line.RightEdge), (16.0, 816.0), "both handles can restore the source");
+        doc.Undo();
+        Same((line.LeftEdge, line.RightEdge), (16.0, 616.0), "undo restores only the moved edge");
+        doc.SetFilm(doc.Film with { Parts = [new Part(0, 4, 2)] });
+        LayOut((FrameworkElement)line.Parent, bounds);
+        Pull(8, 60, 200);
+        Same((line.LeftEdge, line.RightEdge, doc.Film.Parts[0].From), (216.0, 816.0, 1.0), "double speed still follows the pointer");
         doc.SetFilm(doc.Film with { Parts = [new Part(0, 1), new Part(3, 4)] });
         doc.SetTimes(1, 0.5, 3.5);
-        LayOut((FrameworkElement)line.Parent, new Size(826, 300));
-        Pull(412, bar, 40);
+        LayOut((FrameworkElement)line.Parent, new Size(834, 300));
+        Pull(300, bar, (line.Edges(0).End - line.Edges(0).Start) / 10);
         Same(Times(), "0.60-3.60", "over a cut a bar moves in the time of the finished video");
+        var split = reel.Document().Film!.Split(2)!;
+        doc.SetFilm(split);
+        LayOut((FrameworkElement)line.Parent, bounds);
+        var left = line.Edges(0);
+        var right = line.Edges(1);
+        Check(right.Start - left.End > 32, "a separate pair of grips fits at the cut");
+        double[] Edges() => [line.Edges(0).Start, line.Edges(0).End, line.Edges(1).Start, line.Edges(1).End];
+        foreach (int edge in new[] { 1, 2, 0, 3 })
+        {
+            var expected = Edges();
+            double by = edge % 2 == 0 ? 45 : -45;
+            Pull(expected[edge] + (by > 0 ? -8 : 8), 54, by);
+            LayOut((FrameworkElement)line.Parent, bounds);
+            expected[edge] += by;
+            Check(Edges().Zip(expected).All(pair => Math.Abs(pair.First - pair.Second) < 0.001), $"grip {edge} moves alone");
+        }
+        Check(doc.Film.Parts[0].To < 2 && doc.Film.Parts[1].From > 2, "each side of a split has its own cut");
+        for (int i = 0; i < 4; i++) doc.Undo();
+        Same((line.Edges(0), line.Edges(1)), (left, right), "undo restores all four grips");
+        var three = split.Split(3)!;
+        doc.SetFilm(three.With(1, three.Parts[1] with { Speed = 1.5 }));
+        LayOut((FrameworkElement)line.Parent, bounds);
+        var outer = (line.Edges(0), line.Edges(2));
+        var middle = line.Edges(1);
+        Pull(middle.Start - 8, 60, 25);
+        Pull(middle.End + 8, 60, -35);
+        LayOut((FrameworkElement)line.Parent, bounds);
+        Same((line.Edges(0), line.Edges(2)), outer, "trimming the middle segment leaves both neighbours in place");
+        Check(Math.Abs(line.Edges(1).Start - middle.Start - 25) < 0.001 && Math.Abs(line.Edges(1).End - middle.End + 35) < 0.001,
+            "the middle segment has two independent handles at 1.5x speed");
         line.Load(null, null);
     });
 
@@ -261,6 +311,7 @@ static partial class Tests
     static void VideoFiles() => InFolder(folder =>
     {
         string clip = Clip(folder);
+        Console.WriteLine("H.264 hardware MFTs: " + string.Join(", ", VideoAcceleration.Encoders));
         using (var reader = new VideoReader(clip))
         {
             Same((reader.Width, reader.Height, Math.Round(reader.Length, 1)), (ClipWidth, ClipHeight, 4.0), "the size and length of a video");
@@ -301,6 +352,8 @@ static partial class Tests
         Check(((TextBlock)export.FindName("Note")).Text.Length > 0, "MP4 size estimate");
         string compressed = Saved(f => f, export.Choice, name: "compressed.mp4");
         Check(new FileInfo(compressed).Length > 0, "custom bitrate writes a video");
+        var mobile = Saved(f => f, new ExportChoice(false, 1, 30, TargetKbps: 400), name: "mobile.3gp");
+        Same(Heard(mobile), ("1.0 3.0", "1.0 3.0", 4.0), "3GP keeps audio and video in sync");
         string drawn = Saved(f => f, new ExportChoice(false, 0.5, 15), doc =>
         {
             doc.Add(new Mark { Tool = Tool.Shape, Shape = ShapeKind.Rectangle, Color = Colors.Lime, Fill = Colors.Lime, Points = [new Point(200, 100), new Point(300, 160)] });
@@ -438,13 +491,16 @@ static partial class Tests
             var doc = reel.Document();
             doc.ShowFrame(reel.First, 0.5);
             doc.Add(new Mark { Tool = Tool.Text, Text = "Hello", Points = [new Point(20, 20)] });
-            doc.SetFilm(doc.Film! with { Parts = [new Part(0, 1.5), new Part(2, 4, 2, 0.5)], ShowClicks = true, Clicks = [new Click(1, new Point(5, 6))], Keys = [new KeyPress(2, "Ctrl+C")] });
+            doc.SetFilm(doc.Film! with { Recording = RecordingProfile.Presets[0].For(320, 180), Parts = [new Part(0, 1.5), new Part(2, 4, 2, 0.5)], ShowClicks = true, Clicks = [new Click(1, new Point(5, 6))], Keys = [new KeyPress(2, "Ctrl+C")] });
             ProjectFile.Save(doc, project, reel);
         }
         Check(ProjectFile.HoldsVideo(project) && !ProjectFile.HoldsVideo(clip), "a project with a video is known as one");
         var (film, loaded) = ProjectFile.LoadVideo(project);
         using (loaded)
         {
+            var savedSettings = new ExportDialog(film, loaded);
+            Same((savedSettings.Choice.Fps, savedSettings.Choice.Bitrate(film)), (24, 1500000), "trimmed project inherits recording settings");
+            savedSettings.Close();
             Same((film.Film!.Duration, film.Film.Parts[1], film.Film.Clicks[0].At, film.Film.Keys[0].Keys, film.Film.ShowClicks), (2.5, new Part(2, 4, 2, 0.5), new Point(5, 6), "Ctrl+C", true), "the cuts are back");
             Same((film.Layers[1].Name, film.Layers[1].From, film.Layers[1].To), ("Hello", 0.5, 3.5), "so are the drawings with their times");
             Same((FlashesIn(loaded.Path), BeepsIn(loaded.Sound), loaded.Name), ("1.0 3.0", "1.0 3.0", "work.snippro"), "and the recording itself");
@@ -756,9 +812,29 @@ static partial class Tests
         var editor = FilmEditor(reel);
         void Back(FrameworkElement view, Size size, string name) => Shot(view, size, $"{folder}/{name}-{theme}.png", (Brush)editor.FindResource("SolidBackgroundFillColorBaseBrush"));
         Wait(400);
+        LayOut((FrameworkElement)editor.Content, new Size(1280, 820));
+        Press(Tree(editor).OfType<Button>().First(b => Equals(b.Content, "\uE9A6")));
         Back((FrameworkElement)editor.Content, new Size(1280, 820), "video");
+        var compressor = new CompressorWindow(reel.Document(), reel);
+        Back((FrameworkElement)compressor.Content, new Size(818, 527), "compressor");
+        var strip = new Timeline();
+        var trimmed = reel.Document();
+        trimmed.SetFilm(trimmed.Film!.Trim(0, false, 0.65).Trim(0, true, 3.4));
+        strip.Load(trimmed, reel);
+        var holder = new Grid { Children = { strip } };
+        LayOut(holder, new Size(920, 108));
+        Wait(200);
+        Back(holder, new Size(920, 108), "trim");
+        var split = reel.Document().Film!.Split(2)!;
+        trimmed.SetFilm(split);
+        LayOut(holder, new Size(920, 108));
+        Back(holder, new Size(920, 108), "split");
+        trimmed.SetFilm(split.Trim(0, true, 1.65).Trim(1, false, 2.25));
+        Back(holder, new Size(920, 108), "split-trim");
+        strip.Load(null, null);
         var tight = FilmEditor(reel);
         Wait(200);
+        Press(Tree(tight).OfType<Button>().First(b => Equals(b.Content, "\uE9A6")));
         Back((FrameworkElement)tight.Content, new Size(editor.MinWidth - 16, editor.MinHeight - 39), "video-small");
         // Only one of them may look after the recording.
         tight.Load(new PaintDocument(screen));
@@ -775,7 +851,7 @@ static partial class Tests
         overlay.Nudge(new Vector(160, 52), size: true);
         Shot((FrameworkElement)overlay.Content, new Size(1280, 720), $"{folder}/loupe-{theme}.png", Brushes.Black);
         var bar = new RecordingWindow(new Int32Rect(0, 0, 200, 200));
-        Shot((FrameworkElement)bar.Content, new Size(260, 56), $"{folder}/recording-{theme}.png", bar.Background);
+        Shot((FrameworkElement)bar.Content, new Size(540, 50), $"{folder}/recording-{theme}.png", bar.Background);
     }
 
     // ---- What else is new in 1.4 --------------------------------------------------------------------------------

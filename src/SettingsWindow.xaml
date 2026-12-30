@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:SnipPro"
-        Title="{local:T 'Settings'}" Width="460" SizeToContent="Height" ResizeMode="NoResize" UseLayoutRounding="True">
+        Title="{local:T 'Settings'}" Width="860" Height="568" MinWidth="640" MinHeight="380" UseLayoutRounding="True">
   <Window.Resources>
     <Style x:Key="Part" TargetType="Border">
       <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/>
@@ -16,22 +16,35 @@
     </Style>
   </Window.Resources>
   <!-- A new setting goes into the part it belongs to, or gets a heading and a part of its own. -->
-  <ScrollViewer VerticalScrollBarVisibility="Auto" Foreground="{DynamicResource TextFillColorPrimaryBrush}" FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}" Language="{Binding Script, Source={x:Static local:Lang.Current}}">
-    <StackPanel Margin="20,2,20,20">
-      <TextBlock Text="{local:T 'General'}" Style="{StaticResource Heading}"/>
+  <DockPanel Margin="18" FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}" Language="{Binding Script, Source={x:Static local:Lang.Current}}">
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" DockPanel.Dock="Bottom" Margin="0,15,0,0">
+      <Button x:Name="CancelButton" MinWidth="108" Content="{local:T 'Cancel'}" Click="Cancel_Click"/>
+      <Button x:Name="SaveButton" MinWidth="108" Margin="10,0,0,0" Content="{local:T 'Save'}" Click="Save_Click" Style="{DynamicResource AccentButtonStyle}" IsDefault="True"/>
+    </StackPanel>
+    <TabControl x:Name="Sections" TabStripPlacement="Left">
+      <TabItem Header="{local:T 'General'}" Padding="14,11">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="10,4">
+          <StackPanel>
+            <TextBlock Text="{local:T 'General'}" Style="{StaticResource Heading}" Margin="0,0,0,12" FontSize="20"/>
       <Border Style="{StaticResource Part}">
         <StackPanel>
           <DockPanel Style="{StaticResource Row}">
-            <ComboBox x:Name="LanguageBox" DockPanel.Dock="Right" MinWidth="190" SelectionChanged="Language_Changed" AutomationProperties.LabeledBy="{Binding ElementName=LanguageLabel}"/>
+            <ComboBox x:Name="LanguageBox" DockPanel.Dock="Right" MinWidth="190" AutomationProperties.LabeledBy="{Binding ElementName=LanguageLabel}"/>
             <TextBlock x:Name="LanguageLabel" Text="{local:T 'Language'}" VerticalAlignment="Center"/>
           </DockPanel>
-          <CheckBox x:Name="StartBox" Content="{local:T 'Start minimized with Windows'}" Click="Start_Click"/>
+          <CheckBox x:Name="StartBox" IsEnabled="False" Content="{local:T 'Start minimized with Windows'}"/>
           <TextBlock Text="{local:T 'SnipPro then waits in the tray without opening a window, and your shortcut works as soon as it has started.'}" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,2,0,6"/>
-          <CheckBox x:Name="LinkBox" Content="{local:T 'Open SnipPro projects with a double click'}" Click="Link_Click"/>
+          <CheckBox x:Name="ReduceBox" Content="{local:T 'Reduce motion'}"/>
+          <CheckBox x:Name="LinkBox" Content="{local:T 'Open SnipPro projects with a double click'}"/>
         </StackPanel>
       </Border>
-
-      <TextBlock Text="{local:T 'Shortcuts'}" Style="{StaticResource Heading}"/>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem Header="{local:T 'Shortcuts'}" Padding="14,11">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="10,4">
+          <StackPanel>
+            <TextBlock Text="{local:T 'Shortcuts'}" Style="{StaticResource Heading}" Margin="0,0,0,12" FontSize="20"/>
       <Border Style="{StaticResource Part}">
         <StackPanel x:Name="KeyRows">
           <DockPanel Style="{StaticResource Row}">
@@ -40,45 +53,118 @@
           </DockPanel>
         </StackPanel>
       </Border>
-
-      <TextBlock Text="{local:T 'Snips'}" Style="{StaticResource Heading}"/>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem Header="{local:T 'Snips'}" Padding="14,11">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="10,4">
+          <StackPanel>
+            <TextBlock Text="{local:T 'Snips'}" Style="{StaticResource Heading}" Margin="0,0,0,12" FontSize="20"/>
       <Border Style="{StaticResource Part}">
         <StackPanel>
-          <CheckBox x:Name="MagnifierBox" Content="{local:T 'Show the selection magnifier'}" Click="Magnifier_Click"/>
-          <CheckBox x:Name="PointerBox" Content="{local:T 'Show the mouse pointer in snips'}" Click="Pointer_Click"/>
+          <CheckBox x:Name="MagnifierBox" Content="{local:T 'Show the selection magnifier'}"/>
+          <CheckBox x:Name="PointerBox" Content="{local:T 'Show the mouse pointer in snips'}"/>
           <TextBlock Text="{local:T 'It is an element of its own, so the editor can move or delete it.'}" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,2,0,6"/>
           <CheckBox x:Name="CopiesBox" Content="{local:T 'Also save each copied snip as a picture'}" Click="Copies_Click"/>
           <DockPanel x:Name="CopiesRow" Margin="0,2,0,6">
             <Button DockPanel.Dock="Right" Content="{local:T 'Change folder…'}" Click="CopiesFolder_Click" Margin="8,0,0,0"/>
             <TextBlock x:Name="CopiesText" Style="{StaticResource Small}" TextTrimming="CharacterEllipsis" FlowDirection="LeftToRight" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
           </DockPanel>
-          <CheckBox x:Name="PastBox" Content="{local:T 'Keep past snips'}" Click="Past_Click"/>
+          <CheckBox x:Name="PastBox" Content="{local:T 'Keep past snips'}"/>
           <TextBlock Text="{local:T 'They stay on this computer for 30 days, with your drawings still editable. What you covered with the redact tool is not kept. The tray menu shows them.'}" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,2,0,6"/>
           <Button x:Name="ForgetButton" Content="{local:T 'Delete all past snips'}" Click="Forget_Click" Margin="0,0,0,6"/>
         </StackPanel>
       </Border>
-
-      <TextBlock Text="{local:T 'Cards'}" Style="{StaticResource Heading}"/>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem Header="{local:T 'Cards'}" Padding="14,11">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="10,4">
+          <StackPanel>
+            <TextBlock Text="{local:T 'Cards'}" Style="{StaticResource Heading}" Margin="0,0,0,12" FontSize="20"/>
       <Border Style="{StaticResource Part}">
         <StackPanel>
-          <CheckBox x:Name="CardsBox" Content="{local:T 'Show a card after each snip'}" Click="Cards_Click"/>
+          <CheckBox x:Name="CardsBox" Content="{local:T 'Show a card after each snip'}"/>
           <TextBlock Text="{local:T 'It fades away after a few seconds, unless you point at it. Copy, save, share or edit the snip there, or drag it into another program.'}" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,2,0,6"/>
         </StackPanel>
       </Border>
-
-      <TextBlock Text="{local:T 'Videos'}" Style="{StaticResource Heading}"/>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem x:Name="VideosTab" Header="{local:T 'Videos'}" Padding="14,11">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="10,4">
+          <StackPanel>
+            <TextBlock Text="{local:T 'Recording settings'}" Style="{StaticResource Heading}" Margin="0,0,0,8" FontSize="20"/>
+            <Border Style="{StaticResource Part}" Margin="0,0,0,10">
+              <StackPanel>
+                <UniformGrid Columns="2">
+                <StackPanel Margin="6,4">
+                  <TextBlock x:Name="PresetLabel" Text="{local:T 'Recording quality'}" Margin="0,0,0,3" TextWrapping="Wrap"/>
+                  <ComboBox x:Name="Preset" HorizontalAlignment="Stretch" AutomationProperties.LabeledBy="{Binding ElementName=PresetLabel}"/>
+                </StackPanel>
+                <StackPanel Margin="6,4">
+                  <TextBlock x:Name="EncoderLabel" Text="{local:T 'Encoder'}" Margin="0,0,0,3" TextWrapping="Wrap"/>
+                  <ComboBox x:Name="Encoder" HorizontalAlignment="Stretch" AutomationProperties.LabeledBy="{Binding ElementName=EncoderLabel}"/>
+                </StackPanel>
+                <StackPanel Margin="6,4">
+                  <TextBlock x:Name="LimitLabel" Text="{local:T 'Resolution'}" Margin="0,0,0,3" TextWrapping="Wrap"/>
+                  <ComboBox x:Name="Limit" HorizontalAlignment="Stretch" AutomationProperties.LabeledBy="{Binding ElementName=LimitLabel}"/>
+                </StackPanel>
+                <StackPanel Margin="6,4">
+                  <TextBlock x:Name="SpeedLabel" Text="{local:T 'Pictures per second'}" Margin="0,0,0,3" TextWrapping="Wrap"/>
+                  <ComboBox x:Name="Speed" HorizontalAlignment="Stretch" AutomationProperties.LabeledBy="{Binding ElementName=SpeedLabel}"/>
+                </StackPanel>
+                </UniformGrid>
+                <UniformGrid x:Name="RateOptions" Columns="2">
+                <StackPanel Margin="6,4">
+                  <TextBlock x:Name="BitRateLabel" Text="{local:T 'Video bitrate'}" Margin="0,0,0,3" TextWrapping="Wrap"/>
+                  <ComboBox x:Name="BitRate" HorizontalAlignment="Stretch" AutomationProperties.LabeledBy="{Binding ElementName=BitRateLabel}"/>
+                </StackPanel>
+                <StackPanel Margin="6,4">
+                  <TextBlock x:Name="EngineLabel" Text="{local:T 'Hardware acceleration'}" Margin="0,0,0,3" TextWrapping="Wrap"/>
+                  <ComboBox x:Name="Engine" HorizontalAlignment="Stretch" AutomationProperties.LabeledBy="{Binding ElementName=EngineLabel}"/>
+                </StackPanel>
+                </UniformGrid>
+                <UniformGrid x:Name="X264Options" Columns="3" Visibility="Collapsed">
+                  <StackPanel Margin="6,4">
+                    <TextBlock x:Name="CrfLabel" Text="CRF" Margin="0,0,0,3"/>
+                    <ComboBox x:Name="Crf" HorizontalAlignment="Stretch" AutomationProperties.LabeledBy="{Binding ElementName=CrfLabel}"/>
+                  </StackPanel>
+                  <StackPanel Margin="6,4">
+                    <TextBlock x:Name="CpuPresetLabel" Text="{local:T 'Encoder preset'}" Margin="0,0,0,3" TextWrapping="Wrap"/>
+                    <ComboBox x:Name="CpuPreset" HorizontalAlignment="Stretch" AutomationProperties.LabeledBy="{Binding ElementName=CpuPresetLabel}"/>
+                  </StackPanel>
+                  <StackPanel Margin="6,4">
+                    <TextBlock x:Name="KeyIntervalLabel" Text="{local:T 'Keyframe interval (frames)'}" Margin="0,0,0,3" TextWrapping="Wrap"/>
+                    <ComboBox x:Name="KeyInterval" HorizontalAlignment="Stretch" IsTextSearchEnabled="True" VirtualizingPanel.IsVirtualizing="True" AutomationProperties.LabeledBy="{Binding ElementName=KeyIntervalLabel}"/>
+                  </StackPanel>
+                </UniformGrid>
+                <DockPanel Margin="6,0">
+                  <Button DockPanel.Dock="Right" x:Name="MuteSources" Margin="8,6,0,0" Click="MuteSources_Click" Content="{local:T 'Turn off audio'}"/>
+                  <TextBlock x:Name="QualityNote" TextWrapping="Wrap" Margin="0,6,0,0" FontSize="12" VerticalAlignment="Center"/>
+                </DockPanel>
+                <TextBlock x:Name="RecordPreview" FontWeight="SemiBold" Margin="6,9,6,5" TextWrapping="Wrap" FlowDirection="LeftToRight" TextAlignment="Center"/>
+              </StackPanel>
+            </Border>
       <Border Style="{StaticResource Part}">
-        <StackPanel x:Name="VideoBoxes" ButtonBase.Click="Video_Click">
-          <CheckBox Content="{local:T 'Record the sound of the computer'}" Tag="Sound"/>
-          <CheckBox Content="{local:T 'Record the microphone'}" Tag="Microphone"/>
-          <CheckBox Content="{local:T 'Show clicks'}" Tag="Clicks"/>
-          <CheckBox Content="{local:T 'Show shortcuts, but never what you type'}" Tag="Keys"/>
-        </StackPanel>
+        <UniformGrid x:Name="VideoBoxes" Columns="2">
+          <CheckBox Tag="Camera" Margin="0,2,8,2"><TextBlock Text="{local:T 'Webcam'}" TextWrapping="Wrap"/></CheckBox>
+          <CheckBox Tag="Hardware" Margin="0,2,8,2"><TextBlock Text="{local:T 'Hardware acceleration for export'}" TextWrapping="Wrap"/></CheckBox>
+          <CheckBox Tag="Sound" Margin="0,2,8,2"><TextBlock Text="{local:T 'Record the sound of the computer'}" TextWrapping="Wrap"/></CheckBox>
+          <CheckBox Tag="Microphone" Margin="0,2,8,2"><TextBlock Text="{local:T 'Record the microphone'}" TextWrapping="Wrap"/></CheckBox>
+          <CheckBox Tag="Clicks" Margin="0,2,8,2"><TextBlock Text="{local:T 'Show clicks'}" TextWrapping="Wrap"/></CheckBox>
+          <CheckBox Tag="Keys" Margin="0,2,8,2"><TextBlock Text="{local:T 'Show shortcuts, but never what you type'}" TextWrapping="Wrap"/></CheckBox>
+        </UniformGrid>
       </Border>
-
-      <TextBlock Text="{local:T 'Rulers, guides and snapping'}" Style="{StaticResource Heading}"/>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem Header="{local:T 'Rulers, guides and snapping'}" Padding="14,11">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="10,4">
+          <StackPanel>
+            <TextBlock Text="{local:T 'Rulers, guides and snapping'}" Style="{StaticResource Heading}" Margin="0,0,0,12" FontSize="20"/>
       <Border Style="{StaticResource Part}">
-        <StackPanel x:Name="ViewBoxes" ButtonBase.Click="View_Click">
+        <StackPanel x:Name="ViewBoxes">
           <CheckBox Content="{local:T 'Rulers'}" Tag="Rulers"/>
           <CheckBox Content="{local:T 'Guides'}" Tag="Guides"/>
           <CheckBox Content="{local:T 'Snap to other elements'}" Tag="SnapToObjects"/>
@@ -86,6 +172,9 @@
           <CheckBox Content="{local:T 'Snap to picture edges'}" Tag="SnapToPicture"/>
         </StackPanel>
       </Border>
-    </StackPanel>
-  </ScrollViewer>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+    </TabControl>
+  </DockPanel>
 </Window>

@@ -17,31 +17,31 @@ using Gdi = System.Drawing;
 
 namespace SnipPro;
 
-/// <summary>Records a screen area to an H.264 .mp4 with the encoder built into Windows. The sound is recorded beside it, see <see cref="SoundCapture"/>.</summary>
+/// <summary>Records a screen area to MP4 or the lossless project stream. The sound is recorded beside it, see <see cref="SoundCapture"/>.</summary>
 /// <param name="time">Runs and stands still for picture, sound and clicks alike.</param>
-sealed class Recorder(Int32Rect area, string path, RecordClock? time = null, TimeSpan? limit = null)
+sealed class Recorder(Int32Rect area, string path, RecordClock? time = null, TimeSpan? limit = null, RecordingProfile? profile = null)
 {
-    const int Fps = 30;
+    internal RecordingPlan Plan { get; } = (profile ?? RecordingProfile.Current).For(area.Width, area.Height);
+    int Fps => Plan.Fps;
     /// <summary>The Windows encoder refuses pictures smaller than this.</summary>
     public const int MinSide = 64;
-    // shortcut: areas over 4096 x 2304 are scaled down because that is the encoder's limit; use HEVC if full size is ever needed.
-    const int MaxWidth = 4096, MaxHeight = 2304;
 
-    // The encoder needs even sizes.
-    readonly int width = area.Width & ~1, height = area.Height & ~1;
+    // Keep odd edges in RGB projects. MP4 4:2:0 needs even sizes.
+    int width => Plan.Codec == VideoCodec.Rgb ? area.Width : area.Width & ~1;
+    int height => Plan.Codec == VideoCodec.Rgb ? area.Height : area.Height & ~1;
     readonly RecordClock clock = time ?? new();
     /// <summary>Frame buffers the encoder is done with. A new one per frame would pile up hundreds of megabytes.</summary>
     readonly ConcurrentBag<byte[]> spare = [];
     volatile bool stopping;
     int frame;
 
+    internal Webcam? Camera { get; set; }
+    internal Func<Task>? BeforeStart { get; set; }
+    internal bool Stopping => stopping;
     public TimeSpan Elapsed => TimeSpan.FromSeconds(clock.Now);
 
-    /// <summary>How much smaller the video is than the area.</summary>
-    double Scale => Math.Min(1, Math.Min((double)MaxWidth / width, (double)MaxHeight / height));
-
     /// <summary>Where a point of the screen is in the video, or null when it is beside it.</summary>
-    public Point? ToVideo(int x, int y) => x >= area.X && y >= area.Y && x < area.X + width && y < area.Y + height ? new Point((x - area.X) * Scale, (y - area.Y) * Scale) : null;
+    public Point? ToVideo(int x, int y) => x >= area.X && y >= area.Y && x < area.X + width && y < area.Y + height ? new Point((x - area.X) * (double)Plan.Width / width, (y - area.Y) * (double)Plan.Height / height) : null;
 
     public void Stop()
     {
@@ -52,14 +52,106 @@ sealed class Recorder(Int32Rect area, string path, RecordClock? time = null, Tim
     /// <summary>Records until <see cref="Stop"/> is called and the file is complete.</summary>
     public async Task Run()
     {
+        if (Plan.Codec == VideoCodec.X264) { await RecordX264(); return; }
+        if (Plan.Codec == VideoCodec.Rgb) { await RecordLossless(); return; }
+        // A registered codec extension may lack a usable encoder or decoder.
+        // Try blank frames through both before the countdown or any screen capture.
+        if (Plan.Codec is VideoCodec.Hevc or VideoCodec.Av1)
+        {
+            string sample = Path.Combine(Path.GetTempPath(), $"SnipPro-{Guid.NewGuid():N}.mp4");
+            try
+            {
+                await Encode(sample, probe: true);
+                if (stopping) return;
+                using var reader = new VideoReader(sample);
+                if (reader.Width != Plan.Width || reader.Height != Plan.Height) throw new NotSupportedException();
+                reader.FrameAt(0);
+            }
+            catch (Exception ex) when (ex is COMException or InvalidDataException or NotSupportedException or ArgumentException)
+            {
+                if (stopping) return;
+                throw new NotSupportedException(T("{0} is unavailable. Choose H.264.", Plan.CodecName), ex);
+            }
+            finally { File.Delete(sample); }
+        }
+        if (!stopping) await Encode(path, probe: false);
+    }
+
+    async Task RecordX264()
+    {
+        using var writer = X264.Video(path, Plan);
+        using var bitmap = new Gdi.Bitmap(width, height, Gdi.Imaging.PixelFormat.Format32bppRgb);
+        using var scaled = width == Plan.Width && height == Plan.Height ? null :
+            new Gdi.Bitmap(Plan.Width, Plan.Height, Gdi.Imaging.PixelFormat.Format32bppRgb);
+        if (BeforeStart != null) await BeforeStart();
+        if (stopping) return;
+        clock.Run();
+        byte[]? last = null;
+        long sent = 0;
+        // Raw video has no timestamps. Fill missed slots from the previous picture, excluding pauses.
+        while (!stopping)
+        {
+            if (!clock.Running) { Thread.Sleep(15); continue; }
+            double now = clock.Now;
+            if (limit is TimeSpan end && now >= end.TotalSeconds) { Stop(); break; }
+            long due = (long)(now * Fps);
+            if (sent > due) { Thread.Sleep(Math.Clamp((int)((sent / (double)Fps - now) * 1000), 1, 12)); continue; }
+            if (due - sent > Fps * 3) throw new IOException(T("Encoding is too slow. Lower the resolution or frame rate."));
+            while (last != null && sent < due) { writer.Write(last); sent++; }
+            if (last != null) spare.Add(last);
+            last = Grab(bitmap, scaled);
+            writer.Write(last);
+            sent++;
+        }
+        if (last == null) return;
+        long total = (long)Math.Round(clock.Now * Fps);
+        while (sent++ < total) writer.Write(last);
+        writer.Finish();
+    }
+
+    async Task RecordLossless()
+    {
+        using var writer = new LosslessWriter(path, width, height);
+        using var bitmap = new Gdi.Bitmap(width, height, Gdi.Imaging.PixelFormat.Format32bppRgb);
+        if (BeforeStart != null) await BeforeStart();
+        if (stopping) return;
+        clock.Run();
+        double next = 0;
+        while (!stopping)
+        {
+            while (!clock.Running && !stopping) Thread.Sleep(15);
+            if (stopping) break;
+            double now = clock.Now;
+            if (limit is TimeSpan end && now >= end.TotalSeconds) { Stop(); break; }
+            if (next > now) { Thread.Sleep(Math.Clamp((int)((next - now) * 1000), 1, 15)); continue; }
+            var bytes = Grab(bitmap);
+            writer.Add(bytes, next == 0 ? 0 : now);
+            spare.Add(bytes);
+            next = Math.Max(next + 1d / Fps, now);
+        }
+        writer.Finish(clock.Now);
+    }
+
+    async Task Encode(string destination, bool probe)
+    {
         var input = VideoEncodingProperties.CreateUncompressed(MediaEncodingSubtypes.Bgra8, (uint)width, (uint)height);
-        input.FrameRate.Numerator = Fps;
+        input.FrameRate.Numerator = (uint)Fps;
         input.FrameRate.Denominator = 1;
         var source = new MediaStreamSource(new VideoStreamDescriptor(input)) { BufferTime = TimeSpan.Zero };
         using var bitmap = new Gdi.Bitmap(width, height, Gdi.Imaging.PixelFormat.Format32bppRgb);
-        source.Starting += (_, e) => { e.Request.SetActualStartPosition(TimeSpan.Zero); clock.Run(); };
+        int sampleFrame = 0;
+        byte[]? blank = probe ? new byte[checked(width * height * 4)] : null;
+        source.Starting += (_, e) => { e.Request.SetActualStartPosition(TimeSpan.Zero); if (!probe && !stopping) clock.Run(); };
         source.SampleRequested += (_, e) =>
         {
+            if (blank != null)
+            {
+                if (stopping || sampleFrame == 8) return;
+                var picture = MediaStreamSample.CreateFromBuffer(blank.AsBuffer(), TimeSpan.FromSeconds(sampleFrame++ / (double)Fps));
+                picture.Duration = TimeSpan.FromSeconds(1.0 / Fps);
+                e.Request.Sample = picture;
+                return;
+            }
             var wait = TimeSpan.FromSeconds((double)frame++ / Fps) - Elapsed;
             if (wait > TimeSpan.Zero) Thread.Sleep(wait);
             while (!clock.Running && !stopping) Thread.Sleep(20);
@@ -79,35 +171,48 @@ sealed class Recorder(Int32Rect area, string path, RecordClock? time = null, Tim
             e.Request.Sample = sample;
         };
 
-        double scale = Scale;
-        var profile = MediaEncodingProfile.CreateMp4(VideoEncodingQuality.HD1080p);
+        var profile = Plan.Codec == VideoCodec.Hevc ? MediaEncodingProfile.CreateHevc(VideoEncodingQuality.HD1080p)
+            : MediaEncodingProfile.CreateMp4(VideoEncodingQuality.HD1080p);
+        if (Plan.Codec == VideoCodec.Av1) profile.Video.Subtype = "AV1";
         profile.Audio = null;
-        profile.Video.Width = (uint)(width * scale) & ~1u;
-        profile.Video.Height = (uint)(height * scale) & ~1u;
-        profile.Video.FrameRate.Numerator = Fps;
+        profile.Video.Width = (uint)Plan.Width;
+        profile.Video.Height = (uint)Plan.Height;
+        profile.Video.FrameRate.Numerator = (uint)Fps;
         profile.Video.FrameRate.Denominator = 1;
-        // Enough for sharp text: about 9 Mbit/s for a 1080p screen.
-        profile.Video.Bitrate = (uint)Math.Clamp(width * height * scale * scale * Fps * 0.15, 1_000_000, 40_000_000);
+        profile.Video.Bitrate = (uint)Plan.Kbps * 1000;
 
-        using var file = File.Create(path);
-        var job = await new MediaTranscoder().PrepareMediaStreamSourceTranscodeAsync(source, file.AsRandomAccessStream(), profile);
+        using var file = new FileStream(destination, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Read);
+        var transcoder = new MediaTranscoder { HardwareAccelerationEnabled = !Plan.Cpu };
+        var job = await transcoder.PrepareMediaStreamSourceTranscodeAsync(source, file.AsRandomAccessStream(), profile);
         if (!job.CanTranscode) throw new NotSupportedException(T("Windows can't encode this video ({0}).", job.FailureReason));
-        await job.TranscodeAsync();
+        if (!probe && BeforeStart != null) await BeforeStart();
+        if (!stopping) await job.TranscodeAsync();
     }
 
-    byte[] Grab(Gdi.Bitmap bitmap)
+    byte[] Grab(Gdi.Bitmap bitmap, Gdi.Bitmap? scaled = null)
     {
         using (var g = Gdi.Graphics.FromImage(bitmap))
         {
             g.CopyFromScreen(area.X, area.Y, 0, 0, bitmap.Size);
             Native.DrawPointer(g, area.X, area.Y);
+            Camera?.Draw(g, width, height);
         }
-        var data = bitmap.LockBits(new Gdi.Rectangle(0, 0, width, height), Gdi.Imaging.ImageLockMode.ReadOnly, bitmap.PixelFormat);
+        if (scaled != null)
+        {
+            using var graphics = Gdi.Graphics.FromImage(scaled);
+            graphics.CompositingMode = Gdi.Drawing2D.CompositingMode.SourceCopy;
+            graphics.InterpolationMode = Gdi.Drawing2D.InterpolationMode.Bilinear;
+            graphics.PixelOffsetMode = Gdi.Drawing2D.PixelOffsetMode.Half;
+            graphics.DrawImage(bitmap, 0, 0, scaled.Width, scaled.Height);
+            bitmap = scaled;
+        }
+        var data = bitmap.LockBits(new Gdi.Rectangle(0, 0, bitmap.Width, bitmap.Height), Gdi.Imaging.ImageLockMode.ReadOnly, bitmap.PixelFormat);
         try
         {
-            var bytes = spare.TryTake(out var used) ? used : new byte[data.Stride * height];
-            // The encoder expects raw RGB frames with the bottom row first.
-            for (int y = 0; y < height; y++) Marshal.Copy(data.Scan0 + y * data.Stride, bytes, (height - 1 - y) * data.Stride, data.Stride);
+            var bytes = spare.TryTake(out var used) ? used : new byte[data.Stride * bitmap.Height];
+            if (Plan.Codec is VideoCodec.Rgb or VideoCodec.X264) Marshal.Copy(data.Scan0, bytes, 0, bytes.Length);
+            // MediaTranscoder expects the bottom row first.
+            else for (int y = 0; y < height; y++) Marshal.Copy(data.Scan0 + y * data.Stride, bytes, (height - 1 - y) * data.Stride, data.Stride);
             return bytes;
         }
         finally { bitmap.UnlockBits(data); }
@@ -121,6 +226,9 @@ static class RecordChoice
     static bool Get(string name, bool usual) => Registry.GetValue(Lang.SettingsKey, name, null) is int on ? on != 0 : usual;
     static void Set(string name, bool on) => Registry.SetValue(Lang.SettingsKey, name, on ? 1 : 0);
 
+    public static bool Hardware { get => Get("Hardware", true); set => Set("Hardware", value); }
+    // Camera consent lasts for this session only.
+    public static bool Camera { get; set; }
     public static bool Sound { get => Get("RecordSound", true); set => Set("RecordSound", value); }
     /// <summary>Off until the user wants it, because it can record more than they think of.</summary>
     public static bool Microphone { get => Get("RecordMicrophone", false); set => Set("RecordMicrophone", value); }
@@ -229,7 +337,13 @@ sealed class RecordingWindow : Window
     readonly TextBlock time = new() { Foreground = Brushes.White, FontSize = 14, Width = 72, VerticalAlignment = VerticalAlignment.Center, Text = "00:00:00" };
     readonly System.Windows.Shapes.Ellipse light = new() { Width = 10, Height = 10, Fill = Brushes.Red, Margin = new Thickness(0, 0, 10, 0) };
     readonly Button pause = new() { MinWidth = 72, Margin = new Thickness(8, 0, 0, 0) };
-    bool done;
+    readonly TextBlock space = new() { Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Width = 170 };
+    readonly Button snapshot = new() { Content = "\uE722", FontFamily = (FontFamily)Application.Current.FindResource("Icons"), ToolTip = T("Copy snapshot"), Margin = new Thickness(8, 0, 0, 0) };
+    readonly Button stop = new() { Content = T("Cancel"), MinWidth = 72, Margin = new Thickness(8, 0, 0, 0) };
+    internal TimeSpan Elapsed => recorder.Elapsed;
+    internal string StorageText => space.Text;
+    readonly Int32Rect target;
+    bool done, polling, started;
 
     /// <summary>The video is complete. Whoever takes it also looks after its files.</summary>
     public event Action<Reel>? Finished;
@@ -239,7 +353,11 @@ sealed class RecordingWindow : Window
     public RecordingWindow(Int32Rect area, TimeSpan? limit = null)
     {
         this.limit = limit;
-        recorder = new Recorder(area, Path.Combine(folder, Reel.VideoName), clock, limit);
+        target = area;
+
+        var profile = RecordingProfile.Current;
+        var file = profile.Codec == VideoCodec.Rgb ? Reel.VideoStem + LosslessWriter.Extension : Reel.VideoName;
+        recorder = new Recorder(area, Path.Combine(folder, file), clock, limit, profile);
         Title = "SnipPro";
         ThemeMode = ThemeMode.Dark;
         WindowStyle = WindowStyle.None;
@@ -247,16 +365,35 @@ sealed class RecordingWindow : Window
         SizeToContent = SizeToContent.WidthAndHeight;
         Topmost = true;
         Background = new SolidColorBrush(Color.FromRgb(0x24, 0x24, 0x26));
-        var stop = new Button { Content = T("Stop"), MinWidth = 72, Margin = new Thickness(8, 0, 0, 0) };
+        pause.IsEnabled = snapshot.IsEnabled = false;
+        recorder.BeforeStart = () => Dispatcher.InvokeAsync(Countdown).Task.Unwrap();
+        snapshot.Click += (_, _) =>
+        {
+            try
+            {
+                if (ImageActions.Copy(Native.GrabScreen(target))) Motion.Run(snapshot, OpacityProperty, 1, 500, from: 0.25);
+            }
+            catch (System.ComponentModel.Win32Exception ex) { Message.Show(ex.Message, MessageBoxImage.Warning, this); }
+        };
         stop.SetResourceReference(StyleProperty, "AccentButtonStyle");
         stop.Click += (_, _) => Stop();
         pause.Click += (_, _) => Hold(clock.Running);
         ShowState(running: true);
-        Content = new StackPanel
+        var grip = new Border { Width = 34, Height = 34, Background = Brushes.Transparent, Child = light, ToolTip = T("Collapse") };
+        light.Margin = new Thickness(0);
+        var controls = new StackPanel
         {
-            Orientation = Orientation.Horizontal, Margin = new Thickness(14, 10, 10, 10), FlowDirection = Lang.Current.Flow, Language = Lang.Current.Script,
-            Children = { light, time, pause, stop },
+            Orientation = Orientation.Horizontal, Margin = new Thickness(4, 0, 4, 0), FlowDirection = Lang.Current.Flow, Language = Lang.Current.Script,
+            Children = { time, space, pause, snapshot, stop },
         };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Children = { grip, controls } };
+        AllowsTransparency = true;
+        Content = new Border { CornerRadius = new CornerRadius(24), Background = Background, Padding = new Thickness(6), Child = row };
+        Background = Brushes.Transparent;
+        FloatingTools.Track(this, grip, () => controls.Visibility = controls.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible);
+        MouseEnter += (_, _) => controls.Visibility = Visibility.Visible;
+        KeyDown += (_, e) => { if (!started && e.Key == Key.Escape) Stop(); };
+        space.ToolTip = folder;
 
         // The frame lies just outside the area, so it never shows up in the video.
         frame = new Window
@@ -272,7 +409,7 @@ sealed class RecordingWindow : Window
         };
 
         // The bar itself may cover the area; Windows leaves it out of the recording.
-        SourceInitialized += (_, _) => Native.SetWindowDisplayAffinity(new WindowInteropHelper(this).Handle, Native.ExcludeFromCapture);
+        // FloatingTools.Track sets the display affinity on source initialization.
         Loaded += async (_, _) =>
         {
             PlaceUnder(this, area);
@@ -288,8 +425,8 @@ sealed class RecordingWindow : Window
         double dpi = VisualTreeHelper.GetDpi(window).DpiScaleX;
         int w = (int)(window.ActualWidth * dpi), h = (int)(window.ActualHeight * dpi);
         Native.Place(window, new Int32Rect(
-            Math.Clamp(area.X + (area.Width - w) / 2, screen.Left, screen.Right - w),
-            Math.Clamp(area.Y + area.Height + 12, screen.Top, screen.Bottom - h), w, h));
+            Math.Clamp(area.X + (area.Width - w) / 2, screen.Left, Math.Max(screen.Left, screen.Right - w)),
+            Math.Clamp(area.Y + area.Height + 12, screen.Top, Math.Max(screen.Top, screen.Bottom - h)), w, h));
     }
 
     /// <summary>Pauses the recording or goes on. Picture, sound and clicks all stand still meanwhile.</summary>
@@ -324,21 +461,99 @@ sealed class RecordingWindow : Window
         }
     }
 
+    async Task Countdown()
+    {
+        if (recorder.Stopping) return;
+        var label = new TextBlock { Foreground = Brushes.White, FontSize = 56, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var counter = new Window
+        {
+            Title = "SnipPro", Width = 116, Height = 116, WindowStyle = WindowStyle.None, AllowsTransparency = true,
+            ResizeMode = ResizeMode.NoResize, Background = Brushes.Transparent, Topmost = true, ShowInTaskbar = false,
+            Content = new Border { Background = new SolidColorBrush(Color.FromRgb(36, 39, 64)), CornerRadius = new CornerRadius(58), Child = label }
+        };
+        counter.SourceInitialized += (_, _) =>
+        {
+            int side = (int)(116 * Native.ScaleAt(target.X, target.Y));
+            Native.SetWindowDisplayAffinity(new WindowInteropHelper(counter).Handle, Native.ExcludeFromCapture);
+            Native.Place(counter, new Int32Rect(target.X + (target.Width - side) / 2, target.Y + (target.Height - side) / 2, side, side));
+        };
+        counter.KeyDown += (_, e) => { if (e.Key == Key.Escape) Stop(); };
+        bool finished = false;
+        counter.Closed += (_, _) => { if (!finished) Stop(); };
+        counter.Show();
+        try
+        {
+            for (int left = 3; left > 0 && !recorder.Stopping; left--)
+            {
+                label.Text = left.ToString();
+                Motion.Run(label, OpacityProperty, 1, 260, Motion.Quick, 0.2);
+                await Task.Delay(1000);
+            }
+        }
+        finally { finished = true; if (counter.IsVisible) counter.Close(); }
+    }
+
+    async void PollStorage()
+    {
+        if (polling || done) return;
+        polling = true;
+        var (written, free) = await Task.Run(() => RecordingStorage.Read(folder));
+        polling = false;
+        if (done) return;
+        string size = written switch
+        {
+            null => "—",
+            0 => "0 B …",
+            < 100000 => $"{written / 1000.0:N1} kB",
+            _ => $"{written / 1e6:N2} MB"
+        };
+        string available = free is ulong room ? $"{room / 1e9:N2} GB" : "—";
+        space.Text = T("Staged: {0}", size) + "\n" + T("Free: {0}", available);
+        if (recorder.Camera?.Unavailable == true) space.Text += "\n" + T("Webcam unavailable");
+    }
+
     async Task Record()
     {
         var timer = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Normal, (_, _) =>
         {
+            if (!started && clock.Running)
+            {
+                started = pause.IsEnabled = snapshot.IsEnabled = true;
+                stop.Content = T("Stop");
+            }
             var elapsed = recorder.Elapsed;
             var display = limit is TimeSpan end ? end - elapsed : elapsed;
             time.Text = (display < TimeSpan.Zero ? TimeSpan.Zero : display).ToString(@"hh\:mm\:ss");
         }, Dispatcher);
+        var storage = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => PollStorage(), Dispatcher);
         var sounds = new List<(SoundTrack Track, SoundCapture Capture)>();
         InputLog? log = null;
         Reel? reel = null;
         try
         {
             Directory.CreateDirectory(folder);
-            if (RecordChoice.Sound && Listen(microphone: false) is { } sound) sounds.Add(sound);
+            PollStorage();
+            if (RecordChoice.Camera)
+            {
+                try
+                {
+                    recorder.Camera = new Webcam();
+                    await recorder.Camera.Start();
+                }
+                catch (Exception e) when (e is COMException or NotSupportedException or UnauthorizedAccessException or InvalidOperationException or TimeoutException or ArgumentException or IOException)
+                {
+                    if (recorder.Camera != null) await recorder.Camera.DisposeAsync();
+                    recorder.Camera = null;
+                    RecordChoice.Camera = false;
+                    if (recorder.Stopping || Message.Ask(this, T("Webcam unavailable"), MessageBoxImage.Warning, T("Record without it"), T("Cancel")) != 0) return;
+                }
+            }
+            if (recorder.Stopping) return;
+            if (RecordChoice.Sound)
+            {
+                if (Listen(microphone: false) is { } sound) sounds.Add(sound);
+                else if (Message.Ask(this, T("System sound unavailable"), MessageBoxImage.Warning, T("Record without it"), T("Cancel")) != 0) return;
+            }
             if (RecordChoice.Microphone)
             {
                 if (Listen(microphone: true) is { } voice) sounds.Add(voice);
@@ -346,6 +561,7 @@ sealed class RecordingWindow : Window
             }
             log = new InputLog(clock, recorder.ToVideo, RecordChoice.Keys);
             await Task.Run(recorder.Run);
+            if (clock.Now <= 0) return;
             timer.Stop();
             Hide();
             frame.Hide();
@@ -361,9 +577,9 @@ sealed class RecordingWindow : Window
             log.Dispose();
             var (clicks, keys) = (log.Clicks, log.Presses);
             log = null;
-            reel = await Task.Run(() => Reel.Recorded(folder, clicks, keys));
+            reel = await Task.Run(() => Reel.Recorded(folder, clicks, keys, recorder.Plan));
         }
-        catch (Exception e) when (e is COMException or NotSupportedException or IOException or UnauthorizedAccessException or InvalidDataException)
+        catch (Exception e) when (e is COMException or NotSupportedException or IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
         {
             Hide();
             frame.Hide();
@@ -372,6 +588,8 @@ sealed class RecordingWindow : Window
         finally
         {
             timer.Stop();
+            storage.Stop();
+            if (recorder.Camera != null) await recorder.Camera.DisposeAsync();
             log?.Dispose();
             foreach (var (track, capture) in sounds)
             {

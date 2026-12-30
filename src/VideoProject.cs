@@ -7,7 +7,9 @@ namespace SnipPro;
 static partial class ProjectFile
 {
     /// <summary>What Windows can open as a video.</summary>
-    public static readonly string[] VideoTypes = [".mp4", ".m4v", ".mov", ".wmv", ".avi", ".mkv", ".webm"];
+    public static readonly string[] VideoTypes = [".mp4", ".m4v", ".3gp", ".mov", ".wmv", ".avi", ".mkv", ".webm"];
+
+    internal static IEnumerable<string> ProjectVideoTypes => VideoTypes.Append(LosslessWriter.Extension);
 
     public static bool IsVideo(string path) => VideoTypes.Contains(Path.GetExtension(path).ToLowerInvariant());
 
@@ -23,7 +25,7 @@ static partial class ProjectFile
         catch (InvalidDataException) { return false; }
     }
 
-    static ZipArchiveEntry? VideoIn(ZipArchive zip) => VideoTypes.Select(type => zip.GetEntry(Reel.VideoStem + type)).FirstOrDefault(e => e != null);
+    static ZipArchiveEntry? VideoIn(ZipArchive zip) => ProjectVideoTypes.Select(type => zip.GetEntry(Reel.VideoStem + type)).FirstOrDefault(e => e != null);
 
     /// <summary>Saves a video with everything needed to go on editing it.</summary>
     public static void Save(PaintDocument film, string path, Reel reel)

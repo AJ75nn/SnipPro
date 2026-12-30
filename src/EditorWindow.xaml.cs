@@ -10,6 +10,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Media.Animation;
 using Microsoft.Win32;
 
 namespace SnipPro;
@@ -73,6 +74,7 @@ sealed partial class EditorWindow : Window
 
     /// <summary>The window is the small start screen, which only starts snips, until someone wants to edit.</summary>
     bool small;
+    int targetIndex;
 
     /// <param name="small">Begin as the start screen.</param>
     public EditorWindow(bool small = false)
@@ -127,10 +129,11 @@ sealed partial class EditorWindow : Window
         Paper.PreviewMouseDown += (_, _) => Stand();
         FilmScroll.SizeChanged += (_, _) => FilmLine.InvalidateMeasure();
         // Another window may have changed what they share.
-        Activated += (_, _) => { ShowSnip(); ShowView(); ShowPast(); };
+        Activated += (_, _) => { ShowSnip(); ShowView(); ShowPast(); if (this.small) Pulse(); };
         ShowSnip();
         ShowPast();
         ShowView();
+        BrushRing.Track(Paper, () => BrushDiameter);
         Paper.StatusChanged += ShowStatus;
         Paper.Picked += ShowStyleOf;
         Paper.Hint += text => HintStatus.Text = text;
@@ -171,6 +174,7 @@ sealed partial class EditorWindow : Window
         PickColor(Paper.Color2, true);
         syncing = false;
         ShowShortcut();
+        ShowSnip();
         ShowStroke();
         // The arrows of closed groups change sides with the language, and the rows would not notice that.
         syncing = true;
@@ -187,7 +191,16 @@ sealed partial class EditorWindow : Window
         this.small = small;
         foreach (var part in new UIElement[] { AddButton, EditCommands, StatusPart, ToolsPart, SidePart, PaperPart }) part.Visibility = If(!small);
         FilmPart.Visibility = If(!small && IsVideo);
-        EditButton.Visibility = StartText.Visibility = If(small);
+        EditButton.Visibility = StartText.Visibility = StartPanel.Visibility = CollapseButton.Visibility = If(small);
+        NewSnip.Visibility = If(!small);
+        PhotoLabel.Visibility = VideoLabel.Visibility = MethodName.Visibility = If(small);
+        PhotoButton.Width = VideoButton.Width = small ? double.NaN : 36;
+        PhotoButton.Padding = VideoButton.Padding = small ? new Thickness(12, 0, 12, 0) : new Thickness(0);
+        if (small) targetIndex = Commands.Children.IndexOf(Targets);
+        ((Panel)Targets.Parent).Children.Remove(Targets);
+        if (small) TargetSlot.Children.Add(Targets);
+        else Commands.Children.Insert(targetIndex, Targets);
+        Pulse();
     }
 
     /// <summary>Turns the start screen into the editor, in the middle of the monitor it is on.</summary>
@@ -206,6 +219,38 @@ sealed partial class EditorWindow : Window
         ZoomToShow();
         Paper.Focus();
     }
+
+    internal bool IsStart => small;
+
+    void Pulse()
+    {
+        var transform = (ScaleTransform)Primary.RenderTransform;
+        var beat = small && Motion.On ? new DoubleAnimation(1, 1.055, TimeSpan.FromMilliseconds(475))
+        {
+            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }, RepeatBehavior = RepeatBehavior.Forever, AutoReverse = true
+        } : null;
+        transform.BeginAnimation(ScaleTransform.ScaleXProperty, beat);
+        transform.BeginAnimation(ScaleTransform.ScaleYProperty, beat);
+        ActionLabel.BeginAnimation(OpacityProperty, beat == null ? null : new DoubleAnimation(1, 0.16, TimeSpan.FromMilliseconds(475))
+        {
+            EasingFunction = new QuarticEase { EasingMode = EasingMode.EaseIn }, RepeatBehavior = RepeatBehavior.Forever, AutoReverse = true
+        });
+    }
+
+    void Collapse_Click(object sender, RoutedEventArgs e) => App.Current.Collapse(this);
+
+    void Source_Click(object sender, RoutedEventArgs e)
+    {
+        bool enabled = ((ToggleButton)sender).IsChecked == true;
+        if (sender == CameraSource) RecordChoice.Camera = enabled;
+        else if (sender == SoundSource) RecordChoice.Sound = enabled;
+        else RecordChoice.Microphone = enabled;
+        UpdateQuality();
+    }
+
+    void Quality_Click(object sender, RoutedEventArgs e) => App.Current.ShowSettings(this, recording: true);
+
+    void UpdateQuality() => QualityText.Text = RecordingProfile.Current.Summary(null, RecordChoice.Sound || RecordChoice.Microphone);
 
     void EditMode_Click(object sender, RoutedEventArgs e) => ShowEditor();
 
@@ -490,6 +535,7 @@ sealed partial class EditorWindow : Window
 
     void Tool_Checked(object sender, RoutedEventArgs e)
     {
+        BrushRing.Clear();
         Paper.Tool = (Tool)((FrameworkElement)e.OriginalSource).Tag;
         ShowNext();
         HintStatus.Text = Paper.Tool == Tool.Move ? T("{0}+click or draw a frame to pick several. While dragging, {1} stops snapping and {2} makes a copy", Keys("Shift"), Keys("Ctrl"), Keys("Alt"))
@@ -1106,12 +1152,26 @@ sealed partial class EditorWindow : Window
         // Only straight areas can be recorded.
         if (video && !OverlayWindow.CanRecord(snip)) snip = SnipMode.Rectangle;
         (PhotoButton.IsChecked, VideoButton.IsChecked) = (!video, video);
+        if (small)
+        {
+            Width = video ? 710 : 560;
+            Height = video ? 376 : 257;
+            ActionLabel.Text = T(video ? "Record" : "Capture");
+            Sources.Visibility = QualityButton.Visibility = If(video);
+            if (video) UpdateQuality();
+            (CameraSource.IsChecked, SoundSource.IsChecked, MicSource.IsChecked) = (RecordChoice.Camera, RecordChoice.Sound, RecordChoice.Microphone);
+            if (IsVisible) Dispatcher.BeginInvoke(() => FloatingTools.Constrain(this));
+        }
         foreach (var item in ModeButton.ContextMenu.Items.OfType<MenuItem>())
         {
             var mode = Enum.Parse<SnipMode>((string)item.Tag);
             item.IsChecked = mode == snip;
             item.Visibility = If(!video || OverlayWindow.CanRecord(mode));
-            if (mode == snip) ModeIcon.Text = ((TextBlock)item.Icon).Text;
+            if (mode == snip)
+            {
+                ModeIcon.Text = ((TextBlock)item.Icon).Text;
+                MethodName.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding("Header") { Source = item });
+            }
         }
         foreach (var item in DelayButton.ContextMenu.Items.OfType<MenuItem>()) item.IsChecked = (string)item.Tag == delay.ToString();
         NoDelay.Visibility = If(delay == 0);
@@ -1141,6 +1201,7 @@ sealed partial class EditorWindow : Window
 
     void SetZoom(double value)
     {
+        BrushRing.Clear();
         zoom = Math.Clamp(value, 0.1, 32);
         double scale = zoom / VisualTreeHelper.GetDpi(this).DpiScaleX;
         Paper.LayoutTransform = new ScaleTransform(scale, scale);
@@ -1189,7 +1250,12 @@ sealed partial class EditorWindow : Window
     void Actual_Click(object sender, RoutedEventArgs e) => ZoomCentre(1);
     void Fit_Click(object sender, RoutedEventArgs e) => SetZoom(FitZoom);
 
-    readonly PointerHint sizeHint = new();
+    internal double BrushDiameter => Paper.LayoutTransform.Value.M11 * (Paper.Tool switch
+    {
+        Tool.Airbrush => 2 * Imaging.SprayRadius(Paper.StrokeSize),
+        Tool.Pencil or Tool.Brush or Tool.Calligraphy or Tool.Highlighter or Tool.Eraser => Paper.StrokeSize,
+        _ => 0
+    });
 
     internal bool ResizeStroke(int delta)
     {
@@ -1203,7 +1269,8 @@ sealed partial class EditorWindow : Window
         if (Keyboard.Modifiers == ModifierKeys.Control) ZoomAt(e.GetPosition(Scroller), zoom * (e.Delta > 0 ? 1.2 : 1 / 1.2));
         else if (Keyboard.Modifiers == ModifierKeys.Shift) Scroller.ScrollToHorizontalOffset(Scroller.HorizontalOffset - e.Delta);
         else if (Keyboard.Modifiers == ModifierKeys.None && Paper.IsMouseOver && ResizeStroke(e.Delta))
-            sizeHint.Show(Scroller, e.GetPosition(Scroller), $"{Paper.StrokeSize:0} px");
+            BrushRing.ShowSize(e.GetPosition(BrushRing), Paper.StrokeSize,
+                Paper.Tool == Tool.Shape ? Paper.StrokeSize * Paper.LayoutTransform.Value.M11 : BrushDiameter);
         else return;
         e.Handled = true;
     }
