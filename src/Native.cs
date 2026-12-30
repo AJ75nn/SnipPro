@@ -23,6 +23,7 @@ static class Native
     [DllImport("user32.dll")] public static extern bool UnhookWindowsHookEx(nint hook);
     [DllImport("user32.dll")] public static extern nint CallNextHookEx(nint hook, int code, nint message, nint data);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern nint GetModuleHandle(string? name);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetCurrentPackagePath(ref int length, char[] path);
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(IntPtr hwnd, uint affinity);
@@ -85,6 +86,14 @@ static class Native
         const uint up = 2;
         keybd_event((byte)key, 0, 0, 0);
         keybd_event((byte)key, 0, up, 0);
+    }
+
+    /// <summary>The folder of the package this program has the identity of, or null without one.</summary>
+    public static string? PackageFolder()
+    {
+        var path = new char[1024];
+        int length = path.Length;
+        return GetCurrentPackagePath(ref length, path) == 0 ? new string(path, 0, length - 1) : null;
     }
 
     [StructLayout(LayoutKind.Sequential)]

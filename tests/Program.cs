@@ -47,7 +47,7 @@ static partial class Tests
             ("undo", UndoRedo), ("picture", WholePicture), ("turning", Turning), ("layers", Layers), ("filling", Filling), ("canvas", CanvasPieces), ("elements", Elements),
             ("together", Together), ("groups", Groups), ("order", Order), ("snapping", Snapping), ("guides", Guides), ("panel", Panel), ("start screen", StartScreen), ("snip bar", SnipBar), ("last area", LastArea), ("angles", Angles), ("breaks", LineBreaks), ("areas", Areas), ("edges", CanvasEdges), ("pasting", Pasting), ("instant", Instant), ("handling", Handling), ("numbers", Numbers), ("collage", Collage), ("files", Files), ("projects", Projects), ("overlay", Overlay), ("overlay drawings", OverlayDrawings), ("pieces", Pieces), ("cards", Cards), ("card time", CardTime), ("handed out", HandedOut), ("settings", Settings), ("pins", Pins), ("redact", Redact),
             ("films", Films), ("film document", FilmDocument), ("timeline", TimelineMouse), ("video files", VideoFiles), ("video lengths", VideoLengths), ("sound tracks", SoundTracks), ("video projects", VideoProjects), ("recovery", Recovering), ("noted keys", NotedKeys), ("video window", VideoWindow), ("past snips", Past), ("links", Links), ("exact", Exact),
-            ("stitching", Stitching), ("ocr", Ocr), ("recording", Recording), ("print key", PrintKey), ("shortcut", ChosenKeys), ("messages", Messages), ("colors", PickedColors), ("tray", Tray), ("translations", Translations), ("every text", EveryText), ("languages", Languages), ("fonts", ReadableFonts), ("right to left", RightToLeft),
+            ("stitching", Stitching), ("ocr", Ocr), ("recording", Recording), ("print key", PrintKey), ("shortcut", ChosenKeys), ("messages", Messages), ("colors", PickedColors), ("tray", Tray), ("translations", Translations), ("store package", StorePackage), ("every text", EveryText), ("languages", Languages), ("fonts", ReadableFonts), ("right to left", RightToLeft),
         })
             try { if (only == null || only.Contains(name)) test(); }
             catch (Exception e) { failures++; Console.WriteLine($"FAILED: {name}: {e.GetType().Name} {e.Message}\n{string.Join("\n", (e.StackTrace ?? "").Split('\n').Where(l => l.Contains("SnipPro")))}"); }
@@ -1638,6 +1638,18 @@ static partial class Tests
             .Concat(new[] { Tool.Pencil, Tool.Brush, Tool.Calligraphy, Tool.Highlighter, Tool.Airbrush, Tool.Fill, Tool.Redact }.Select(t => t.ToString())).Concat(["Background", "Layer", "Area", "Cutout", "Picture", "Snip", "Group"]);
         foreach (var name in names) Check(keys.Contains(name), $"the name \"{name}\" is not translated");
         Same(OverlayWindow.QuickNames.Length, OverlayWindow.QuickColors.Length, "each quick color has a name");
+    }
+
+    /// <summary>The app and the manifest of its Store package have to name the same things.</summary>
+    static void StorePackage()
+    {
+        var manifest = System.Xml.Linq.XDocument.Load(Path.Combine(Path.GetDirectoryName(ThisFile())!, "..", "store", "AppxManifest.xml"));
+        IEnumerable<string?> All(string element, string attribute) => manifest.Descendants().Where(e => e.Name.LocalName == element).Select(e => (string?)e.Attribute(attribute));
+        Same(All("StartupTask", "TaskId").Single(), App.StartupId, "the startup entry");
+        Check(ProjectFile.Is(manifest.Descendants().Single(e => e.Name.LocalName == "FileType").Value), "projects open with a double click");
+        // The Store names the languages of the manifest.
+        Same(string.Join(" ", All("Resource", "Language").Select(l => l!.Split('-')[0]).Order()), string.Join(" ", Lang.All.Select(l => l.Code).Order()), "the languages");
+        Check(!App.InPackage, "the self-check does not run in the package");
     }
 
     static string ThisFile([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;

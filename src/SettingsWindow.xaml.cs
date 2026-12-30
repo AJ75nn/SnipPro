@@ -23,6 +23,8 @@ sealed partial class SettingsWindow : Window
             text.SetBinding(TextBlock.TextProperty, Bind(action.Text));
             KeyRows.Children.Add(new DockPanel { Style = (Style)FindResource("Row"), Children = { button, text } });
         }
+        // The manifest of the package links projects, and which app opens them is chosen in Windows.
+        if (App.InPackage) LinkBox.Visibility = Visibility.Collapsed;
         // On a low screen the parts scroll.
         MaxHeight = SystemParameters.WorkArea.Height;
         Fill();
@@ -44,7 +46,7 @@ sealed partial class SettingsWindow : Window
         KeysButton.Content = App.HotkeyName == null ? T("Change shortcut…") : Keys(App.HotkeyName);
         foreach (var button in KeyRows.Children.OfType<DockPanel>().Select(r => r.Children[0]).OfType<Button>())
             if (button.Tag is string name) button.Content = App.KeysFor(name) is { } keys ? Keys(keys.ToString()) : T("None");
-        StartBox.IsChecked = App.StartsWithWindows;
+        FillStart();
         LinkBox.IsChecked = FileLink.Linked;
         PointerBox.IsChecked = App.ShowsPointer;
         CopiesBox.IsChecked = PastSnips.CopiesFolder != null;
@@ -73,7 +75,14 @@ sealed partial class SettingsWindow : Window
         Fill();
     }
 
-    void Start_Click(object sender, RoutedEventArgs e) => App.StartsWithWindows = StartBox.IsChecked == true;
+    async void FillStart() => StartBox.IsChecked = await App.StartsWithWindows();
+
+    async void Start_Click(object sender, RoutedEventArgs e)
+    {
+        await App.StartWithWindows(StartBox.IsChecked == true);
+        // Windows may have refused.
+        FillStart();
+    }
 
     void Link_Click(object sender, RoutedEventArgs e) => FileLink.Linked = LinkBox.IsChecked == true;
 

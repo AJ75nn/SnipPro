@@ -79,4 +79,14 @@ git tag v1.2.0
 git push origin v1.2.0
 ```
 
+### Package for the Microsoft Store
+
+This makes `dist\SnipPro.msix` and needs the Windows SDK too:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File store\package.ps1 1.2.0
+```
+
+The package is not signed, because the Store does that. Before the first upload, reserve the name in Partner Center and put the three values from **View app identity details** into `store/AppxManifest.xml`. In the package, **Start minimized with Windows** uses the startup apps of Windows instead of the registry. The manifest links `.snippro` files to SnipPro, so **Open SnipPro projects with a double click** is hidden there.
+
 By contributing you agree that your work is published under the [MIT License](LICENSE).
