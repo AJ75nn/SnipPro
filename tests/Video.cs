@@ -294,6 +294,13 @@ static partial class Tests
         Same(Heard(Saved(f => f with { Parts = [new Part(0, 2, Volume: 0), new Part(2, 4)] })), ("1.0 3.0", "3.0", 4.0), "a part without sound");
         Same(Heard(Saved(f => f with { Sound = 0 })), ("1.0 3.0", "", 4.0), "the whole video without sound");
 
+        var export = new ExportDialog(reel.Document(), reel);
+        Same(export.Choice, ExportChoice.Whole, "automatic export keeps the original recording");
+        ((ComboBox)export.FindName("RateBox")).SelectedIndex = 2;
+        Same(export.Choice.Bitrate(reel.Document()), 2_000_000, "explicit MP4 bitrate");
+        Check(((TextBlock)export.FindName("Note")).Text.Length > 0, "MP4 size estimate");
+        string compressed = Saved(f => f, export.Choice, name: "compressed.mp4");
+        Check(new FileInfo(compressed).Length > 0, "custom bitrate writes a video");
         string drawn = Saved(f => f, new ExportChoice(false, 0.5, 15), doc =>
         {
             doc.Add(new Mark { Tool = Tool.Shape, Shape = ShapeKind.Rectangle, Color = Colors.Lime, Fill = Colors.Lime, Points = [new Point(200, 100), new Point(300, 160)] });

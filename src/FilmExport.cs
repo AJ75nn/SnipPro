@@ -9,11 +9,18 @@ namespace SnipPro;
 
 /// <summary>How a video is saved.</summary>
 /// <param name="Scale">1 keeps the size of the picture.</param>
-sealed record ExportChoice(bool Gif, double Scale, int Fps)
+sealed record ExportChoice(bool Gif, double Scale, int Fps, int TargetMbps = 0)
 {
     public static readonly ExportChoice Whole = new(false, 1, 30);
     /// <summary>A GIF has no sound and hardly any compression, so a long one would be larger than anyone wants.</summary>
     public const double LongestGif = 60;
+
+    public int Bitrate(PaintDocument doc)
+    {
+        if (TargetMbps > 0) return TargetMbps * 1_000_000;
+        var (width, height) = SizeOf(doc);
+        return (int)Math.Clamp((double)width * height * Fps * 0.15, 1_000_000, 40_000_000);
+    }
 
     /// <summary>The size of the finished video. Encoders only take even sides.</summary>
     public (int Width, int Height) SizeOf(PaintDocument doc)
@@ -65,7 +72,7 @@ static class FilmExport
         var film = doc.Film!;
         var (width, height) = choice.SizeOf(doc);
         // Enough for sharp text: about 9 Mbit/s for a 1080p screen.
-        int bitrate = (int)Math.Clamp((double)width * height * choice.Fps * 0.15, 1_000_000, 40_000_000);
+        int bitrate = choice.Bitrate(doc);
         using var writer = VideoWriter.Create(path, width, height, choice.Fps, bitrate, reel.HasSound);
         var flow = new SoundFlow(reel, film, 0);
         int frames = Math.Max(1, (int)Math.Round(film.Duration * choice.Fps));

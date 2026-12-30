@@ -1189,10 +1189,21 @@ sealed partial class EditorWindow : Window
     void Actual_Click(object sender, RoutedEventArgs e) => ZoomCentre(1);
     void Fit_Click(object sender, RoutedEventArgs e) => SetZoom(FitZoom);
 
+    readonly PointerHint sizeHint = new();
+
+    internal bool ResizeStroke(int delta)
+    {
+        if (Paper.Tool is not (Tool.Pencil or Tool.Brush or Tool.Calligraphy or Tool.Highlighter or Tool.Airbrush or Tool.Eraser or Tool.Shape)) return false;
+        SizeSlider.Value = Math.Round(SizeSlider.Value) + Math.Sign(delta);
+        return true;
+    }
+
     void Scroller_Wheel(object sender, MouseWheelEventArgs e)
     {
         if (Keyboard.Modifiers == ModifierKeys.Control) ZoomAt(e.GetPosition(Scroller), zoom * (e.Delta > 0 ? 1.2 : 1 / 1.2));
         else if (Keyboard.Modifiers == ModifierKeys.Shift) Scroller.ScrollToHorizontalOffset(Scroller.HorizontalOffset - e.Delta);
+        else if (Keyboard.Modifiers == ModifierKeys.None && Paper.IsMouseOver && ResizeStroke(e.Delta))
+            sizeHint.Show(Scroller, e.GetPosition(Scroller), $"{Paper.StrokeSize:0} px");
         else return;
         e.Handled = true;
     }

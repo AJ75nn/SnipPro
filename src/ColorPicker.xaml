@@ -56,6 +56,8 @@
     </Slider>
     <DockPanel>
       <Border x:Name="Chip" Width="30" Height="30" CornerRadius="15" BorderThickness="2" BorderBrush="{DynamicResource ControlStrongStrokeColorDefaultBrush}" Margin="0,0,10,0"/>
+      <Button x:Name="ScreenButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xEF3C;"
+              ToolTip="{local:T 'Pick color from screen'}" AutomationProperties.Name="{local:T 'Pick color from screen'}" Click="Screen_Click"/>
       <TextBox x:Name="CodeBox" FlowDirection="LeftToRight" AutomationProperties.Name="{local:T 'Color'}" TextChanged="Code_Changed"/>
     </DockPanel>
     <!-- The colors chosen last. -->

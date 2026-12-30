@@ -516,7 +516,7 @@ public partial class App : Application
         overlay.RecordRequested += area =>
         {
             if (Windows.OfType<RecordingWindow>().Any()) { ShowAgain(); return; }
-            var recording = new RecordingWindow(area);
+            var recording = new RecordingWindow(area, overlay.RecordLimit);
             recording.Closed += (_, _) => ShowAgain();
             recording.Finished += reel => OpenVideo(reel);
             recording.Show();

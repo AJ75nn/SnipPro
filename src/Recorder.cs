@@ -19,7 +19,7 @@ namespace SnipPro;
 
 /// <summary>Records a screen area to an H.264 .mp4 with the encoder built into Windows. The sound is recorded beside it, see <see cref="SoundCapture"/>.</summary>
 /// <param name="time">Runs and stands still for picture, sound and clicks alike.</param>
-sealed class Recorder(Int32Rect area, string path, RecordClock? time = null)
+sealed class Recorder(Int32Rect area, string path, RecordClock? time = null, TimeSpan? limit = null)
 {
     const int Fps = 30;
     /// <summary>The Windows encoder refuses pictures smaller than this.</summary>
@@ -67,6 +67,11 @@ sealed class Recorder(Int32Rect area, string path, RecordClock? time = null)
             // A slow grab drops frames instead of slowing the video down, because the time stamp is the real time.
             frame = Math.Max(frame, (int)(clock.Now * Fps));
             var at = Elapsed;
+            if (limit is TimeSpan end && at >= end)
+            {
+                Stop();
+                return;
+            }
             var bytes = Grab(bitmap);
             var sample = MediaStreamSample.CreateFromBuffer(bytes.AsBuffer(), at);
             sample.Processed += (_, _) => spare.Add(bytes);
@@ -221,7 +226,7 @@ sealed class RecordingWindow : Window
     readonly RecordClock clock = new();
     readonly Recorder recorder;
     readonly Window frame;
-    readonly TextBlock time = new() { Foreground = Brushes.White, FontSize = 14, Width = 48, VerticalAlignment = VerticalAlignment.Center, Text = "00:00" };
+    readonly TextBlock time = new() { Foreground = Brushes.White, FontSize = 14, Width = 72, VerticalAlignment = VerticalAlignment.Center, Text = "00:00:00" };
     readonly System.Windows.Shapes.Ellipse light = new() { Width = 10, Height = 10, Fill = Brushes.Red, Margin = new Thickness(0, 0, 10, 0) };
     readonly Button pause = new() { MinWidth = 72, Margin = new Thickness(8, 0, 0, 0) };
     bool done;
@@ -229,9 +234,12 @@ sealed class RecordingWindow : Window
     /// <summary>The video is complete. Whoever takes it also looks after its files.</summary>
     public event Action<Reel>? Finished;
 
-    public RecordingWindow(Int32Rect area)
+    readonly TimeSpan? limit;
+
+    public RecordingWindow(Int32Rect area, TimeSpan? limit = null)
     {
-        recorder = new Recorder(area, Path.Combine(folder, Reel.VideoName), clock);
+        this.limit = limit;
+        recorder = new Recorder(area, Path.Combine(folder, Reel.VideoName), clock, limit);
         Title = "SnipPro";
         ThemeMode = ThemeMode.Dark;
         WindowStyle = WindowStyle.None;
@@ -318,7 +326,12 @@ sealed class RecordingWindow : Window
 
     async Task Record()
     {
-        var timer = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Normal, (_, _) => time.Text = recorder.Elapsed.ToString(@"mm\:ss"), Dispatcher);
+        var timer = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Normal, (_, _) =>
+        {
+            var elapsed = recorder.Elapsed;
+            var display = limit is TimeSpan end ? end - elapsed : elapsed;
+            time.Text = (display < TimeSpan.Zero ? TimeSpan.Zero : display).ToString(@"hh\:mm\:ss");
+        }, Dispatcher);
         var sounds = new List<(SoundTrack Track, SoundCapture Capture)>();
         InputLog? log = null;
         Reel? reel = null;

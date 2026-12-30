@@ -1194,6 +1194,9 @@ static partial class Tests
         overlay.Select(new Rect(50, 60, 300, 200));
         Check(start.IsEnabled, "large enough");
         Int32Rect? area = null;
+        Same(overlay.RecordLimit, null, "recording defaults to manual stop");
+        ((ComboBox)overlay.FindName("StopAfter")).SelectedIndex = 3;
+        Same(overlay.RecordLimit, (TimeSpan?)TimeSpan.FromMinutes(1), "the recording limit uses active time");
         overlay.RecordRequested += a => area = a;
         Press(start);
         Same(area, new Int32Rect(50, 60, 300, 200), "the picked area is recorded");
@@ -1502,6 +1505,20 @@ static partial class Tests
 
     static void PickedColors()
     {
+        Same(Native.FromColorRef(0x563412), (Color?)Color.FromRgb(0x12, 0x34, 0x56), "screen color uses COLORREF channel order");
+        Same(Native.FromColorRef(uint.MaxValue), null, "failed screen read preserves the current color");
+        var editor = new EditorWindow();
+        var paper = (CanvasView)editor.FindName("Paper");
+        foreach (var tool in new[] { Tool.Brush, Tool.Pencil, Tool.Calligraphy, Tool.Airbrush, Tool.Highlighter, Tool.Shape, Tool.Eraser })
+        {
+            paper.Tool = tool;
+            double initial = paper.StrokeSize;
+            Check(editor.ResizeStroke(120) && paper.StrokeSize == initial + 1, $"{tool} grows by one pixel");
+            Check(editor.ResizeStroke(-120) && paper.StrokeSize == initial, $"{tool} shrinks by one pixel");
+        }
+        paper.Tool = Tool.Move;
+        Check(!editor.ResizeStroke(120), "move keeps normal scrolling");
+        editor.Close();
         // Every seventh step of each part, with both ends of the range.
         var parts = Enumerable.Range(0, 37).Select(i => (byte)(i * 7)).Append((byte)255).ToList();
         foreach (var color in from r in parts from g in parts from b in parts select Color.FromRgb(r, g, b))
@@ -1550,6 +1567,14 @@ static partial class Tests
 
     static void Recording()
     {
+        var screens = System.Windows.Forms.Screen.AllScreens;
+        foreach (var screen in screens)
+        {
+            var bounds = screen.Bounds;
+            var point = new System.Drawing.Point(bounds.Left + bounds.Width / 2, bounds.Top + bounds.Height / 2);
+            Check(Native.ScreenColor(point) != null, $"eyedropper reads a pixel on {screen.DeviceName}");
+        }
+        Console.WriteLine($"note: sampled {screens.Length} monitor(s)");
         // A corner of the real screen, kept only for the length of this check.
         var area = new Int32Rect(0, 0, 401, 301);
         string path = Path.Combine(Path.GetTempPath(), $"SnipPro check {Guid.NewGuid():N}.mp4"), wav = path + ".wav";
@@ -1591,6 +1616,18 @@ static partial class Tests
             double upright = Difference(first), upsideDown = Difference(Imaging.Transform(first, new ScaleTransform(1, -1)));
             Console.WriteLine($"note: video differs from the screen by {upright:0.0} of 255 (upside down: {upsideDown:0.0})");
             Check(upright <= upsideDown && upright < 25, "video shows the screen the right way up");
+
+            var timed = new Recorder(area, path + ".timed.mp4", limit: TimeSpan.FromSeconds(1));
+            try
+            {
+                var recording = Task.Run(timed.Run);
+                Check(recording.Wait(10_000) && timed.Elapsed.TotalSeconds is >= 1 and < 1.5, "recording stops at the requested duration");
+            }
+            finally
+            {
+                timed.Stop();
+                File.Delete(path + ".timed.mp4");
+            }
         }
         finally
         {

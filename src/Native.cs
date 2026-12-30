@@ -184,6 +184,23 @@ static class Native
         return Imaging.Trim(Imaging.FromPixels(pixels, side, side)) is { } part ? Mark.Picture(part.Image, part.At + new Vector(at.X - side / 2 - screen.X, at.Y - side / 2 - screen.Y)) : null;
     }
 
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr window);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr window, IntPtr context);
+    [DllImport("gdi32.dll")] static extern uint GetPixel(IntPtr context, int x, int y);
+
+    public static System.Windows.Media.Color? ScreenColor() => ScreenColor(Forms.Cursor.Position);
+
+    internal static System.Windows.Media.Color? ScreenColor(Gdi.Point at)
+    {
+        var context = GetDC(IntPtr.Zero);
+        if (context == IntPtr.Zero) return null;
+        try { return FromColorRef(GetPixel(context, at.X, at.Y)); }
+        finally { ReleaseDC(IntPtr.Zero, context); }
+    }
+
+    internal static System.Windows.Media.Color? FromColorRef(uint value) => value == uint.MaxValue ? null :
+        System.Windows.Media.Color.FromRgb((byte)value, (byte)(value >> 8), (byte)(value >> 16));
+
     /// <summary>The rectangle around all monitors. Its origin is negative when a monitor sits left of or above the main one.</summary>
     public static Int32Rect VirtualScreen
     {

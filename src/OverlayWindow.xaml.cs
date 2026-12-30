@@ -104,6 +104,8 @@ sealed partial class OverlayWindow : Window
     public event Action<SnipMode, int>? DelayRequested;
     /// <summary>The user wants this screen area recorded.</summary>
     public event Action<Int32Rect>? RecordRequested;
+    static readonly int[] StopSeconds = [0, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
+    internal TimeSpan? RecordLimit => StopAfter.SelectedIndex > 0 ? TimeSpan.FromSeconds(StopSeconds[StopAfter.SelectedIndex]) : null;
     /// <summary>The user wants this screen area scrolled and captured as one long picture.</summary>
     public event Action<Int32Rect>? ScrollRequested;
 
@@ -121,6 +123,8 @@ sealed partial class OverlayWindow : Window
         this.windows = windows;
         full = new Rect(0, 0, desktop.Width, desktop.Height);
         InitializeComponent();
+        StopAfter.ItemsSource = StopSeconds.Select(seconds => seconds == 0 ? "∞" : TimeSpan.FromSeconds(seconds).ToString(@"hh\:mm\:ss")).ToList();
+        StopAfter.SelectedIndex = 0;
         Root.Width = Surface.Width = desktop.Width;
         Root.Height = Surface.Height = desktop.Height;
         Surface.Paint = PaintSurface;
@@ -628,9 +632,22 @@ sealed partial class OverlayWindow : Window
         return marks.Exists(m => m.Hit(p, Reach(p) / 2)) ? Cursors.Hand : lasso == null ? Cursors.SizeAll : Cursors.Arrow;
     }
 
+    readonly PointerHint sizeHint = new();
+
     void Surface_Wheel(object sender, MouseWheelEventArgs e)
     {
-        if (tool != null || picked >= 0) SetPen(color, Math.Clamp(size + Math.Sign(e.Delta), 1, 40));
+        if (tool is Tool.Redact || (tool == null && picked < 0) || Picked is { IsCover: true } or { IsNumber: true }) return;
+        double next = Math.Clamp(size + Math.Sign(e.Delta), 1, 40);
+        if (next != size) SetPen(color, next);
+        double pixels = (Picked?.Tool ?? tool) switch
+        {
+            Tool.Highlighter => size * 4 + 6,
+            Tool.Text => TextLook.Size,
+            Tool.Number => 22 + size * 2,
+            _ => size
+        };
+        sizeHint.Show(Surface, e.GetPosition(Surface), $"{pixels:0} px");
+        e.Handled = true;
     }
 
     // ---- Drawings ----------------------------------------------------------------------------------------------

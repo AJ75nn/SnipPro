@@ -10,6 +10,7 @@ namespace SnipPro;
 /// <summary>Asks how to save a video, saves it, and shows how far it is.</summary>
 sealed partial class ExportDialog : Window
 {
+    static readonly int[] Rates = [0, 1, 2, 4, 6, 8, 12, 20, 40];
     static readonly double[] Sizes = [1, 0.75, 0.5, 0.25];
     // Times in a GIF are whole hundredths of a second, and most programs play anything faster than 20 slowly.
     static readonly int[] VideoFps = [60, 30, 15], GifFps = [20, 10, 5];
@@ -29,12 +30,16 @@ sealed partial class ExportDialog : Window
     {
         (this.doc, this.reel) = (doc, reel);
         InitializeComponent();
+        filling = true;
+        RateBox.ItemsSource = Rates.Select(rate => rate == 0 ? T("Automatic") : Ltr($"{rate} Mbps")).ToList();
+        RateBox.SelectedIndex = 0;
         Fill();
     }
 
     bool Gif => GifKind.IsChecked == true;
 
-    internal ExportChoice Choice => new(Gif, Sizes[Math.Max(0, SizeBox.SelectedIndex)], (Gif ? GifFps : VideoFps)[Math.Max(0, FpsBox.SelectedIndex)]);
+    internal ExportChoice Choice => new(Gif, Sizes[Math.Max(0, SizeBox.SelectedIndex)], (Gif ? GifFps : VideoFps)[Math.Max(0, FpsBox.SelectedIndex)],
+        Gif ? 0 : Rates[RateBox.SelectedIndex]);
 
     void Fill()
     {
@@ -44,7 +49,19 @@ sealed partial class ExportDialog : Window
         (SizeBox.SelectedIndex, FpsBox.SelectedIndex) = Gif ? gif : video;
         filling = false;
         Options.IsEnabled = ProjectKind.IsChecked != true;
+        RateRow.Visibility = VideoKind.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        ShowNote();
+    }
+
+    void ShowNote()
+    {
         double length = doc.Film!.Duration;
+        if (VideoKind.IsChecked == true && Choice.TargetMbps > 0)
+        {
+            double megabytes = (Choice.Bitrate(doc) / 8 + (reel.HasSound ? 24000 : 0)) * length / 1_000_000;
+            Note.Text = T("Estimated size: {0} MB", Ltr($"{megabytes:0.##}"));
+            return;
+        }
         Note.Text = ProjectKind.IsChecked == true ? T("The project holds the whole recording, also what you cut out or covered.")
             : Gif && length > ExportChoice.LongestGif ? T("Only the first {0} seconds are saved. A longer GIF would be too large to share.", ExportChoice.LongestGif)
             : "";
@@ -55,6 +72,7 @@ sealed partial class ExportDialog : Window
     void Option_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (filling) return;
+        ShowNote();
         if (Gif) gif = (SizeBox.SelectedIndex, FpsBox.SelectedIndex); else video = (SizeBox.SelectedIndex, FpsBox.SelectedIndex);
     }
 
