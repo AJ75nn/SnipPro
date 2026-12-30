@@ -135,7 +135,10 @@ sealed class Editor : Window
     {
         board.CommitText();
         var picture = board.Doc;
+        int layers = picture.Layers.Count;
         string? to = path != null && !elsewhere ? await ImageActions.SaveTo(this, picture, path) ? path : null : await ImageActions.SaveAs(this, picture, path);
+        // Making redacted areas permanent can delete layers. The pick goes by their place, so it would be on another element then.
+        if (picture.Layers.Count != layers) board.Unpick();
         if (to == null) return false;
         if (ProjectFile.Is(to)) path = to;
         picture.MarkSaved();
