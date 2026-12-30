@@ -32,6 +32,8 @@ sealed record Film(double Length, Part[] Parts, Int32Rect View, Click[] Clicks, 
 {
     /// <summary>The shortest part, and the shortest time of a drawing.</summary>
     public const double Least = 0.1;
+    /// <summary>A recording has to be shorter than this, in seconds. That is over eleven days, and only a damaged file claims more.</summary>
+    public const double Longest = 1e6;
     /// <summary>How long a new drawing stays.</summary>
     public const double Stay = 3;
     /// <summary>How long the picture takes to move in on a zoomed area, and back.</summary>

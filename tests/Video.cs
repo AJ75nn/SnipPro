@@ -46,6 +46,25 @@ static partial class Tests
         return path;
     }
 
+    /// <summary>A clip that claims another length. It is given in parts of a second, as the file has it.</summary>
+    /// <param name="late">Lets the first frame begin this much later, in 30000 parts of a second. Only for a clip without sound.</param>
+    static byte[] Claiming(byte[] clip, uint perSecond, uint length, uint late = 0)
+    {
+        clip = [.. clip];
+        // The list with the times lies at the end of the file, behind the pictures.
+        int Find(string box) => clip.AsSpan().LastIndexOf(System.Text.Encoding.ASCII.GetBytes(box));
+        void Put(int at, uint value) => System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(clip.AsSpan(at), value);
+        Put(Find("mvhd") + 16, perSecond);
+        Put(Find("mvhd") + 20, length);
+        if (late == 0) return clip;
+        // One more box says how much later than its turn each frame shows. All boxes around it grow by its 24 bytes.
+        foreach (string box in new[] { "moov", "trak", "mdia", "minf", "stbl" }) Put(Find(box) - 4, System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(clip.AsSpan(Find(box) - 4)) + 24);
+        int at = Find("stss") - 4;
+        clip = [.. clip[..at], 0, 0, 0, 24, .. "ctts"u8, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 120, 0, 0, 0, 0, .. clip[at..]];
+        Put(at + 20, late);
+        return clip;
+    }
+
     static short[] Beep(long at, int count, bool on = true) => [.. Enumerable.Range(0, count).SelectMany(i => (short)(on ? 12000 * Math.Sin((at + i) * 2 * Math.PI * 1000 / SoundTrack.Rate) : 0) is var s ? new[] { s, s } : [])];
 
     static Color PixelOf(BitmapSource image, int x, int y) => Imaging.Pixels(image)[y * image.PixelWidth + x] is var p ? Color.FromRgb((byte)(p >> 16), (byte)(p >> 8), (byte)p) : default;
@@ -305,6 +324,36 @@ static partial class Tests
         catch (OperationCanceledException) { Check(!File.Exists(half) && Directory.GetFiles(folder, "SnipPro *").Length == 0, "a cancelled video leaves nothing"); }
     });
 
+    /// <summary>How long a video is comes from the file, which can claim anything.</summary>
+    static void VideoLengths() => InFolder(folder =>
+    {
+        byte[] clip = File.ReadAllBytes(Clip(folder, sound: false));
+        string path = Path.Combine(folder, "claims.mp4");
+        double? Opened(Func<double> open) { try { return Math.Round(open(), 3); } catch (InvalidDataException) { return null; } }
+        double? Read() => Opened(() => { using var reader = new VideoReader(path); return reader.Length; });
+        double? Open() => Opened(() => { using var reel = Reel.Open(path); return reel.Document().Film!.Length; });
+        foreach (var (what, bytes) in new[] { ("nothing", Claiming(clip, 1, 0)), ("less than nothing", Claiming(clip, 30_000, 15_000, late: 30_000)), ("more than a project may hold", Claiming(clip, 1, 1_000_000)), ("a hundred years", Claiming(clip, 1, uint.MaxValue)) })
+        {
+            File.WriteAllBytes(path, bytes);
+            Same((Read(), Open()), (null, null), $"a video that lasts {what} is refused");
+            try { using var alone = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None); Check(true, "let go of"); }
+            catch (IOException) { Check(false, $"a refused video that lasts {what} is let go of"); }
+            File.Delete(path);
+        }
+        Check(!Directory.EnumerateDirectories(ImageActions.TempFolder).Any(), "and leaves nothing behind");
+
+        File.WriteAllBytes(path, Claiming(clip, 30_000, 150_000, late: 30_000));
+        Same((Read(), Open(), FlashesIn(path)), (4.0, 4.0, "1.0 3.0"), "a video that begins late counts from its first frame");
+        File.WriteAllBytes(path, Claiming(clip, 1, 50_000));
+        Same((Read(), Open()), (50_000.0, 50_000.0), "a silent video may be longer than sound can be");
+        using (var writer = VideoWriter.Create(path, ClipWidth, ClipHeight, 30, 1_000_000, sound: false))
+        {
+            writer.Add(new byte[ClipWidth * ClipHeight * 4], 0, 1 / 30.0);
+            writer.Finish();
+        }
+        Same((Read(), Open()), (0.033, 0.033), "a single frame is a video too");
+    });
+
     static void SoundTracks() => InFolder(folder =>
     {
         using (var track = SoundTrack.Create(Path.Combine(folder, "a.wav")))
@@ -413,6 +462,16 @@ static partial class Tests
         Refused("a speed of nothing", p => Change(p, "\"Speed\": 2", "\"Speed\": 0"));
         Refused("a part beside the recording", p => Change(p, "\"To\": 1.5", "\"To\": 99"));
         Refused("an area beside the picture", p => Change(p, "\"Y\": 0,", "\"Y\": 5000,"));
+        // Together with the size of the area, these are too large for an int.
+        Refused("an area as far to the right as a number goes", p => Change(p, "\"X\": 0,", $"\"X\": {int.MaxValue},"));
+        Refused("an area as far down as a number goes", p => Change(p, "\"Y\": 0,", $"\"Y\": {int.MaxValue},"));
+        Refused("a video that claims to last for a hundred years", p =>
+        {
+            using var zip = System.IO.Compression.ZipFile.Open(p, System.IO.Compression.ZipArchiveMode.Update);
+            zip.GetEntry("video.mp4")!.Delete();
+            using var entry = zip.CreateEntry("video.mp4").Open();
+            entry.Write(Claiming(File.ReadAllBytes(clip), 1, uint.MaxValue));
+        });
         Refused("more sound than the video is long", p =>
         {
             Change(p, "\"Parts\": [", "\"Parts\": [ ");

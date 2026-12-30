@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Windows;
@@ -7,6 +8,8 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Win32;
+using Windows.ApplicationModel;
+using Windows.ApplicationModel.Activation;
 using Forms = System.Windows.Forms;
 
 namespace SnipPro;
@@ -15,6 +18,11 @@ namespace SnipPro;
 public partial class App : Application
 {
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    /// <summary>The startup entry in store/AppxManifest.xml.</summary>
+    internal const string StartupId = "SnipPro";
+
+    /// <summary>Whether this is the app from the Store. A program can also carry the identity of the packaged one that started it, so the folder counts too.</summary>
+    internal static bool InPackage { get; } = Native.PackageFolder() is { } folder && AppContext.BaseDirectory.StartsWith(folder, StringComparison.OrdinalIgnoreCase);
 
     Mutex? running;
     EventWaitHandle? wake;
@@ -51,10 +59,12 @@ public partial class App : Application
         if (Registry.GetValue(Lang.SettingsKey, "View", null) is int view) EditorWindow.View = (Aids)view;
         running = new Mutex(true, "SnipPro.Running", out bool first);
         wake = new EventWaitHandle(false, EventResetMode.AutoReset, "SnipPro.Wake");
+        // The startup entry of the packaged app can't be given arguments.
+        bool quiet = e.Args.Contains("--tray") || InPackage && AppInstance.GetActivatedEventArgs()?.Kind == ActivationKind.StartupTask;
         if (!first)
         {
-            // Already in the tray: ask that copy to open the files, or to show itself.
-            if (FileLink.FilesIn(e.Args) is not { Length: > 0 } handed || !FileLink.Send(handed)) wake.Set();
+            // Already in the tray: ask that copy to open the files, or to show itself. Not when Windows starts both the downloaded app and the one from the Store.
+            if ((FileLink.FilesIn(e.Args) is not { Length: > 0 } handed || !FileLink.Send(handed)) && !quiet) wake.Set();
             Shutdown();
             return;
         }
@@ -77,7 +87,7 @@ public partial class App : Application
         CreateTray();
         FileLink.Listen(OpenFiles);
         if (FileLink.FilesIn(e.Args) is { Length: > 0 } files) OpenFiles(files);
-        else if (!e.Args.Contains("--tray")) ShowStart();
+        else if (!quiet) ShowStart();
         undecided = left.Count > 0;
         if (undecided) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => Recover(left));
     }
@@ -206,20 +216,30 @@ public partial class App : Application
         settings.Activate();
     }
 
-    internal static bool StartsWithWindows
+    /// <summary>Windows never sees what a packaged app writes to the registry, so that one has an entry among the startup apps instead.</summary>
+    internal static async Task<bool> StartsWithWindows()
     {
-        get
-        {
-            using var key = Registry.CurrentUser.OpenSubKey(RunKey);
-            return key?.GetValue("SnipPro") != null;
-        }
-        set
-        {
-            using var key = Registry.CurrentUser.CreateSubKey(RunKey);
-            if (value) key.SetValue("SnipPro", $"\"{Environment.ProcessPath}\" --tray");
-            else key.DeleteValue("SnipPro", false);
-        }
+        if (InPackage) return IsOn((await StartupTask.GetAsync(StartupId)).State);
+        using var key = Registry.CurrentUser.OpenSubKey(RunKey);
+        return key?.GetValue("SnipPro") != null;
     }
+
+    internal static async Task StartWithWindows(bool start)
+    {
+        if (InPackage)
+        {
+            var entry = await StartupTask.GetAsync(StartupId);
+            if (!start) entry.Disable();
+            // What was switched off in the settings of Windows can only be switched on there.
+            else if (!IsOn(await entry.RequestEnableAsync())) Process.Start(new ProcessStartInfo("ms-settings:startupapps") { UseShellExecute = true });
+            return;
+        }
+        using var key = Registry.CurrentUser.CreateSubKey(RunKey);
+        if (start) key.SetValue("SnipPro", $"\"{Environment.ProcessPath}\" --tray");
+        else key.DeleteValue("SnipPro", false);
+    }
+
+    static bool IsOn(StartupTaskState state) => state is StartupTaskState.Enabled or StartupTaskState.EnabledByPolicy;
 
     /// <summary>Whether each snip leaves a card. Switching it off also takes away the ones that are there.</summary>
     internal static bool LeavesCards

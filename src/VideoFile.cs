@@ -23,6 +23,7 @@ sealed class VideoReader : IDisposable
     public double Length { get; }
 
     /// <exception cref="COMException">Windows can't read this file.</exception>
+    /// <exception cref="InvalidDataException">It is damaged or empty.</exception>
     public VideoReader(string path)
     {
         Mf.Start();
@@ -43,6 +44,10 @@ sealed class VideoReader : IDisposable
         late = next.Value.Time;
         next = (next.Value.Sample, 0);
         Length = length.Value / Mf.Second - late;
+        if (Length is > 0 and < Film.Longest) return;
+        // Who asked for it gets nothing to dispose, so the file would stay open.
+        Dispose();
+        throw Damaged();
     }
 
     static InvalidDataException Damaged() => new(T("The video is damaged."));

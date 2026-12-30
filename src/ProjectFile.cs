@@ -89,7 +89,7 @@ static partial class ProjectFile
 
     static bool IsSound(Film film, Contents c)
     {
-        if (film is not { Length: > 0 and < 1e6, Parts.Length: > 0, Clicks: not null, Keys: not null, Sound: >= 0 and <= 4, Voice: >= 0 and <= 4 } || film.View is not { X: >= 0, Y: >= 0 } || film.View.Width != c.Width || film.View.Height != c.Height) return false;
+        if (film is not { Length: > 0 and < Film.Longest, Parts.Length: > 0, Clicks: not null, Keys: not null, Sound: >= 0 and <= 4, Voice: >= 0 and <= 4 } || film.View is not { X: >= 0, Y: >= 0 } || film.View.Width != c.Width || film.View.Height != c.Height) return false;
         double from = 0;
         foreach (var part in film.Parts)
         {
