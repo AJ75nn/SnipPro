@@ -2309,6 +2309,28 @@ static partial class Tests
             Click(Find<CheckBox>("CardsBox"));
             Check(App.LeavesCards, "and on again");
 
+            var magnifier = Find<CheckBox>("MagnifierBox");
+            Check(magnifier.IsChecked == true, "selection magnifier is on by default");
+            var screen = Noise(600, 400);
+            var desktop = new Int32Rect(0, 0, 600, 400);
+            var start = new Point(50, 60);
+            var shown = new OverlayWindow(screen, desktop, [], SnipMode.Rectangle);
+            shown.BeginByKey(start);
+            Click(magnifier);
+            Check(Kept("SelectionMagnifier") is 0 && ((CheckBox)new SettingsWindow().FindName("MagnifierBox")).IsChecked == false,
+                "a reopened settings window shows the magnifier is off");
+            var hidden = new OverlayWindow(screen, desktop, [], SnipMode.Rectangle);
+            hidden.BeginByKey(start);
+            Rect area = new(start, new Size(hidden.Compose().Width, hidden.Compose().Height));
+            var plain = new OverlayWindow(screen, desktop, [], SnipMode.Rectangle);
+            plain.Select(area);
+            int[] OverlayPixels(OverlayWindow overlay) => Imaging.Pixels(Imaging.Render(600, 400, ((Surface)overlay.FindName("Surface")).Paint!));
+            var plainPixels = OverlayPixels(plain);
+            Check(OverlayPixels(hidden).SequenceEqual(plainPixels), "keyboard selection draws no magnifier while off");
+            Check(!OverlayPixels(shown).SequenceEqual(plainPixels), "keyboard selection draws the magnifier while on");
+            Click(magnifier);
+            Check(App.ShowsSelectionMagnifier && Kept("SelectionMagnifier") is 1, "selection magnifier can be turned back on");
+
             Check(App.LastArea == null, "no last area at first");
             App.LastArea = new Int32Rect(-1920, 40, 800, 600);
             Same((App.LastArea, Kept("LastArea")), (new Int32Rect(-1920, 40, 800, 600), (object)"-1920,40,800,600"), "the last area is kept");

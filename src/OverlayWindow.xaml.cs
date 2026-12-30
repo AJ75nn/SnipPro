@@ -53,6 +53,7 @@ sealed partial class OverlayWindow : Window
     readonly SnipGoal goal;
     /// <summary>The mouse pointer when the screen was frozen, if the user wants it in the snip.</summary>
     readonly Mark? pointer;
+    readonly bool showSelectionMagnifier = App.ShowsSelectionMagnifier;
     /// <summary>The pixel that the loupe shows, or null without one.</summary>
     Point? loupe;
     readonly BitmapSource screen;
@@ -207,7 +208,7 @@ sealed partial class OverlayWindow : Window
     /// <summary>The pixels around the pointer, enlarged, with its place on the screen and its color. So an edge can be hit at the first try.</summary>
     void PaintLoupe(DrawingContext dc)
     {
-        if (loupe is not { } at) return;
+        if (!showSelectionMagnifier || loupe is not { } at) return;
         const int around = 7, cells = 2 * around + 1;
         var (monitor, scale) = MonitorAt(at);
         double cell = Math.Round(8 * scale), side = cells * cell, gap = 22 * scale, line = 18 * scale;

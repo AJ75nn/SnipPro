@@ -353,6 +353,7 @@
   "Open SnipPro projects with a double click": "فتح مشاريع SnipPro بنقرة مزدوجة",
   "Shortcuts": "الاختصارات",
   "Snips": "اللقطات",
+  "Show the selection magnifier": "إظهار العدسة المكبرة للتحديد",
   "Show the mouse pointer in snips": "إظهار مؤشر الماوس في اللقطات",
   "It is an element of its own, so the editor can move or delete it.": "إنه عنصر مستقل، لذا يمكن للمحرر نقله أو حذفه.",
   "Also save each copied snip as a picture": "حفظ كل لقطة منسوخة كصورة أيضًا",

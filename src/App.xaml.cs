@@ -259,6 +259,12 @@ public partial class App : Application
         set => Registry.SetValue(Lang.SettingsKey, "Pointer", value ? 1 : 0);
     }
 
+    internal static bool ShowsSelectionMagnifier
+    {
+        get => Registry.GetValue(Lang.SettingsKey, "SelectionMagnifier", null) is not 0;
+        set => Registry.SetValue(Lang.SettingsKey, "SelectionMagnifier", value ? 1 : 0);
+    }
+
     /// <summary>The area of the last snip, in pixels of the whole desktop. Kept for the next start.</summary>
     internal static Int32Rect? LastArea
     {

@@ -44,6 +44,7 @@
       <TextBlock Text="{local:T 'Snips'}" Style="{StaticResource Heading}"/>
       <Border Style="{StaticResource Part}">
         <StackPanel>
+          <CheckBox x:Name="MagnifierBox" Content="{local:T 'Show the selection magnifier'}" Click="Magnifier_Click"/>
           <CheckBox x:Name="PointerBox" Content="{local:T 'Show the mouse pointer in snips'}" Click="Pointer_Click"/>
           <TextBlock Text="{local:T 'It is an element of its own, so the editor can move or delete it.'}" Style="{StaticResource Small}" TextWrapping="Wrap" Margin="0,2,0,6"/>
           <CheckBox x:Name="CopiesBox" Content="{local:T 'Also save each copied snip as a picture'}" Click="Copies_Click"/>

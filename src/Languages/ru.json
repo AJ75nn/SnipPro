@@ -353,6 +353,7 @@
   "Open SnipPro projects with a double click": "Открывать проекты SnipPro двойным щелчком",
   "Shortcuts": "Сочетания клавиш",
   "Snips": "Снимки",
+  "Show the selection magnifier": "Показывать лупу при выборе области",
   "Show the mouse pointer in snips": "Показывать указатель мыши на снимках",
   "It is an element of its own, so the editor can move or delete it.": "Это отдельный элемент, его можно переместить или удалить в редакторе.",
   "Also save each copied snip as a picture": "Сохранять копируемые снимки и в папку",
