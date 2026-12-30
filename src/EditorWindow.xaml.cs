@@ -69,6 +69,7 @@ sealed partial class EditorWindow : Window
     static Visibility If(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
 
     public bool IsUntouched => blank && !Doc.Dirty && !Paper.HasUncommitted;
+    public bool HasUnsavedWork => Doc.Dirty || !kept || Paper.HasUncommitted;
 
     /// <summary>The window is the small start screen, which only starts snips, until someone wants to edit.</summary>
     bool small;

@@ -43,7 +43,7 @@ static partial class Tests
         }));
         foreach (var (name, test) in new (string, Action)[]
         {
-            ("boxes", Boxes), ("toolbars", Toolbars), ("fill", Fill), ("eraser", Eraser), ("marks", Marks), ("shapes", AllShapes),
+            ("boxes", Boxes), ("unsaved", Unsaved), ("replacing", Replacing), ("toolbars", Toolbars), ("fill", Fill), ("eraser", Eraser), ("marks", Marks), ("shapes", AllShapes),
             ("undo", UndoRedo), ("picture", WholePicture), ("turning", Turning), ("layers", Layers), ("filling", Filling), ("canvas", CanvasPieces), ("elements", Elements),
             ("together", Together), ("groups", Groups), ("order", Order), ("snapping", Snapping), ("guides", Guides), ("panel", Panel), ("start screen", StartScreen), ("snip bar", SnipBar), ("last area", LastArea), ("angles", Angles), ("breaks", LineBreaks), ("areas", Areas), ("edges", CanvasEdges), ("pasting", Pasting), ("instant", Instant), ("handling", Handling), ("numbers", Numbers), ("collage", Collage), ("files", Files), ("projects", Projects), ("overlay", Overlay), ("overlay drawings", OverlayDrawings), ("pieces", Pieces), ("cards", Cards), ("card time", CardTime), ("handed out", HandedOut), ("settings", Settings), ("pins", Pins), ("redact", Redact),
             ("films", Films), ("film document", FilmDocument), ("timeline", TimelineMouse), ("video files", VideoFiles), ("video lengths", VideoLengths), ("sound tracks", SoundTracks), ("video projects", VideoProjects), ("recovery", Recovering), ("noted keys", NotedKeys), ("video window", VideoWindow), ("past snips", Past), ("links", Links), ("exact", Exact),
@@ -2369,6 +2369,56 @@ static partial class Tests
             Directory.Delete(ImageActions.TempFolder, true);
             ImageActions.TempFolder = usual;
         }
+    }
+
+    /// <summary>What keeps Windows from signing out until the user has looked at it.</summary>
+    static void Unsaved()
+    {
+        var editor = new EditorWindow();
+        var paper = (CanvasView)editor.FindName("Paper");
+        Check(!App.HoldsWork(editor), "an empty editor holds nothing up");
+        paper.Doc.Add(new Mark { Tool = Tool.Shape, Size = 5, Color = Colors.Red, Points = [new Point(10, 10), new Point(60, 50)] });
+        Check(App.HoldsWork(editor), "a drawing does");
+        paper.Doc.MarkSaved();
+        Check(!App.HoldsWork(editor), "until it is saved");
+        editor.Load(new PaintDocument(Noise(120, 90)));
+        Check(App.HoldsWork(editor), "a snip that is nowhere else does, even without a change");
+        Check(App.HoldsWork(new RecordingWindow(new Int32Rect(0, 0, 100, 100))), "so does a recording");
+        Check(!App.HoldsWork(new CardWindow()) && !App.HoldsWork(new SettingsWindow()), "cards and settings don't");
+    }
+
+    /// <summary>Saving over a file. The old one has to survive whatever goes wrong.</summary>
+    static void Replacing()
+    {
+        string folder = Directory.CreateTempSubdirectory("SnipPro").FullName, path = Path.Combine(folder, "a.png");
+        byte[] old = [1, 2, 3], other = [4, 5, 6, 7];
+        string Now() => string.Join(",", File.ReadAllBytes(path)) + " in " + Directory.GetFiles(folder).Length;
+        bool Fails()
+        {
+            try { Imaging.WriteFile(path, other); return false; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return true; }
+        }
+        try
+        {
+            Imaging.WriteFile(path, old);
+            Same(Now(), "1,2,3 in 1", "a new file");
+            var born = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            File.SetCreationTimeUtc(path, born);
+            Imaging.WriteFile(path, other);
+            Same((Now(), File.GetCreationTimeUtc(path)), ("4,5,6,7 in 1", born), "a file is replaced, stays the same one to Windows, and nothing is left beside it");
+
+            Imaging.WriteFile(path, old);
+            File.SetAttributes(path, FileAttributes.ReadOnly);
+            Check(Fails(), "a write-protected file is refused");
+            Same(Now(), "1,2,3 in 1", "and stays as it was");
+            File.SetAttributes(path, FileAttributes.Normal);
+            using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read)) Check(Fails(), "so is one that another program holds");
+            Same(Now(), "1,2,3 in 1", "which stays as well");
+            // Such a program allows writing, but not the swap.
+            using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) Check(!Fails(), "a file that may only be written to is still saved");
+            Same(Now(), "4,5,6,7 in 1", "with nothing left beside it");
+        }
+        finally { Directory.Delete(folder, true); }
     }
 
     static void Shoot(string folder, string theme)
