@@ -30,7 +30,7 @@ static partial class Tests
         foreach (var (name, test) in new (string, Action)[]
         {
             ("boxes", Boxes), ("fill", Fill), ("filling", Filling), ("eraser", Eraser), ("marks", Marks), ("shapes", AllShapes), ("undo", UndoRedo), ("picture", WholePicture), ("turning", Turning),
-            ("layers", Layers), ("collage", Collage), ("projects", Projects), ("redacted areas", Redacted), ("files", MacFiles), ("toolbars", Toolbars), ("text direction", TextDirection), ("snipping", Snipping), ("windows", PickingWindows), ("typing", Typing), ("displays", Displays), ("editor", Editing), ("texts", Texts),
+            ("layers", Layers), ("collage", Collage), ("projects", Projects), ("redacted areas", Redacted), ("covered projects", CoveredProjects), ("files", MacFiles), ("toolbars", Toolbars), ("text direction", TextDirection), ("snipping", Snipping), ("windows", PickingWindows), ("typing", Typing), ("displays", Displays), ("editor", Editing), ("texts", Texts),
         })
             try { test(); }
             catch (Exception e) { failures++; Console.WriteLine($"FAILED: {name}: {e}"); }
@@ -94,18 +94,118 @@ static partial class Tests
 
     // ---- Checks ------------------------------------------------------------------------------------------------
 
+    static BitmapSource Stripes() => Imaging.Render(160, 100, dc => { for (int x = 0; x < 160; x += 4) dc.DrawRectangle(x % 8 == 0 ? Brushes.Black : Brushes.White, null, new Rect(x, 0, 4, 100)); });
+
+    /// <summary>An area from 20, 20 to 120, 80.</summary>
+    static Mark Redaction(Cover cover)
+    {
+        var area = Mark.Redaction(cover, new Point(20, 20));
+        area.Points[1] = new Point(120, 80);
+        return area;
+    }
+
     /// <summary>Projects from Windows can hold redacted areas. Nothing of what they cover may show here either.</summary>
     static void Redacted()
     {
-        var stripes = Imaging.Render(160, 100, dc => { for (int x = 0; x < 160; x += 4) dc.DrawRectangle(x % 8 == 0 ? Brushes.Black : Brushes.White, null, new Rect(x, 0, 4, 100)); });
         foreach (var cover in new[] { Cover.Solid, Cover.Pixelate, Cover.Blur })
         {
-            var area = Mark.Redaction(cover, new System.Windows.Point(20, 20));
-            area.Points[1] = new System.Windows.Point(120, 80);
-            var pixels = Imaging.Pixels(new PaintDocument(stripes, [area]).Flatten());
+            var pixels = Imaging.Pixels(new PaintDocument(Stripes(), [Redaction(cover)]).Flatten());
             var inside = Enumerable.Range(20, 60).SelectMany(y => pixels.Skip(y * 160 + 20).Take(100)).Select(p => p & 0xFF).ToList();
             Check(cover == Cover.Solid ? inside.All(v => v == 0) : inside.All(v => v is > 0 and < 255), $"nothing shows through a {cover} area");
         }
+    }
+
+    /// <summary>A project still holds what its redacted areas cover. Whoever saves one is asked about it, as on Windows.</summary>
+    static void CoveredProjects()
+    {
+        string folder = Directory.CreateTempSubdirectory("SnipPro").FullName, path = folder + "/a.snippro", other = folder + "/b.snippro";
+        // Whether the words or the stripes below the area can still be found in a project.
+        (bool Words, bool Stripes) Hidden(string file)
+        {
+            using var zip = System.IO.Compression.ZipFile.OpenRead(file);
+            using var json = new StreamReader(zip.GetEntry("picture.json")!.Open());
+            var pixels = Imaging.Pixels(ProjectFile.Load(file).Layers[0].Image!);
+            return (json.ReadToEnd().Contains("Password"), Enumerable.Range(24, 52).Any(y => pixels.Skip(y * 160 + 24).Take(92).Distinct().Count() > 1));
+        }
+        Mark Words(string text, double y) => new() { Tool = Tool.Text, Text = text, Color = Colors.Red, Font = new TextStyle("Arial", 12), Points = [new Point(30, y)] };
+        try
+        {
+            foreach (var cover in new[] { Cover.Solid, Cover.Pixelate, Cover.Blur })
+            {
+                ProjectFile.Save(new PaintDocument(Stripes(), [Words("Password", 40), Redaction(cover)]), path);
+                File.Delete(other);
+                byte[] before = File.ReadAllBytes(path);
+                var editor = new Editor(Editor.Read(path), path);
+                editor.SetRenderScaling(2);
+                editor.Show();
+                Settle();
+                var doc = editor.Board.Doc;
+                void Save() => Press(editor, PhysicalKey.S, RawInputModifiers.Meta);
+                void Answer(string button)
+                {
+                    editor.OwnedWindows[0].GetVisualDescendants().OfType<Button>().First(b => Equals(b.Content, button)).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    Settle();
+                }
+                doc.Add(Words("Note", 82));
+                Save();
+                Same(editor.OwnedWindows.Count, 1, $"saving a project with a {cover} area asks");
+                if (editor.OwnedWindows.Count == 0) { editor.Board.Doc.MarkSaved(); editor.Close(); continue; }
+                Same(string.Join("|", editor.OwnedWindows[0].GetVisualDescendants().OfType<Button>().Where(b => b.Content is string).Select(b => b.Content)), "Make permanent|Keep editable|Cancel", "with the answers of the Windows app");
+                Answer("Cancel");
+                Save();
+                editor.OwnedWindows[0].Close();
+                Settle();
+                Check(editor.Dirty && File.ReadAllBytes(path).SequenceEqual(before), "Cancel and closing the question save nothing");
+                Save();
+                Answer("Keep editable");
+                Same((editor.Dirty, Hidden(path), ProjectFile.Load(path).Layers.Count), (false, (true, true), 4), "what is covered can be kept");
+                doc.Add(Words("More", 2));
+                Save();
+                Same((editor.OwnedWindows.Count, editor.Dirty), (0, false), "and is not asked about again");
+
+                var look = Imaging.Pixels(doc.Flatten());
+                var saving = ImageActions.SaveTo(editor, doc, other);
+                Settle();
+                Check(!saving.IsCompleted && editor.OwnedWindows.Count == 1 && !File.Exists(other), "another file is asked about");
+                Answer("Make permanent");
+                Check(saving is { IsCompleted: true, Result: true }, "and saved after the answer");
+                Same((Hidden(other), ProjectFile.Load(other).HidesContent), ((false, false), false), $"made permanent, nothing is left below a {cover} area");
+                Check(Imaging.Pixels(ProjectFile.Load(other).Flatten()).Zip(look).All(p => Enumerable.Range(0, 4).All(c => Math.Abs((p.First >>> c * 8 & 255) - (p.Second >>> c * 8 & 255)) <= 2)), "and it looks the same");
+                doc.Undo();
+                Check(doc.HidesContent, "one step takes it back");
+                saving = ImageActions.SaveTo(editor, doc, folder + "/flat.png");
+                Settle();
+                Check(saving is { IsCompleted: true, Result: true }, "a flat picture holds nothing, so nothing is asked");
+                // The layer of the words goes, and the ones above it move down.
+                editor.Board.Press(new Point(35, 88));
+                editor.Board.Release();
+                Same(editor.Board.Picked?.Text, "Note", "a text beside the area is picked");
+                doc.KeepsHidden = null;
+                Save();
+                Answer("Make permanent");
+                Same((editor.Dirty, Hidden(path)), (false, (false, false)), "the editor saves it for good too");
+                Check(editor.Board.Picked?.Text is null or "Note", $"nothing else is picked then: {editor.Board.Picked?.Text}");
+                Press(editor, PhysicalKey.Delete);
+                Check(doc.Marks.Any(m => m.Text == "More"), "and Delete takes no other element");
+                doc.MarkSaved();
+                editor.Close();
+                Settle();
+            }
+        }
+        finally { Directory.Delete(folder, true); }
+        foreach (string language in typeof(App).Assembly.GetManifestResourceNames().Where(n => n.EndsWith(".json")).Select(n => n.Split('.')[^2]).Prepend("en"))
+        {
+            Lang.Use(language);
+            var owner = new Window();
+            owner.Show();
+            _ = Message.Ask(owner, T("This project still holds what lies under the redacted areas. Anyone who opens it can move them away."), T("Make permanent"), T("Keep editable"), T("Cancel"));
+            Settle();
+            var question = owner.OwnedWindows[0];
+            Check(question.GetVisualDescendants().OfType<Button>().Where(b => b.Content is string).All(b => b.TranslatePoint(default, question) is { X: >= 19 and <= 401 } && b.TranslatePoint(new(b.Bounds.Width, 0), question) is { X: >= 19 and <= 401 }), $"the answers fit into the question in {language}");
+            question.Close();
+            owner.Close();
+        }
+        Lang.Use("en");
     }
 
     static void MacFiles()
