@@ -18,6 +18,7 @@ To use other keys and leave PrtScn to Windows, click the keys beside **New snip*
 | Delay | stopwatch button beside New or on the overlay | 3, 5 or 10 seconds |
 
 A loupe beside the pointer shows the pixels around it, their place on the screen and their color. The arrow keys move the pointer pixel by pixel, and Enter starts an area there without the mouse. Once an area is picked, the arrow keys move it, and with Shift they change its size. Ctrl goes ten pixels at once.
+To hide the loupe, turn off **Show the selection magnifier** under **Settings › Snips**.
 
 Drawings on the overlay stay editable until you finish: click one to pick it (the arrow button or **V** puts the drawing tool away), then move, resize, turn, recolour or delete it. The text tool and the tool for dots also drag their own kind; a click with the text tool types in a text. The selected area keeps its grips all the time. Enter or Ctrl+C copies, Ctrl+S saves, Ctrl+E opens the editor, Ctrl+L adds the snip to the picture that is already open, Ctrl+T reads the text, Esc closes.
 

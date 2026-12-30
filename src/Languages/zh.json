@@ -353,6 +353,7 @@
   "Open SnipPro projects with a double click": "双击打开 SnipPro 项目",
   "Shortcuts": "快捷键",
   "Snips": "截图",
+  "Show the selection magnifier": "显示选区放大镜",
   "Show the mouse pointer in snips": "在截图中显示鼠标指针",
   "It is an element of its own, so the editor can move or delete it.": "它是一个独立的元素，可以在编辑器中移动或删除。",
   "Also save each copied snip as a picture": "复制截图时也保存为图片",

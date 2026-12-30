@@ -48,6 +48,7 @@ sealed partial class SettingsWindow : Window
             if (button.Tag is string name) button.Content = App.KeysFor(name) is { } keys ? Keys(keys.ToString()) : T("None");
         FillStart();
         LinkBox.IsChecked = FileLink.Linked;
+        MagnifierBox.IsChecked = App.ShowsSelectionMagnifier;
         PointerBox.IsChecked = App.ShowsPointer;
         CopiesBox.IsChecked = PastSnips.CopiesFolder != null;
         CopiesRow.Visibility = PastSnips.CopiesFolder != null ? Visibility.Visible : Visibility.Collapsed;
@@ -85,6 +86,8 @@ sealed partial class SettingsWindow : Window
     }
 
     void Link_Click(object sender, RoutedEventArgs e) => FileLink.Linked = LinkBox.IsChecked == true;
+
+    void Magnifier_Click(object sender, RoutedEventArgs e) => App.ShowsSelectionMagnifier = MagnifierBox.IsChecked == true;
 
     void Pointer_Click(object sender, RoutedEventArgs e) => App.ShowsPointer = PointerBox.IsChecked == true;
 

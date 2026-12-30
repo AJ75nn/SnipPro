@@ -353,6 +353,7 @@
   "Open SnipPro projects with a double click": "두 번 클릭하여 SnipPro 프로젝트 열기",
   "Shortcuts": "단축키",
   "Snips": "캡처",
+  "Show the selection magnifier": "영역 선택 시 돋보기 표시",
   "Show the mouse pointer in snips": "캡처에 마우스 포인터 표시",
   "It is an element of its own, so the editor can move or delete it.": "별도의 요소이므로 편집기에서 옮기거나 삭제할 수 있습니다.",
   "Also save each copied snip as a picture": "복사한 캡처를 그림으로도 저장",

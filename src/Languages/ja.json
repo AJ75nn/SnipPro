@@ -353,6 +353,7 @@
   "Open SnipPro projects with a double click": "SnipPro プロジェクトをダブルクリックで開く",
   "Shortcuts": "ショートカット",
   "Snips": "キャプチャ",
+  "Show the selection magnifier": "範囲選択時に拡大鏡を表示",
   "Show the mouse pointer in snips": "キャプチャにマウス ポインターを表示",
   "It is an element of its own, so the editor can move or delete it.": "独立した要素なので、エディターで移動や削除ができます。",
   "Also save each copied snip as a picture": "コピーしたキャプチャを画像としても保存",
