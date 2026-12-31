@@ -30,14 +30,12 @@ static class SnipChoice
     }
 
     /// <summary>Shows it on the buttons and in their menus.</summary>
-    /// <param name="video">Only what can be recorded is offered.</param>
-    public static void Show(Button mode, TextBlock icon, Button delay, UIElement none, TextBlock seconds, bool video)
+    public static void Show(Button mode, TextBlock icon, Button delay, UIElement none, TextBlock seconds)
     {
         foreach (var item in mode.ContextMenu.Items.OfType<MenuItem>())
         {
             var kind = Enum.Parse<SnipMode>((string)item.Tag);
             item.IsChecked = kind == Mode;
-            item.Visibility = !video || OverlayWindow.CanRecord(kind) ? Visibility.Visible : Visibility.Collapsed;
             if (kind == Mode) icon.Text = ((TextBlock)item.Icon).Text;
         }
         foreach (var item in delay.ContextMenu.Items.OfType<MenuItem>()) item.IsChecked = (string)item.Tag == Delay.ToString();
@@ -45,6 +43,11 @@ static class SnipChoice
         seconds.Visibility = Delay > 0 ? Visibility.Visible : Visibility.Collapsed;
         seconds.Text = Ltr($"{Delay} s");
     }
+
+    /// <summary>Starts it. Only straight areas can be recorded.</summary>
+    /// <param name="addTo">The editor whose picture gets the snip as a new layer.</param>
+    public static void Start(bool record = false, EditorWindow? addTo = null) =>
+        App.Current.Capture(record && !OverlayWindow.CanRecord(Mode) ? SnipMode.Rectangle : Mode, Delay, hideEditors: true, record, addTo);
 }
 
 /// <summary>The start screen: a bar with only what starts a snip or a recording, and the way to everything else.</summary>
@@ -69,7 +72,7 @@ sealed partial class StartWindow : Capsule
 
     protected override string Summary => $"SnipPro\n{EditorWindow.HotkeyHint}";
 
-    void ShowChoice() => SnipChoice.Show(ModeButton, ModeIcon, DelayButton, NoDelay, DelayText, video: false);
+    void ShowChoice() => SnipChoice.Show(ModeButton, ModeIcon, DelayButton, NoDelay, DelayText);
 
     /// <summary>Where it was the last time, or else at the right edge of the monitor with the mouse pointer.</summary>
     void PlaceFirst()
@@ -91,9 +94,8 @@ sealed partial class StartWindow : Capsule
         if (IsLoaded) Registry.SetValue(Lang.SettingsKey, PlaceSetting, $"{Circle.X} {Circle.Y}");
     }
 
-    void Capture_Click(object sender, RoutedEventArgs e) => App.Current.Capture(SnipChoice.Mode, SnipChoice.Delay, hideEditors: true);
-    // Only straight areas can be recorded.
-    void Record_Click(object sender, RoutedEventArgs e) => App.Current.Capture(OverlayWindow.CanRecord(SnipChoice.Mode) ? SnipChoice.Mode : SnipMode.Rectangle, SnipChoice.Delay, hideEditors: true, record: true);
+    void Capture_Click(object sender, RoutedEventArgs e) => SnipChoice.Start();
+    void Record_Click(object sender, RoutedEventArgs e) => SnipChoice.Start(record: true);
     void Edit_Click(object sender, RoutedEventArgs e) => App.Current.OpenEditor();
     void Settings_Click(object sender, RoutedEventArgs e) => App.Current.ShowSettings();
     void Close_Click(object sender, RoutedEventArgs e) => Close();

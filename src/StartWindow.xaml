@@ -6,13 +6,7 @@
   <Grid Width="54">
     <Border x:Name="Shell" Style="{StaticResource CapsuleShell}"/>
     <DockPanel>
-      <Button x:Name="Head" Style="{StaticResource CapsuleHead}" DockPanel.Dock="Top" ToolTip="{local:T 'Collapse'}" AutomationProperties.Name="SnipPro">
-        <!-- The corners and the pen of the app's icon. -->
-        <Grid Width="19" Height="19" HorizontalAlignment="Center" VerticalAlignment="Center">
-          <Path Data="M1,5 V1 H5 M17,13 V17 H13 M5,17 H1 V13" Stroke="White" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
-          <Path Data="M15.2,0.4 L17.8,3 L9.9,10.9 L5.9,12.2 L7.2,8.2 Z" Fill="White"/>
-        </Grid>
-      </Button>
+      <Button x:Name="Head" Style="{StaticResource CapsuleHead}" DockPanel.Dock="Top" ToolTip="{local:T 'Collapse'}" AutomationProperties.Name="SnipPro" Content="SnipPro" ContentTemplate="{StaticResource AppMark}"/>
       <StackPanel x:Name="Controls" Margin="0,2,0,8" FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}" Language="{Binding Script, Source={x:Static local:Lang.Current}}">
         <!-- White takes a picture and red a video, like the shutter of a phone. -->
         <Button x:Name="CaptureButton" Style="{StaticResource Pill}" Background="#ECECF0" Foreground="#1B1B1D" Width="40" Height="40" Margin="0,0,0,6" local:Glyph.Size="18" Content="&#xE722;"

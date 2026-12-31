@@ -58,8 +58,7 @@ sealed partial class EditorWindow : Window
     /// <summary>Set while code updates the controls, so their change events are not taken for user input.</summary>
     bool syncing;
 
-    // What the New button does, and which helpers are shown. All editor windows share both. See also SnipChoice.
-    static bool video;
+    /// <summary>Which helpers are shown. All editor windows share it.</summary>
     internal static Aids View = Aids.All;
 
     PaintDocument Doc => Paper.Doc;
@@ -796,6 +795,8 @@ sealed partial class EditorWindow : Window
     /// <summary>Renames the picked group, or else the active layer.</summary>
     void Rename()
     {
+        // The name is typed in the list.
+        if (folded) { Fold(false); UpdateLayout(); }
         if ((rows.FirstOrDefault(r => r.IsGroup && LayersOf(r).SequenceEqual(Doc.Selection)) ?? rows.FirstOrDefault(r => r.Index == Doc.ActiveIndex)) is { } row) Rename(row);
     }
 
@@ -858,8 +859,30 @@ sealed partial class EditorWindow : Window
     void LayerUp_Click(object sender, RoutedEventArgs e) => OnLayers(() => Doc.MoveLayer(1));
     void LayerDown_Click(object sender, RoutedEventArgs e) => OnLayers(() => Doc.MoveLayer(-1));
 
+    /// <summary>Only the paper shows, and the circle that brings the rest back.</summary>
+    bool folded;
+
+    void Head_Click(object sender, RoutedEventArgs e)
+    {
+        Fold(!folded);
+        // The keys go on drawing instead of pressing the circle again.
+        Paper.Focus();
+    }
+
+    /// <summary>Folds all that is around the paper into the circle, as the bars do, or unfolds it.</summary>
+    internal void Fold(bool on)
+    {
+        folded = on;
+        foreach (var part in new FrameworkElement[] { CommandsPart, SettingsPart, ToolsPart, SidePart, StatusPart, FilmPart })
+        {
+            part.Visibility = If(!on && (part != FilmPart || IsVideo));
+            if (!on) Motion.Run(part, OpacityProperty, 1, Motion.Appear, from: 0);
+        }
+        Head.SetBinding(ToolTipProperty, Bind(on ? "Show all the tools for drawing and editing" : "Collapse"));
+    }
+
     /// <summary>The layer list always keeps room for a few rows, however many options there are.</summary>
-    void Side_SizeChanged(object sender, SizeChangedEventArgs e) => Properties.MaxHeight = Math.Max(120, Side.ActualHeight - 275);
+    void Side_SizeChanged(object sender, SizeChangedEventArgs e) => Properties.MaxHeight = Math.Max(112, SidePart.ActualHeight - 253);
 
     // ---- Arranging ---------------------------------------------------------------------------------------------
 
@@ -1064,7 +1087,9 @@ sealed partial class EditorWindow : Window
 
     // ---- Snipping ----------------------------------------------------------------------------------------------
 
-    void Snip_Click(object sender, RoutedEventArgs e) => App.Current.Capture(SnipChoice.Mode, SnipChoice.Delay, hideEditors: true, record: video);
+    void Snip_Click(object sender, RoutedEventArgs e) => SnipChoice.Start();
+    void Record_Click(object sender, RoutedEventArgs e) => SnipChoice.Start(record: true);
+    void AddSnip_Click(object sender, RoutedEventArgs e) => SnipChoice.Start(addTo: this);
 
     void Menu_Click(object sender, RoutedEventArgs e)
     {
@@ -1074,23 +1099,8 @@ sealed partial class EditorWindow : Window
         button.ContextMenu.IsOpen = true;
     }
 
-    /// <summary>Adding always takes a picture, even when New is set to record videos.</summary>
-    void AddSnip_Click(object sender, RoutedEventArgs e) => App.Current.Capture(SnipChoice.Mode, SnipChoice.Delay, hideEditors: true, addTo: this);
-
-    /// <summary>Shows on the buttons what New will do.</summary>
-    void ShowSnip()
-    {
-        // Only straight areas can be recorded.
-        if (video && !OverlayWindow.CanRecord(SnipChoice.Mode)) SnipChoice.Mode = SnipMode.Rectangle;
-        (PhotoButton.IsChecked, VideoButton.IsChecked) = (!video, video);
-        SnipChoice.Show(ModeButton, ModeIcon, DelayButton, NoDelay, DelayText, video);
-    }
-
-    void Media_Click(object sender, RoutedEventArgs e)
-    {
-        video = e.OriginalSource == VideoButton;
-        ShowSnip();
-    }
+    /// <summary>Shows on the buttons what will be snipped.</summary>
+    void ShowSnip() => SnipChoice.Show(ModeButton, ModeIcon, DelayButton, NoDelay, DelayText);
 
     // ---- Zoom --------------------------------------------------------------------------------------------------
 

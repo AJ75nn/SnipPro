@@ -8,11 +8,11 @@
     <UserControl x:Name="Shades" Height="180" FlowDirection="LeftToRight" Focusable="True" IsTabStop="True" Cursor="Cross" FocusVisualStyle="{StaticResource FocusRing}" AutomationProperties.Name="{local:T 'Saturation and brightness'}"
                  MouseLeftButtonDown="Area_Pressed" MouseMove="Area_Moved" MouseLeftButtonUp="Area_Released" KeyDown="Shades_KeyDown">
       <Grid>
-        <Border x:Name="Pure" CornerRadius="6"/>
-        <Border CornerRadius="6">
+        <Border x:Name="Pure" CornerRadius="14"/>
+        <Border CornerRadius="14">
           <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0"><GradientStop Color="White"/><GradientStop Color="#00FFFFFF" Offset="1"/></LinearGradientBrush></Border.Background>
         </Border>
-        <Border CornerRadius="6">
+        <Border CornerRadius="14">
           <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#00000000"/><GradientStop Color="Black" Offset="1"/></LinearGradientBrush></Border.Background>
         </Border>
         <Canvas IsHitTestVisible="False">

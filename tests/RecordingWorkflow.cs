@@ -2,6 +2,7 @@ using System.IO;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using SnipPro;
 
@@ -872,9 +873,13 @@ static partial class Tests
         start.Fold(false);
         OverlayWindow Select(bool video = true)
         {
+            // Only straight areas can be recorded, whatever is chosen for pictures.
+            if (video) SnipChoice.Mode = SnipMode.Freeform;
             Press(video ? start.RecordButton : start.CaptureButton);
+            SnipChoice.Mode = SnipMode.Rectangle;
             Until(() => Visible<OverlayWindow>() != null, "overlay opened");
             var overlay = Visible<OverlayWindow>()!;
+            Same(overlay.Modes.Children.OfType<RadioButton>().Single(b => b.IsChecked == true).Tag, SnipMode.Rectangle, "a straight area");
             Check(!start.IsVisible, "the start bar is out of the way");
             var desktop = Native.VirtualScreen;
             overlay.Select(new Rect(area.X - desktop.X, area.Y - desktop.Y, area.Width, area.Height));
@@ -1048,6 +1053,40 @@ static partial class Tests
         Press(editor.CompressorButton);
         playback.Task.GetAwaiter().GetResult();
         Check(Visible<CompressorWindow>() == null, "return from preview");
+        // The open editor: all of the picture is in view, the circle folds what is around it, menus open, and it follows a change of the theme.
+        bool Whole() => editor.Scroller.ScrollableWidth == 0 && editor.Scroller.ScrollableHeight == 0;
+        editor.Activate();
+        Wait(200);
+        double room = editor.Scroller.ViewportHeight;
+        Check(Whole(), "the video fits into the editor");
+        Press(editor.Head);
+        Wait(200);
+        Check(editor.Scroller.ViewportHeight > room + 200 && editor.Head.IsVisible && !editor.CommandsPart.IsVisible && !editor.FilmPart.IsVisible, $"folded, the paper gets the room: {room} to {editor.Scroller.ViewportHeight}");
+        Check(editor.Paper.IsKeyboardFocused, "the keys go to the paper and not to the circle");
+        foreach (var (key, tool) in new[] { (Key.B, Tool.Brush), (Key.V, Tool.Move) })
+        {
+            editor.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(editor), 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+            Same(editor.Paper.Tool, tool, "keys pick the tools while folded");
+        }
+        Press(editor.Head);
+        Wait(400);
+        Check(editor.Scroller.ViewportHeight == room && Whole() && editor.CommandsPart is { IsVisible: true, Opacity: 1 } && editor.FilmPart.IsVisible, "and unfolded all is where it was");
+        foreach (var theme in new[] { ThemeMode.Dark, ThemeMode.Light })
+        {
+            app.ThemeMode = theme;
+            foreach (var button in new[] { editor.ModeButton, editor.DelayButton })
+            {
+                Press(button);
+                Wait(250);
+                Check(button.ContextMenu is { IsOpen: true, ActualHeight: > 60 }, $"the menu of {button.Name} opens, {theme}");
+                button.ContextMenu.IsOpen = false;
+            }
+            var ink = ((SolidColorBrush)editor.ZoomText.Foreground).Color;
+            var card = ((SolidColorBrush)editor.ToolsPart.Background).Color;
+            Check(ink.R > 128 == (theme == ThemeMode.Dark) && card.A > 0, $"texts can be read, {theme}: {ink} on {card}");
+            var head = ((SolidColorBrush)((GeometryDrawing)VisualTreeHelper.GetDrawing((Visual)VisualTreeHelper.GetChild(editor.FilmLine, 0)).Children[0]).Pen.Brush).Color;
+            Same(head, ink, $"the head of the timeline too, {theme}");
+        }
         editor.AfterSaving("test.mp4");
         editor.Close();
         Open();

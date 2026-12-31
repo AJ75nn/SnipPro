@@ -238,6 +238,8 @@ sealed class Timeline : FrameworkElement
         // Without a background, clicks beside the bars would fall through.
         dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
         if (doc?.Film is not { } film || track == null || reel == null) return;
+        // Also when only the theme has changed.
+        DrawHead();
         DrawRuler(dc, track.Duration);
         int current = film.PartAt(position);
         for (int i = 0; i < track.Parts.Length; i++) DrawPart(dc, track, i, track.Parts.Length > 1 && i == current);

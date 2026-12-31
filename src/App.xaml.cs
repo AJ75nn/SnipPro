@@ -582,7 +582,8 @@ public partial class App : Application
         {
             Width = 96, Height = 96, WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, Topmost = true, ShowInTaskbar = false, ShowActivated = false,
             Left = SystemParameters.WorkArea.Right - 120, Top = SystemParameters.WorkArea.Bottom - 120,
-            Background = new SolidColorBrush(Color.FromRgb(0x24, 0x24, 0x26)), Content = number, Title = "SnipPro",
+            AllowsTransparency = true, Background = Brushes.Transparent, Title = "SnipPro",
+            Content = new Border { Style = (Style)Current.FindResource("CapsuleShell"), CornerRadius = new CornerRadius(48), Child = number },
         };
         window.SourceInitialized += (_, _) => Native.SetWindowDisplayAffinity(new WindowInteropHelper(window).Handle, Native.ExcludeFromCapture);
         window.Show();

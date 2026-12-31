@@ -19,7 +19,7 @@ sealed class PointerHint
         {
             Background = new SolidColorBrush(Color.FromRgb(32, 32, 32)),
             BorderBrush = Brushes.White, BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(6), Padding = new Thickness(9, 4, 9, 4), Child = label
+            CornerRadius = new CornerRadius(12), Padding = new Thickness(11, 4, 11, 4), Child = label
         };
         timer.Tick += (_, _) => Hide();
     }

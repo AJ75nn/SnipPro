@@ -9,7 +9,7 @@
       <Setter Property="Background" Value="#F2242426"/>
       <Setter Property="BorderBrush" Value="#40FFFFFF"/>
       <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="CornerRadius" Value="10"/>
+      <Setter Property="CornerRadius" Value="23"/>
       <Setter Property="Padding" Value="4"/>
       <Setter Property="Visibility" Value="Collapsed"/>
       <Setter Property="Cursor" Value="Arrow"/>
@@ -32,7 +32,7 @@
           <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:SnipMode.Several}" Content="&#xE7C4;" ToolTip="{local:T 'Several windows or areas, each as its own layer', Keys='5'}"/>
           <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:SnipMode.Last}" Content="&#xE8EE;" ToolTip="{local:T 'Last area', Keys='6'}"/>
         </StackPanel>
-        <Button x:Name="DoneButton" Style="{DynamicResource AccentButtonStyle}" Click="Done_Click" Margin="8,0,2,0" Visibility="Collapsed"/>
+        <Button x:Name="DoneButton" Style="{StaticResource AccentButtonStyle}" Click="Done_Click" Margin="8,0,2,0" Visibility="Collapsed"/>
         <Border Style="{StaticResource Divider}"/>
         <Button Style="{StaticResource IconButton}" Content="&#xE916;" ToolTip="{local:T 'Capture after a delay'}" Click="Delay_Click">
           <Button.ContextMenu>
@@ -51,7 +51,7 @@
       <DockPanel>
         <StackPanel x:Name="Palette" DockPanel.Dock="Left" MinWidth="132" Margin="6" Visibility="Collapsed" FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}" Language="{Binding Script, Source={x:Static local:Lang.Current}}">
           <WrapPanel x:Name="Swatches" Width="132"/>
-          <Button Content="{local:T 'More colors…'}" Click="MoreColors_Click" HorizontalAlignment="Stretch" Margin="2,6,2,10"/>
+          <Button Style="{StaticResource WordButton}" Content="{local:T 'More colors…'}" Click="MoreColors_Click" HorizontalAlignment="Stretch" Margin="2,6,2,10"/>
           <StackPanel x:Name="NumberOptions" Visibility="Collapsed" Margin="2,0,2,10">
             <TextBlock Text="{local:T 'Next label'}" Foreground="White" FontSize="12" Margin="0,0,0,4"/>
             <TextBox x:Name="NextBox" TextChanged="Next_Changed" MaxLength="12" ToolTip="{local:T 'Type any number or letter. Counting goes on from there.'}" AutomationProperties.Name="{local:T 'Next label'}"/>
@@ -109,7 +109,7 @@
 
     <Border x:Name="ActionBar" Style="{StaticResource Bar}" FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}" Language="{Binding Script, Source={x:Static local:Lang.Current}}">
       <StackPanel Orientation="Horizontal">
-        <Button x:Name="AddNowButton" Style="{DynamicResource AccentButtonStyle}" Content="{local:T 'Add', Keys='Enter'}" ToolTip="{local:T 'Add to the open picture as a new layer', Keys='Ctrl+L'}" Click="Add_Click" Margin="2,0,4,0" Visibility="Collapsed"/>
+        <Button x:Name="AddNowButton" Style="{StaticResource AccentButtonStyle}" Content="{local:T 'Add', Keys='Enter'}" ToolTip="{local:T 'Add to the open picture as a new layer', Keys='Ctrl+L'}" Click="Add_Click" Margin="2,0,4,0" Visibility="Collapsed"/>
         <Button Style="{StaticResource IconButton}" Content="&#xE8A7;" ToolTip="{local:T 'Open in editor', Keys='Ctrl+E'}" Click="Edit_Click"/>
         <Button x:Name="AddButton" Style="{StaticResource IconButton}" Content="&#xE81E;" ToolTip="{local:T 'Add to the open picture as a new layer', Keys='Ctrl+L'}" Click="Add_Click"/>
         <Button Style="{StaticResource IconButton}" Content="&#xE8C8;" ToolTip="{local:T 'Copy ({0} or {1})', Keys='Ctrl+C|Enter'}" Click="Copy_Click"/>
@@ -134,7 +134,7 @@
 
     <Border x:Name="RecordBar" Style="{StaticResource Bar}" FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}" Language="{Binding Script, Source={x:Static local:Lang.Current}}">
       <StackPanel>
-        <Button x:Name="RecordingSettings" HorizontalAlignment="Stretch" Margin="2,1,2,4" Click="RecordingSettings_Click"
+        <Button x:Name="RecordingSettings" Style="{StaticResource WordButton}" HorizontalAlignment="Stretch" Margin="2,2,2,4" Click="RecordingSettings_Click"
                 ToolTip="{local:T 'Recording settings'}" AutomationProperties.Name="{local:T 'Recording settings'}">
           <StackPanel Orientation="Horizontal" FlowDirection="LeftToRight">
             <TextBlock Text="&#xE713;" FontFamily="{StaticResource Icons}" Margin="0,0,8,0" VerticalAlignment="Center"/>

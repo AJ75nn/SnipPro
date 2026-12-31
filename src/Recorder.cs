@@ -671,7 +671,7 @@ sealed partial class RecordingWindow : Capsule
         {
             Title = "SnipPro", Width = 116, Height = 116, WindowStyle = WindowStyle.None, AllowsTransparency = true,
             ResizeMode = ResizeMode.NoResize, Background = Brushes.Transparent, Topmost = true, ShowInTaskbar = false,
-            Content = new Border { Background = new SolidColorBrush(Color.FromRgb(36, 39, 64)), CornerRadius = new CornerRadius(58), Child = label }
+            Content = new Border { Style = (Style)FindResource("CapsuleShell"), CornerRadius = new CornerRadius(58), Child = label }
         };
         counter.SourceInitialized += (_, _) =>
         {

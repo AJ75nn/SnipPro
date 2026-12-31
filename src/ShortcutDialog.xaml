@@ -6,7 +6,7 @@
         PreviewKeyDown="Key_Down" PreviewKeyUp="Key_Up">
   <StackPanel Margin="20" Width="340" FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}" Language="{Binding Script, Source={x:Static local:Lang.Current}}">
     <TextBlock x:Name="Lead" Text="{local:T 'Press the keys that should start a snip.'}" TextWrapping="Wrap"/>
-    <Border x:Name="Field" Focusable="True" FocusVisualStyle="{x:Null}" Margin="0,12" Padding="12" CornerRadius="6" BorderThickness="2" BorderBrush="{DynamicResource AccentFillColorDefaultBrush}">
+    <Border x:Name="Field" Focusable="True" FocusVisualStyle="{x:Null}" Margin="0,12" Padding="12" CornerRadius="22" BorderThickness="2" BorderBrush="{DynamicResource AccentFillColorDefaultBrush}">
       <TextBlock x:Name="KeysText" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" AutomationProperties.LiveSetting="Assertive"/>
     </Border>
     <TextBlock x:Name="Problem" Foreground="{DynamicResource SystemFillColorCriticalBrush}" TextWrapping="Wrap" MinHeight="32"/>
