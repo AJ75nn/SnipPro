@@ -7,14 +7,32 @@ using Microsoft.Win32;
 
 namespace SnipPro;
 
-// Decimal MB and kb/s. Allow room for AAC, sample tables and the MP4/3GP headers.
+/// <summary>How a file size is shared out between picture and sound. In decimal MB and kb/s, with room for the sample tables and headers of the file.</summary>
 readonly record struct CompressionBudget(double Seconds, bool Sound)
 {
     public const int MinRate = 64, MaxRate = 60000;
-    double Audio => Sound ? 192 : 0;
-    public double Size(int kbps) => (kbps + Audio) * Seconds / 8000 * 1.02 + 0.006;
+    /// <summary>The rates that the AAC encoder of Windows knows.</summary>
+    static readonly int[] SoundRates = [192, 160, 128, 96];
 
-    public int Rate(double mb) => (int)Math.Clamp(Math.Floor((mb - 0.006) * 8000 / (1.02 * Seconds) - Audio + 1e-6), 0, MaxRate);
+    /// <summary>The sound that goes with a picture of this rate: at most a fifth of the file, as long as there is a lower rate.</summary>
+    public int SoundRate(int kbps) => !Sound ? 0 : SoundRates.FirstOrDefault(rate => kbps >= 4 * rate, SoundRates[^1]);
+
+    public double Size(int kbps) => (kbps + SoundRate(kbps)) * Seconds / 8000 * 1.02 + 0.006;
+
+    /// <summary>The highest rate for the picture that stays below a size.</summary>
+    public int Rate(double mb)
+    {
+        double total = (mb - 0.006) * 8000 / (1.02 * Seconds) + 1e-6;
+        int top = MaxRate;
+        if (Sound)
+            foreach (int rate in SoundRates)
+            {
+                if (total - rate >= 4 * rate || rate == SoundRates[^1]) { total -= rate; break; }
+                // A little more would call for the better sound, which no longer fits.
+                top = 4 * rate - 1;
+            }
+        return (int)Math.Clamp(Math.Floor(total), 0, top);
+    }
 
     public static double[] Scales(int width, int height)
     {
@@ -23,8 +41,12 @@ readonly record struct CompressionBudget(double Seconds, bool Sound)
             .Where(s => s == full || Math.Min(width, height) * s >= Recorder.MinSide).ToArray();
     }
 
-    public static double AutoScale(double[] scales, int width, int height, int kbps) =>
-        scales.FirstOrDefault(s => width * (double)height * s * s * 30 * 0.075 <= kbps * 1000, scales.Last());
+    /// <summary>
+    /// The size to begin with. Text stays sharper at its own size, even with few bits, and a still desktop needs hardly any. So this only shrinks what can't fit,
+    /// and <see cref="ExportChoice.Smaller"/> does the rest when the file shows how much there is to see.
+    /// </summary>
+    public static double AutoScale(double[] scales, int width, int height, int fps, int kbps) =>
+        scales.FirstOrDefault(s => width * (double)height * s * s * fps * 0.005 <= kbps * 1000, scales.Last());
 }
 
 sealed partial class CompressorWindow : Window
@@ -34,6 +56,7 @@ sealed partial class CompressorWindow : Window
     readonly CompressionBudget budget;
     readonly double[] scales;
     readonly double sourceMb;
+    readonly int fps;
     bool syncing;
     string? sample;
     CancellationTokenSource? running;
@@ -44,10 +67,11 @@ sealed partial class CompressorWindow : Window
         InitializeComponent();
         (this.doc, this.reel) = (doc, reel);
         budget = new CompressionBudget(doc.Film!.Duration, reel.HasSound);
+        fps = doc.Film.Recording?.Fps ?? 30;
         sourceMb = (reel.Own ? reel.Files.Sum(f => new FileInfo(f.Path).Length) : new FileInfo(reel.Path).Length) / 1e6;
         Still.Source = reel.First;
         OriginalName.Text = Path.GetFileName(reel.Path);
-        string type = Path.GetExtension(reel.Path).TrimStart('.').ToUpperInvariant();
+        string type = reel.Lossless ? "RGB" : Path.GetExtension(reel.Path).TrimStart('.').ToUpperInvariant();
         Original.Text = $"{type}   ·   {reel.Width} × {reel.Height}   ·   {Timeline.Clock(reel.Length, true)}\n" +
             $"{sourceMb:N3} MB   ·   {sourceMb * 8000 / reel.Length:N0} kb/s";
         if (reel.Own && reel.HasSound) Original.Text += "   + WAV";
@@ -56,7 +80,7 @@ sealed partial class CompressorWindow : Window
         Format.ItemsSource = new[] { "MP4", "3GP" };
         Format.SelectedIndex = 0;
         scales = CompressionBudget.Scales(doc.Width, doc.Height);
-        Resolution.ItemsSource = scales.Select(s => Dimensions(new ExportChoice(false, s, 30))).Prepend(T("Automatic")).ToArray();
+        Resolution.ItemsSource = scales.Select(s => Dimensions(new ExportChoice(false, s, fps))).Prepend(T("Automatic")).ToArray();
         Resolution.SelectedIndex = 0;
         Budget.Minimum = Math.Ceiling(budget.Size(CompressionBudget.MinRate) * 1000) / 1000;
         Budget.Maximum = Math.Max(Budget.Minimum, Math.Min(budget.Size(CompressionBudget.MaxRate), Math.Max(sourceMb, budget.Size(1000))));
@@ -117,9 +141,10 @@ sealed partial class CompressorWindow : Window
             if (mb > Budget.Maximum) Budget.Maximum = mb;
             Budget.Value = mb;
             Reduction.Text = $"{(mb / sourceMb - 1) * 100:+0.0;-0.0;0.0}%";
-            double scale = Resolution.SelectedIndex > 0 ? scales[Resolution.SelectedIndex - 1] : CompressionBudget.AutoScale(scales, doc.Width, doc.Height, rate);
-            Choice = new ExportChoice(false, scale, 30, TargetKbps: rate);
-            Estimate.Text = $"{Dimensions(Choice)}   ·   {T("Estimated size: {0} MB", mb.ToString("0.###"))}";
+            bool free = Resolution.SelectedIndex <= 0;
+            double scale = free ? CompressionBudget.AutoScale(scales, doc.Width, doc.Height, fps, rate) : scales[Resolution.SelectedIndex - 1];
+            Choice = new ExportChoice(false, scale, fps, TargetKbps: rate, SoundKbps: budget.SoundRate(rate), MaxBytes: (long)(mb * 1e6), MayShrink: free);
+            Estimate.Text = $"{Dimensions(Choice)}   ·   {T("{0} fps", fps)}   ·   {T("Estimated size: {0} MB", mb.ToString("0.###"))}";
         }
         finally
         {
@@ -192,13 +217,23 @@ sealed partial class CompressorWindow : Window
         Progress.Visibility = Visibility.Visible;
         Status.Text = "";
         IProgress<double> progress = new Progress<double>(p => Progress.Value = p);
+        IProgress<int> again = new Progress<int>(pass => { if (running != null) Status.Text = T("Fitting the size, pass {0}…", pass); });
         try
         {
-            await Task.Run(() => FilmExport.Save(doc, reel, path, choice, progress.Report, cancel.Token, preview ? 5 : null, overwrite: false));
-            if (!preview) Status.Text = $"{T("Saved")} · {new FileInfo(path).Length / 1e6:N3} MB   {path}";
+            // To fit, the picture may have become smaller than planned.
+            var (width, height) = await Task.Run(() =>
+            {
+                FilmExport.Save(doc, reel, path, choice, progress.Report, cancel.Token, preview ? 5 : null, overwrite: false, again.Report);
+                using var made = new VideoReader(path);
+                return (made.Width, made.Height);
+            });
+            if (preview) return true;
+            long size = new FileInfo(path).Length;
+            string saved = (size / 1e6).ToString("N3");
+            Status.Text = (size <= choice.MaxBytes ? $"{T("Saved")} · {saved} MB" : T("Saved, but the video could not be made smaller than {0} MB.", saved)) + Ltr($"   ·   {width} × {height}") + $"\n{path}";
             return true;
         }
-        catch (OperationCanceledException) { return false; }
+        catch (OperationCanceledException) { Status.Text = ""; return false; }
         catch (Exception ex) when (ex is IOException or COMException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or ArgumentException)
         {
             Status.Text = T("Could not save the video.") + " " + ex.Message;

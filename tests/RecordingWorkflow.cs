@@ -151,10 +151,10 @@ static partial class Tests
     {
         var screen = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
         int sample = 0;
-        foreach (var p in new[] { RecordingProfile.Balanced, RecordingProfile.Presets[5] with { Cpu = true },
+        foreach (var p in new[] { RecordingProfile.Balanced, RecordingProfile.Small720 with { Cpu = true },
             RecordingProfile.Windows with { Codec = VideoCodec.Hevc }, RecordingProfile.Windows with { Codec = VideoCodec.Hevc, Cpu = true },
-            RecordingProfile.Presets[2], RecordingProfile.Balanced, RecordingProfile.Presets[3],
-            RecordingProfile.Presets[0] })
+            RecordingProfile.High, RecordingProfile.Balanced, RecordingProfile.Tiny,
+            RecordingProfile.Small with { Codec = VideoCodec.Av1 } })
         {
             string path = Path.Combine(folder, Guid.NewGuid() + ".mp4");
             var size = ++sample == 6 ? new System.Drawing.Size(Math.Min(screen.Width, 1458), Math.Min(screen.Height, 1456)) : screen.Size;
@@ -189,7 +189,7 @@ static partial class Tests
         var screen = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
         var target = new Int32Rect(screen.Left, screen.Top, screen.Width, screen.Height);
         string mp4 = Path.Combine(folder, "tiny.mp4");
-        var tiny = new Recorder(target, mp4, limit: TimeSpan.FromSeconds(30), profile: RecordingProfile.Presets[3]);
+        var tiny = new Recorder(target, mp4, limit: TimeSpan.FromSeconds(30), profile: RecordingProfile.Tiny);
         Task.Run(tiny.Run).GetAwaiter().GetResult();
         using (var read = new VideoReader(mp4))
         {
@@ -197,7 +197,7 @@ static partial class Tests
             Check(read.Length is > 29 and < 31 && read.Width <= 640, "tiny MP4 reads back");
         }
         string path = Path.Combine(folder, "live.sniprgb");
-        var raw = new Recorder(new Int32Rect(screen.Left, screen.Top, 641, 359), path, limit: TimeSpan.FromSeconds(2), profile: RecordingProfile.Presets[4]);
+        var raw = new Recorder(new Int32Rect(screen.Left, screen.Top, 641, 359), path, limit: TimeSpan.FromSeconds(2), profile: RecordingProfile.Lossless);
         Task.Run(raw.Run).GetAwaiter().GetResult();
         using (var read = new VideoReader(path))
             Check(read.FrameAt(1.4).PixelWidth == 641 && read.Height == 359 && read.Length is > 1.9 and < 2.5, "odd native pixel capture");
@@ -233,7 +233,7 @@ static partial class Tests
             }
             writer.Finish(60);
         }
-        using var reel = Reel.Recorded(data, [], [], RecordingProfile.Presets[4].For(w, h));
+        using var reel = Reel.Recorded(data, [], [], RecordingProfile.Lossless.For(w, h));
         string project = Path.Combine(folder, "lossless.snippro");
         ProjectFile.Save(reel.Document(), project, reel);
         var (_, reopened) = ProjectFile.LoadVideo(project);
@@ -285,7 +285,7 @@ static partial class Tests
             }
         }
         Exact(path);
-        var plan = RecordingProfile.Presets[4].For(w, h);
+        var plan = RecordingProfile.Lossless.For(w, h);
         using var reel = Reel.Recorded(source, [], [], plan);
         var doc = reel.Document();
         var save = new ExportDialog(doc, reel);
@@ -305,6 +305,21 @@ static partial class Tests
             Check(read.Length is > 0.9 and < 1.1 && original.SequenceEqual(File.ReadAllBytes(loaded.Path)), "MP4 applies edits and keeps source unchanged");
         }
         string bad = Path.Combine(folder, "bad.sniprgb");
+        // Damage inside the last frame that only holds changes. The ones before it must still come out right afterwards.
+        var spoiled = original.ToArray();
+        int at = 20;
+        for (int size; (size = BitConverter.ToInt32(spoiled, at + 8)) < 0 || BitConverter.ToDouble(spoiled, at) < 0.8; at += 12 + Math.Abs(size)) { }
+        Array.Fill(spoiled, (byte)0xAA, at + 12 + 600, 400);
+        File.WriteAllBytes(bad, spoiled);
+        using (var reader = new VideoReader(bad))
+        {
+            bool failed = false;
+            reader.FrameAt(0.5);
+            try { reader.FrameAt(0.85); } catch (Exception e) when (e is InvalidDataException or IOException) { failed = true; }
+            var after = new byte[first.Length];
+            reader.FrameAt(0.6).CopyPixels(after, w * 4, 0);
+            Check(failed && next.SequenceEqual(after), "a damaged frame does not spoil the others");
+        }
         foreach (var length in new[] { 3, 28, original.Length - 1 })
         {
             File.WriteAllBytes(bad, original[..length]);
@@ -332,8 +347,15 @@ static partial class Tests
         var budget = new CompressionBudget(120, true);
         Same(budget.Rate(15), 788, "15 MB allows for two minutes of AAC and container overhead");
         Check(budget.Size(budget.Rate(15)) <= 15 && budget.Size(budget.Rate(15) + 1) > 15, "bitrate tracks the size budget");
+        for (double mb = 1; mb < 60; mb += 0.37)
+        {
+            var share = new CompressionBudget(600, true);
+            int rate = share.Rate(mb);
+            Check(rate < CompressionBudget.MinRate || share.Size(rate) <= mb + 1e-9 && share.Size(rate + 1) > mb, $"picture and sound together fill {mb} MB but stay below");
+        }
+        Same((new CompressionBudget(600, true).Rate(15), budget.SoundRate(788), new CompressionBudget(600, true).SoundRate(100)), (100, 192, 96), "ten minutes fit into 15 MB because the sound gives way");
         var scales = CompressionBudget.Scales(1920, 1080);
-        Check(CompressionBudget.AutoScale(scales, 1920, 1080, 500) < 1, "small targets automatically downscale");
+        Check(CompressionBudget.AutoScale(scales, 1920, 1080, 30, 500) == 1 && CompressionBudget.AutoScale(scales, 1920, 1080, 30, 200) < 1, "text keeps its size until the bits are really too few");
         var missing = RecordingStorage.Read(Path.Combine(folder, "missing"));
         Check(missing is (null, null), "unavailable storage is unknown");
         var start = RecordingStorage.Read(folder);
@@ -366,6 +388,7 @@ static partial class Tests
             Same((reader.Width, reader.Height, Math.Round(reader.Length, 1)), (240, 134, 3.0), "size and trimmed length");
         using (var audio = SoundTrack.FromVideo(output, output + ".wav"))
             Same((FlashesIn(output), BeepsIn(audio)), ("0.5 2.5", "0.5 2.5"), "compressed frames and sound stay together");
+        Check(new FileInfo(output).Length <= window.Choice!.MaxBytes && window.Status.Text.Contains("240 × 134"), "the file stays below the size that was asked for: " + window.Status.Text);
         Check(!Render(original, false) && bytes.SequenceEqual(File.ReadAllBytes(original)), "no overwrite on collision");
         RecordChoice.Hardware = false;
         try
@@ -378,6 +401,9 @@ static partial class Tests
         }
         finally { RecordChoice.Hardware = true; }
         window.Close();
+
+        TargetSizes(folder);
+        Repacking(folder, original);
 
         using var canvas = new System.Drawing.Bitmap(640, 360);
         using var picture = new System.Drawing.Bitmap(320, 180);
@@ -403,6 +429,75 @@ static partial class Tests
         }
     });
 
+    /// <summary>A picture full of detail that moves all the time, which no encoder gets into the bitrate it is given.</summary>
+    static void TargetSizes(string folder)
+    {
+        const int w = 960, h = 540;
+        string source = Directory.CreateDirectory(Path.Combine(folder, "busy")).FullName;
+        var pixels = new byte[w * h * 4];
+        using (var writer = VideoWriter.Create(Path.Combine(source, Reel.VideoName), w, h, 30, 20_000_000, false))
+        {
+            var noise = new byte[pixels.Length * 3];
+            new Random(5).NextBytes(noise);
+            for (int i = 0; i < 90; i++)
+            {
+                noise.AsSpan(i * 7 * w * 4, pixels.Length).CopyTo(pixels);
+                writer.Add(pixels, i / 30.0, 1 / 30.0);
+            }
+            writer.Finish();
+        }
+        using var reel = Reel.Recorded(source, [], [], RecordingProfile.Windows.For(w, h));
+        var doc = reel.Document();
+        const long limit = 200_000;
+        foreach (bool hardware in new[] { true, false })
+        {
+            RecordChoice.Hardware = hardware;
+            string file = Path.Combine(folder, $"fit {hardware}.mp4");
+            int passes = 1;
+            FilmExport.Save(doc, reel, file, new ExportChoice(false, 1, 30, TargetKbps: 500, MaxBytes: limit, MayShrink: true), again: pass => passes = pass);
+            using var made = new VideoReader(file);
+            Console.WriteLine($"fit: hardware {hardware}, {new FileInfo(file).Length} bytes, {passes} passes, {made.Width}x{made.Height}");
+            Check(new FileInfo(file).Length <= limit && passes > 1, $"hardware {hardware}: {new FileInfo(file).Length} bytes after {passes} passes, {made.Width} x {made.Height}");
+            Check(Math.Abs(made.Length - reel.Length) < 0.1 && made.Width < w, "it is as long as before and gave up pixels instead");
+            string sample = Path.Combine(folder, $"sample {hardware}.mp4");
+            FilmExport.Save(doc, reel, sample, new ExportChoice(false, 1, 30, TargetKbps: 500, MaxBytes: limit, MayShrink: true), previewSeconds: 1);
+            using var shown = new VideoReader(sample);
+            Check(shown.Length < 1.2 && new FileInfo(sample).Length <= limit * 1.5 / 3.5 + 1, $"the preview keeps to its share of the size: {new FileInfo(sample).Length} bytes, {shown.Width} pixels wide");
+        }
+        RecordChoice.Hardware = true;
+        var tight = new ExportChoice(false, 1, 30, TargetKbps: CompressionBudget.MinRate, MaxBytes: 10);
+        Check(tight.Smaller(doc, 5000, false, hardware: true, 3) == null && (tight with { Quality = 15 }).Smaller(doc, 5000, false, hardware: false, 3) == null, "with its size fixed and the lowest rate there is nothing left to try");
+        Check((tight with { TargetKbps = 900 }).Smaller(doc, 340_000, false, hardware: true, 3) is { TargetKbps: CompressionBudget.MinRate, Scale: 1 }, "a chosen size of the picture stays");
+    }
+
+    /// <summary>A file that only gets another container, or another volume, keeps its frames bit for bit.</summary>
+    static void Repacking(string folder, string clip)
+    {
+        string mov = Path.Combine(folder, "clip.mov"), saved = Path.Combine(folder, "from mov.mp4"), quiet = Path.Combine(folder, "quiet.mp4");
+        File.Copy(clip, mov);
+        using var reel = Reel.Open(mov);
+        var doc = reel.Document();
+        FilmExport.Save(doc, reel, saved, ExportChoice.Whole);
+        doc.SetFilm(doc.Film! with { Sound = 0.5 });
+        FilmExport.Save(doc, reel, quiet, ExportChoice.Whole);
+        foreach (string file in new[] { saved, quiet })
+        {
+            using (var before = new VideoReader(clip))
+            using (var after = new VideoReader(file))
+                Check(new[] { 0, 1.2, 3.9 }.All(at => Imaging.Pixels(before.FrameAt(at)).SequenceEqual(Imaging.Pixels(after.FrameAt(at)))) && Math.Abs(before.Length - after.Length) < 0.05, "the frames were taken over as they are");
+            using var sound = SoundTrack.FromVideo(file, file + ".wav");
+            Same((FlashesIn(file), BeepsIn(sound)), ("1.0 3.0", "1.0 3.0"), "picture and sound stay together");
+        }
+        string slow = Path.Combine(folder, "slow.mp4");
+        FilmExport.Save(doc, reel, slow, ExportChoice.Whole with { Fps = 15 });
+        Same((VideoWriter.CountFrames(quiet), VideoWriter.CountFrames(slow)), (VideoWriter.CountFrames(clip), 60), "other pictures per second are not ignored");
+        doc.SetFilm(doc.Film! with { Parts = [new Part(1, 3)] });
+        FilmExport.Save(doc, reel, Path.Combine(folder, "cut.mp4"), ExportChoice.Whole);
+        using var cut = new VideoReader(Path.Combine(folder, "cut.mp4"));
+        Check(Math.Abs(cut.Length - 2) < 0.05, "a cut is still made");
+        Check(ExportChoice.Whole.Bitrate(doc, reel) <= Math.Max(1_000_000, reel.Bitrate * 1.6 + 1), "an opened video is not made larger than it was");
+    }
+
     // Opt-in only. No global shortcuts, tray registration, startup recovery or user settings.
     sealed class DesktopTestApp : App
     {
@@ -425,9 +520,12 @@ static partial class Tests
             if (!ok()) throw new Exception(what);
             Check(true, what);
         }
+        string? expected = null;
         EventManager.RegisterClassHandler(typeof(MessageDialog), FrameworkElement.LoadedEvent, new RoutedEventHandler((w, _) =>
         {
-            Check(false, "unexpected alert " + string.Join(" ", Tree((Window)w).OfType<TextBlock>().Select(t => t.Text)));
+            string told = string.Join(" ", Tree((Window)w).OfType<TextBlock>().Select(t => t.Text));
+            Check(expected != null && told.Contains(expected), "alert: " + told);
+            expected = null;
             ((Window)w).Close();
         }));
         var backdrop = new Window { WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, Background = Brushes.Lime, Topmost = true, ShowInTaskbar = false };
@@ -455,8 +553,13 @@ static partial class Tests
             Check(bounds.Contains(moved.X, moved.Y) && moved.X + moved.Width <= bounds.Right, "launcher remains reachable on " + monitor.DeviceName);
         }
         var tray = App.MakeTrayMenu(true);
+        System.Windows.Forms.Screen Monitor(Window w) => System.Windows.Forms.Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(w).Handle);
+        var where = Monitor(icon);
         Press(tray.Items.OfType<MenuItem>().Single(m => Equals(m.Header, "Start screen")));
         Until(() => start.IsVisible && Visible<Launcher>() == null, "restore start screen");
+        Same(Monitor(start), where, "it opens on the monitor the icon was dragged to");
+        var opened = Native.Bounds(start);
+        Check(where.WorkingArea.Contains(new System.Drawing.Rectangle(opened.X, opened.Y, opened.Width, opened.Height)), "and all of it is in view");
         OverlayWindow Select()
         {
             Press(start.Primary);
@@ -495,6 +598,11 @@ static partial class Tests
         Check(bar.Elapsed == TimeSpan.Zero, "no video during countdown");
         bar.Stop();
         Until(() => start.IsVisible && Visible<RecordingWindow>() == null, "countdown cancelled");
+        var least = RecordingStorage.Least;
+        (RecordingStorage.Least, expected) = (ulong.MaxValue, "disk is almost full");
+        Press(Select().StartButton);
+        Until(() => expected == null && Visible<RecordingWindow>() == null, "a full disk ends the recording and says why");
+        RecordingStorage.Least = least;
         Press(Select().StartButton);
         Until(() => Visible<RecordingWindow>() != null, "restart recording");
         bar = Visible<RecordingWindow>()!;

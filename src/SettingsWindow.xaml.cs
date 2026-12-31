@@ -67,7 +67,8 @@ sealed partial class SettingsWindow : Window
         bool audio = VideoBoxes.Children.OfType<CheckBox>().Any(b => b.Tag is "Sound" or "Microphone" && b.IsChecked == true);
         RecordPreview.Text = profile.Summary(selectedArea, audio);
         MuteSources.Visibility = (rgb || profile.Kbps == 64) && audio ? Visibility.Visible : Visibility.Collapsed;
-        QualityNote.Text = x264 ? (X264.Available ? T("Lower CRF improves quality and increases size. Slower presets use more CPU.") : T("{0} is unavailable. Choose H.264.", "x264"))
+        QualityNote.Text = !((ComboBoxItem)Encoder.SelectedItem).IsEnabled ? T("{0} is unavailable. Choose H.264.", profile.For(1920, 1080).CodecName)
+            : x264 ? T("Lower CRF improves quality and increases size. Slower presets use more CPU.")
             : rgb ? T("Original RGB frames in .snippro. Size depends on motion. MP4 is a separate export.")
             : profile.Kbps == 64 ? T("For about 10 kB/s, switch off both audio sources. Motion can increase the size.") : "";
         QualityNote.Visibility = QualityNote.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -83,8 +84,9 @@ sealed partial class SettingsWindow : Window
     public SettingsWindow()
     {
         InitializeComponent();
-        Preset.ItemsSource = new[] { T("Small file") + " · AV1", T("Balanced") + (X264.Available ? " · x264" : " · H.264"), T("High quality"), T("Tiny file"), T("Lossless project"), "720p · H.264", T("Custom…") };
-        Encoder.ItemsSource = new[] { "H.264 / AVC", "H.265 / HEVC", "AV1", "RGB 8-bit", "x264 / H.264 (CPU)" };
+        Preset.ItemsSource = new[] { T("Small file"), T("Balanced") + (X264.Available ? " · x264" : " · H.264"), T("High quality"), T("Tiny file"), T("Lossless project"), T("Small file") + Ltr(" · 720p"), T("Custom…") };
+        // In the order of VideoCodec. The last one needs its companion.
+        Encoder.ItemsSource = new[] { "H.264 / AVC", "H.265 / HEVC", "AV1", "RGB 8-bit", "x264 / H.264 (CPU)" }[..(X264.Available ? 5 : 4)].Select(name => new ComboBoxItem { Content = name }).ToArray();
         Crf.ItemsSource = Enumerable.Range(1, 51);
         CpuPreset.ItemsSource = RecordingProfile.CpuPresets;
         KeyInterval.ItemsSource = Enumerable.Range(1, 1000);
@@ -101,7 +103,7 @@ sealed partial class SettingsWindow : Window
         Encoder.SelectionChanged += (_, _) =>
         {
             if (syncing) return;
-            if (Profile.Codec == VideoCodec.Rgb) LoadProfile(RecordingProfile.Presets[4] with { Fps = Profile.Fps });
+            if (Profile.Codec == VideoCodec.Rgb) LoadProfile(RecordingProfile.Lossless with { Fps = Profile.Fps });
             else if (Profile.Codec == VideoCodec.X264) LoadProfile(Profile);
             else LoadProfile(Profile with { Cpu = false });
         };
@@ -131,9 +133,17 @@ sealed partial class SettingsWindow : Window
                 StartBox.IsEnabled = true;
             }
             catch (Exception ex) { StartBox.ToolTip = ex.Message; }
+            // What a graphics card offers and what works are not the same, and trying it takes a moment.
+            foreach (var codec in new[] { VideoCodec.Hevc, VideoCodec.Av1 }) Offer(codec, await Task.Run(() => Recorder.Works(codec)));
         };
         // An open list keeps this key for itself.
         KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
+    }
+
+    internal void Offer(VideoCodec codec, bool works)
+    {
+        ((ComboBoxItem)Encoder.Items[(int)codec]).IsEnabled = works;
+        RefreshPreview();
     }
 
     void Fill()

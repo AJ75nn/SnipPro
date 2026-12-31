@@ -4,8 +4,6 @@ using Microsoft.Win32;
 
 namespace SnipPro;
 
-enum VideoCodec { H264, Hevc, Av1, Rgb, X264 }
-
 /// <summary>Limits are applied to the selected pixels, independently of the display's DPI.</summary>
 sealed record RecordingProfile(int Resolution, int Fps, int Kbps, VideoCodec Codec = VideoCodec.H264, bool Cpu = false, int Crf = 24, string Preset = "veryfast", int KeyInterval = 250)
 {
@@ -13,11 +11,12 @@ sealed record RecordingProfile(int Resolution, int Fps, int Kbps, VideoCodec Cod
     public static readonly int[] Speeds = [8, 15, 24, 25, 30, 50, 60];
     public static readonly int[] Rates = [0, 64, 128, 256, 500, 750, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 5000, 6000, 8000, 10000, 12000, 16000, 20000, 25000, 30000, 40000];
     public static readonly string[] CpuPresets = ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"];
-    public static readonly RecordingProfile Windows = new(1080, 30, 0);
-    public static readonly RecordingProfile Obs = new(1080, 30, 0, VideoCodec.X264, true);
-    public static readonly RecordingProfile[] Presets = [new(1080, 30, 1500, VideoCodec.Av1), X264.Available ? Obs : Windows, new(1440, 30, 8000),
-        new(360, 8, 64, Cpu: true), new(0, 15, 0, VideoCodec.Rgb, true), new(720, 24, 1500)];
-    public static RecordingProfile Balanced => Presets[1];
+    /// <summary>H.264 in all presets: every computer can write it and every program can play it.</summary>
+    public static readonly RecordingProfile Windows = new(1080, 30, 0), Small = new(1080, 30, 1500), High = new(1440, 30, 8000), Tiny = new(360, 8, 64, Cpu: true), Small720 = new(720, 24, 1500);
+    public static readonly RecordingProfile Obs = new(1080, 30, 0, VideoCodec.X264, true), Lossless = new(0, 15, 0, VideoCodec.Rgb, true);
+    public static RecordingProfile Balanced => X264.Available ? Obs : Windows;
+    /// <summary>In the order of the list in the settings.</summary>
+    public static RecordingProfile[] Presets => [Small, Balanced, High, Tiny, Lossless, Small720];
     public bool Valid => Enum.IsDefined(Codec) && Heights.Contains(Resolution) && Speeds.Contains(Fps) && Rates.Contains(Kbps)
         && (Codec != VideoCodec.X264 || (Cpu && Kbps == 0 && X264.Valid(Crf, Preset, KeyInterval)));
 
@@ -26,7 +25,8 @@ sealed record RecordingProfile(int Resolution, int Fps, int Kbps, VideoCodec Cod
         get
         {
             if (Registry.GetValue(SettingsKey, "RecordingProfile", null) is string json)
-                try { if (JsonSerializer.Deserialize<RecordingProfile>(json) is { Valid: true } saved) return saved; }
+                // The companion for x264 may be gone since. Recording must go on without it.
+                try { if (JsonSerializer.Deserialize<RecordingProfile>(json) is { Valid: true } saved && (saved.Codec != VideoCodec.X264 || X264.Available)) return saved; }
                 catch (JsonException) { }
             return Balanced;
         }
@@ -58,20 +58,18 @@ sealed record RecordingProfile(int Resolution, int Fps, int Kbps, VideoCodec Cod
         var plan = area is { } rect ? For(rect.Width, rect.Height) : For(4096, 2304);
         string size = area != null ? $"{plan.Width} × {plan.Height}" : Resolution == 0 ? T("Source") : $"≤ {Resolution}p";
         if (Codec == VideoCodec.Rgb)
-            return Ltr($"{size}   ·   {Fps} fps   ·   RGB 8-bit   ·   ") + T("Lossless project");
+            return Ltr($"{size}   ·   {T("{0} fps", Fps)}   ·   RGB 8-bit   ·   ") + T("Lossless project");
         if (Codec == VideoCodec.X264)
-            return Ltr($"{size}   ·   {Fps} fps   ·   x264   ·   CRF {Crf}   ·   {Preset}");
+            return Ltr($"{size}   ·   {T("{0} fps", Fps)}   ·   x264   ·   CRF {Crf}   ·   {Preset}");
         string codec = plan.CodecName;
         string rates = T("{0} fps   ·   {1}   ·   {2} Mbps", Fps, codec, (plan.Kbps / 1000.0).ToString("0.###"));
-        return Ltr($"{size}   ·   {rates}   ·   ") +
-            (plan.Kbps <= 256 ? T("≈ {0} kB/s", (plan.MBPerMinute(sound) * 1000 / 60).ToString("0.#")) :
-                T("≈ {0} MB/min", plan.MBPerMinute(sound).ToString("0.#")));
+        return Ltr($"{size}   ·   {rates}   ·   ") + (!VideoAcceleration.KeepsBitrate(plan) ? T("Size depends on motion.") :
+            (plan.Kbps <= 256 ? T("up to about {0} kB/s", (plan.MBPerMinute(sound) * 1000 / 60).ToString("0.#")) :
+                T("up to about {0} MB/min", plan.MBPerMinute(sound).ToString("0.#"))));
     }
 }
 
-readonly record struct RecordingPlan(int Width, int Height, int Fps, int Kbps, VideoCodec Codec, bool Cpu, int Crf = 24, string Preset = "veryfast", int KeyInterval = 250)
+static class RecordingPlans
 {
-    [System.Text.Json.Serialization.JsonIgnore]
-    public string CodecName => Codec switch { VideoCodec.X264 => "x264", VideoCodec.Hevc => "H.265", VideoCodec.Av1 => "AV1", VideoCodec.Rgb => "RGB", _ => "H.264" };
-    public double MBPerMinute(bool sound) => new CompressionBudget(60, sound).Size(Kbps);
+    public static double MBPerMinute(this RecordingPlan plan, bool sound) => new CompressionBudget(60, sound).Size(plan.Kbps);
 }

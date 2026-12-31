@@ -18,6 +18,15 @@ sealed record Click(double Time, Point At);
 /// <summary>A shortcut that was pressed during a recording, such as "Ctrl+C".</summary>
 sealed record KeyPress(double Time, string Keys);
 
+enum VideoCodec { H264, Hevc, Av1, Rgb, X264 }
+
+/// <summary>How a video was recorded. It is saved with a project, so that the finished video gets the same quality.</summary>
+readonly record struct RecordingPlan(int Width, int Height, int Fps, int Kbps, VideoCodec Codec, bool Cpu, int Crf = 24, string Preset = "veryfast", int KeyInterval = 250)
+{
+    [JsonIgnore]
+    public string CodecName => Codec switch { VideoCodec.X264 => "x264", VideoCodec.Hevc => "H.265", VideoCodec.Av1 => "AV1", VideoCodec.Rgb => "RGB", _ => "H.264" };
+}
+
 /// <summary>
 /// What makes a document a video. All times are seconds of the recording, not of the finished video. So a drawing stays with what it points at
 /// when something before it is cut out or plays faster.

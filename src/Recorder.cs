@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
@@ -21,7 +22,7 @@ namespace SnipPro;
 /// <param name="time">Runs and stands still for picture, sound and clicks alike.</param>
 sealed class Recorder(Int32Rect area, string path, RecordClock? time = null, TimeSpan? limit = null, RecordingProfile? profile = null)
 {
-    internal RecordingPlan Plan { get; } = (profile ?? RecordingProfile.Current).For(area.Width, area.Height);
+    internal RecordingPlan Plan { get; private set; } = (profile ?? RecordingProfile.Current).For(area.Width, area.Height);
     int Fps => Plan.Fps;
     /// <summary>The Windows encoder refuses pictures smaller than this.</summary>
     public const int MinSide = 64;
@@ -43,44 +44,79 @@ sealed class Recorder(Int32Rect area, string path, RecordClock? time = null, Tim
     /// <summary>Where a point of the screen is in the video, or null when it is beside it.</summary>
     public Point? ToVideo(int x, int y) => x >= area.X && y >= area.Y && x < area.X + width && y < area.Y + height ? new Point((x - area.X) * (double)Plan.Width / width, (y - area.Y) * (double)Plan.Height / height) : null;
 
-    public void Stop()
+    /// <summary>Why it stopped by itself, for the user. What was recorded until then is kept.</summary>
+    internal string? Notice { get; private set; }
+
+    public void Stop() => Stop(null);
+
+    internal void Stop(string? why)
     {
+        if (!stopping) Notice = why;
         stopping = true;
         clock.Pause();
     }
 
-    /// <summary>Records until <see cref="Stop"/> is called and the file is complete.</summary>
-    public async Task Run()
+    /// <summary>What an encoder of Windows can do on this computer: nothing, only encode, or also with the settings of <see cref="Mf.Tuning"/>.</summary>
+    internal enum Support { None, Plain, Tuned }
+
+    /// <summary>Encoders that were seen to work, so that only the first recording of a kind waits for the test.</summary>
+    static readonly ConcurrentDictionary<(VideoCodec, int, int, int, bool), Support> works = [];
+
+    /// <summary>
+    /// Writes a few blank frames and reads them back, without a look at the screen. A graphics card can offer an encoder that then fails or writes files nobody can read.
+    /// </summary>
+    internal async Task<Support> Check()
     {
-        if (Plan.Codec == VideoCodec.X264) { await RecordX264(); return; }
-        if (Plan.Codec == VideoCodec.Rgb) { await RecordLossless(); return; }
-        // A registered codec extension may lack a usable encoder or decoder.
-        // Try blank frames through both before the countdown or any screen capture.
-        if (Plan.Codec is VideoCodec.Hevc or VideoCodec.Av1)
+        var kind = (Plan.Codec, width, height, Plan.Fps, Plan.Cpu);
+        if (works.TryGetValue(kind, out var known)) return known;
+        foreach (var way in new[] { Support.Tuned, Support.Plain })
         {
             string sample = Path.Combine(Path.GetTempPath(), $"SnipPro-{Guid.NewGuid():N}.mp4");
             try
             {
-                await Encode(sample, probe: true);
-                if (stopping) return;
+                await Encode(sample, probe: true, way);
+                if (stopping) return Support.None;
                 using var reader = new VideoReader(sample);
-                if (reader.Width != Plan.Width || reader.Height != Plan.Height) throw new NotSupportedException();
                 reader.FrameAt(0);
+                if (reader.Width == Plan.Width && reader.Height == Plan.Height) return works[kind] = way;
             }
-            catch (Exception ex) when (ex is COMException or InvalidDataException or NotSupportedException or ArgumentException)
-            {
-                if (stopping) return;
-                throw new NotSupportedException(T("{0} is unavailable. Choose H.264.", Plan.CodecName), ex);
-            }
+            catch (Exception e) when (e is COMException or InvalidDataException or NotSupportedException or ArgumentException) { }
             finally { File.Delete(sample); }
         }
-        if (!stopping) await Encode(path, probe: false);
+        return Support.None;
+    }
+
+    /// <summary>Whether an encoder of Windows works here at all.</summary>
+    internal static async Task<bool> Works(VideoCodec codec) =>
+        await new Recorder(new Int32Rect(0, 0, 640, 360), "", profile: new RecordingProfile(0, 30, 1000, codec)).Check() != Support.None;
+
+    internal void UseH264() => Plan = Plan with { Codec = VideoCodec.H264 };
+
+    /// <summary>Records until <see cref="Stop"/> is called and the file is complete.</summary>
+    public async Task Run()
+    {
+        // Otherwise Windows rounds every wait up to 16 milliseconds, and every few pictures one is missing.
+        ScreenCopy.timeBeginPeriod(1);
+        try { await Record(); }
+        finally { ScreenCopy.timeEndPeriod(1); }
+    }
+
+    async Task Record()
+    {
+        if (Plan.Codec == VideoCodec.X264) { await RecordX264(); return; }
+        if (Plan.Codec == VideoCodec.Rgb) { await RecordLossless(); return; }
+        // Before the countdown, so that nothing is lost when it does not work.
+        var support = await Check();
+        if (stopping) return;
+        // H.264 is there on every Windows. Should it fail, the user gets to read why.
+        if (support == Support.None && Plan.Codec != VideoCodec.H264) throw new NotSupportedException(T("{0} is unavailable. Choose H.264.", Plan.CodecName));
+        await Encode(path, probe: false, support);
     }
 
     async Task RecordX264()
     {
         using var writer = X264.Video(path, Plan);
-        using var bitmap = new Gdi.Bitmap(width, height, Gdi.Imaging.PixelFormat.Format32bppRgb);
+        using var screen = new ScreenCopy(area.X, area.Y, width, height);
         using var scaled = width == Plan.Width && height == Plan.Height ? null :
             new Gdi.Bitmap(Plan.Width, Plan.Height, Gdi.Imaging.PixelFormat.Format32bppRgb);
         if (BeforeStart != null) await BeforeStart();
@@ -96,10 +132,11 @@ sealed class Recorder(Int32Rect area, string path, RecordClock? time = null, Tim
             if (limit is TimeSpan end && now >= end.TotalSeconds) { Stop(); break; }
             long due = (long)(now * Fps);
             if (sent > due) { Thread.Sleep(Math.Clamp((int)((sent / (double)Fps - now) * 1000), 1, 12)); continue; }
-            if (due - sent > Fps * 3) throw new IOException(T("Encoding is too slow. Lower the resolution or frame rate."));
+            // Also after the computer slept. What was recorded so far is worth more than an error.
+            if (due - sent > Fps * 3) { Stop(T("The recording was stopped because encoding is too slow. Lower the resolution or frame rate.")); break; }
             while (last != null && sent < due) { writer.Write(last); sent++; }
             if (last != null) spare.Add(last);
-            last = Grab(bitmap, scaled);
+            last = Grab(screen, scaled);
             writer.Write(last);
             sent++;
         }
@@ -112,7 +149,7 @@ sealed class Recorder(Int32Rect area, string path, RecordClock? time = null, Tim
     async Task RecordLossless()
     {
         using var writer = new LosslessWriter(path, width, height);
-        using var bitmap = new Gdi.Bitmap(width, height, Gdi.Imaging.PixelFormat.Format32bppRgb);
+        using var screen = new ScreenCopy(area.X, area.Y, width, height);
         if (BeforeStart != null) await BeforeStart();
         if (stopping) return;
         clock.Run();
@@ -124,7 +161,7 @@ sealed class Recorder(Int32Rect area, string path, RecordClock? time = null, Tim
             double now = clock.Now;
             if (limit is TimeSpan end && now >= end.TotalSeconds) { Stop(); break; }
             if (next > now) { Thread.Sleep(Math.Clamp((int)((next - now) * 1000), 1, 15)); continue; }
-            var bytes = Grab(bitmap);
+            var bytes = Grab(screen);
             writer.Add(bytes, next == 0 ? 0 : now);
             spare.Add(bytes);
             next = Math.Max(next + 1d / Fps, now);
@@ -132,13 +169,14 @@ sealed class Recorder(Int32Rect area, string path, RecordClock? time = null, Tim
         writer.Finish(clock.Now);
     }
 
-    async Task Encode(string destination, bool probe)
+    async Task Encode(string destination, bool probe, Support support)
     {
         var input = VideoEncodingProperties.CreateUncompressed(MediaEncodingSubtypes.Bgra8, (uint)width, (uint)height);
         input.FrameRate.Numerator = (uint)Fps;
         input.FrameRate.Denominator = 1;
         var source = new MediaStreamSource(new VideoStreamDescriptor(input)) { BufferTime = TimeSpan.Zero };
-        using var bitmap = new Gdi.Bitmap(width, height, Gdi.Imaging.PixelFormat.Format32bppRgb);
+        // MediaTranscoder expects the bottom row first.
+        using var screen = probe ? null : new ScreenCopy(area.X, area.Y, width, height, upsideDown: true);
         int sampleFrame = 0;
         byte[]? blank = probe ? new byte[checked(width * height * 4)] : null;
         source.Starting += (_, e) => { e.Request.SetActualStartPosition(TimeSpan.Zero); if (!probe && !stopping) clock.Run(); };
@@ -164,7 +202,7 @@ sealed class Recorder(Int32Rect area, string path, RecordClock? time = null, Tim
                 Stop();
                 return;
             }
-            var bytes = Grab(bitmap);
+            var bytes = Grab(screen!);
             var sample = MediaStreamSample.CreateFromBuffer(bytes.AsBuffer(), at);
             sample.Processed += (_, _) => spare.Add(bytes);
             sample.Duration = TimeSpan.FromSeconds(1.0 / Fps);
@@ -180,6 +218,11 @@ sealed class Recorder(Int32Rect area, string path, RecordClock? time = null, Tim
         profile.Video.FrameRate.Numerator = (uint)Fps;
         profile.Video.FrameRate.Denominator = 1;
         profile.Video.Bitrate = (uint)Plan.Kbps * 1000;
+        if (support == Support.Tuned)
+        {
+            int? quality = VideoAcceleration.KeepsBitrate(Plan) ? null : Mf.QualityFor(Plan.Kbps * 1000, Plan.Width, Plan.Height, Fps);
+            foreach (var (key, value) in Mf.Tuning(Fps, quality)) profile.Video.Properties[key] = (uint)value;
+        }
 
         using var file = new FileStream(destination, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.Read);
         var transcoder = new MediaTranscoder { HardwareAccelerationEnabled = !Plan.Cpu };
@@ -189,35 +232,155 @@ sealed class Recorder(Int32Rect area, string path, RecordClock? time = null, Tim
         if (!stopping) await job.TranscodeAsync();
     }
 
-    byte[] Grab(Gdi.Bitmap bitmap, Gdi.Bitmap? scaled = null)
+    byte[] Grab(ScreenCopy screen, Gdi.Bitmap? scaled = null)
     {
-        using (var g = Gdi.Graphics.FromImage(bitmap))
+        screen.Take();
+        Native.DrawPointer(screen.Canvas, area.X, area.Y);
+        Camera?.Draw(screen.Canvas, width, height);
+        screen.Canvas.Flush(Gdi.Drawing2D.FlushIntention.Sync);
+        ScreenCopy.GdiFlush();
+        if (scaled == null)
         {
-            g.CopyFromScreen(area.X, area.Y, 0, 0, bitmap.Size);
-            Native.DrawPointer(g, area.X, area.Y);
-            Camera?.Draw(g, width, height);
+            var whole = spare.TryTake(out var old) ? old : new byte[screen.Length];
+            Marshal.Copy(screen.Pixels, whole, 0, whole.Length);
+            Hurry();
+            return whole;
         }
-        if (scaled != null)
+        using (var graphics = Gdi.Graphics.FromImage(scaled))
         {
-            using var graphics = Gdi.Graphics.FromImage(scaled);
             graphics.CompositingMode = Gdi.Drawing2D.CompositingMode.SourceCopy;
             graphics.InterpolationMode = Gdi.Drawing2D.InterpolationMode.Bilinear;
             graphics.PixelOffsetMode = Gdi.Drawing2D.PixelOffsetMode.Half;
-            graphics.DrawImage(bitmap, 0, 0, scaled.Width, scaled.Height);
-            bitmap = scaled;
+            using var picture = new Gdi.Bitmap(width, height, width * 4, Gdi.Imaging.PixelFormat.Format32bppRgb, screen.Pixels);
+            graphics.DrawImage(picture, 0, 0, scaled.Width, scaled.Height);
         }
-        var data = bitmap.LockBits(new Gdi.Rectangle(0, 0, bitmap.Width, bitmap.Height), Gdi.Imaging.ImageLockMode.ReadOnly, bitmap.PixelFormat);
+        Hurry();
+        var data = scaled.LockBits(new Gdi.Rectangle(0, 0, scaled.Width, scaled.Height), Gdi.Imaging.ImageLockMode.ReadOnly, scaled.PixelFormat);
         try
         {
-            var bytes = spare.TryTake(out var used) ? used : new byte[data.Stride * bitmap.Height];
-            if (Plan.Codec is VideoCodec.Rgb or VideoCodec.X264) Marshal.Copy(data.Scan0, bytes, 0, bytes.Length);
-            // MediaTranscoder expects the bottom row first.
-            else for (int y = 0; y < height; y++) Marshal.Copy(data.Scan0 + y * data.Stride, bytes, (height - 1 - y) * data.Stride, data.Stride);
+            var bytes = spare.TryTake(out var used) ? used : new byte[data.Stride * scaled.Height];
+            Marshal.Copy(data.Scan0, bytes, 0, bytes.Length);
             return bytes;
         }
-        finally { bitmap.UnlockBits(data); }
+        finally { scaled.UnlockBits(data); }
+
+        // With fewer pictures there is time enough to copy each one at its moment.
+        void Hurry() { if (Fps >= 25) screen.TakeAhead(); }
+    }
+}
+
+/// <summary>
+/// Copies an area of the screen into the same memory again and again. Each copy lasts until the monitor shows its next picture, or the one after that.
+/// So with many pictures per second the next copy begins as soon as the one before was read, and not only when it is time for it.
+/// </summary>
+sealed class ScreenCopy : IDisposable
+{
+    [StructLayout(LayoutKind.Sequential)]
+    struct Header { public int Size, Width, Height; public short Planes, Bits; public int Compression, Length, X, Y, Used, Important, Colors; }
+
+    [DllImport("user32.dll")] static extern nint GetDC(nint window);
+    [DllImport("user32.dll")] static extern int ReleaseDC(nint window, nint dc);
+    [DllImport("gdi32.dll")] static extern nint CreateCompatibleDC(nint dc);
+    [DllImport("gdi32.dll", SetLastError = true)] static extern nint CreateDIBSection(nint dc, in Header header, uint usage, out nint pixels, nint section, uint offset);
+    [DllImport("gdi32.dll")] static extern nint SelectObject(nint dc, nint thing);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(nint thing);
+    [DllImport("gdi32.dll")] static extern bool DeleteDC(nint dc);
+    [DllImport("gdi32.dll")] static extern bool BitBlt(nint to, int x, int y, int width, int height, nint from, int fromX, int fromY, uint how);
+    [DllImport("gdi32.dll")] internal static extern bool GdiFlush();
+    [DllImport("winmm.dll")] internal static extern int timeBeginPeriod(int milliseconds);
+    [DllImport("winmm.dll")] internal static extern int timeEndPeriod(int milliseconds);
+
+    /// <summary>A copy that was made longer ago than this shows what was there before a pause.</summary>
+    static readonly TimeSpan Fresh = TimeSpan.FromMilliseconds(60);
+
+    readonly int x, y, width, height;
+    readonly nint memory, section, before;
+    readonly Thread copier;
+    readonly SemaphoreSlim wanted = new(0), ready = new(0);
+    volatile bool ended;
+    bool copied, ahead;
+    long when;
+
+    /// <summary>For drawing on top of the copy.</summary>
+    public Gdi.Graphics Canvas { get; }
+    /// <summary>The copy as rows of BGRA pixels, and how many bytes that are.</summary>
+    public nint Pixels { get; }
+    public int Length => width * height * 4;
+
+    /// <param name="upsideDown">The bottom row comes first in <see cref="Pixels"/>.</param>
+    public ScreenCopy(int x, int y, int width, int height, bool upsideDown = false)
+    {
+        (this.x, this.y, this.width, this.height) = (x, y, width, height);
+        nint screen = GetDC(0);
+        memory = CreateCompatibleDC(screen);
+        section = CreateDIBSection(screen, new Header { Size = 40, Width = width, Height = upsideDown ? height : -height, Planes = 1, Bits = 32 }, 0, out nint pixels, 0, 0);
+        var why = new System.ComponentModel.Win32Exception();
+        ReleaseDC(0, screen);
+        if (section == 0)
+        {
+            DeleteDC(memory);
+            throw new IOException(why.Message, why);
+        }
+        Pixels = pixels;
+        before = SelectObject(memory, section);
+        Canvas = Gdi.Graphics.FromHdc(memory);
+        copier = new Thread(Copy) { IsBackground = true, Name = "Screen" };
+        copier.Start();
     }
 
+    /// <summary>Gets what the screen shows. It can't be read while Windows asks for a password or is locked. The picture from before stays then, and the result is false.</summary>
+    public bool Take()
+    {
+        if (ahead) ready.Wait();
+        if (!ahead || Stopwatch.GetElapsedTime(when) > Fresh)
+        {
+            wanted.Release();
+            ready.Wait();
+        }
+        ahead = false;
+        return copied;
+    }
+
+    /// <summary>Begins with the next copy while the recording waits for its time. <see cref="Pixels"/> must be left alone from then on until <see cref="Take"/>.</summary>
+    public void TakeAhead()
+    {
+        ahead = true;
+        wanted.Release();
+    }
+
+    /// <summary>
+    /// What Windows gives for reading the screen is gone when the thread that asked for it ends, and a recording moves from thread to thread. So one thread does it all.
+    /// </summary>
+    void Copy()
+    {
+        nint screen = GetDC(0);
+        for (wanted.Wait(); !ended; wanted.Wait())
+        {
+            copied = BitBlt(memory, 0, 0, width, height, screen, x, y, 0x00CC0020);
+            GdiFlush();
+            when = Stopwatch.GetTimestamp();
+            if (!copied)
+            {
+                ReleaseDC(0, screen);
+                screen = GetDC(0);
+            }
+            ready.Release();
+        }
+        ReleaseDC(0, screen);
+    }
+
+    public void Dispose()
+    {
+        ended = true;
+        wanted.Release();
+        copier.Join();
+        wanted.Dispose();
+        ready.Dispose();
+        Canvas.Dispose();
+        SelectObject(memory, before);
+        DeleteObject(section);
+        DeleteDC(memory);
+    }
 }
 
 /// <summary>What is recorded besides the picture. The choices are kept for the next start.</summary>
@@ -393,6 +556,10 @@ sealed class RecordingWindow : Window
         FloatingTools.Track(this, grip, () => controls.Visibility = controls.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible);
         MouseEnter += (_, _) => controls.Visibility = Visibility.Visible;
         KeyDown += (_, e) => { if (!started && e.Key == Key.Escape) Stop(); };
+        // The clock goes on while the computer sleeps, but there is nothing to record then.
+        PowerModeChangedEventHandler sleep = (_, e) => { if (e.Mode == PowerModes.Suspend) Dispatcher.Invoke(() => { if (clock.Running) Hold(true); }); };
+        SystemEvents.PowerModeChanged += sleep;
+        Closed += (_, _) => SystemEvents.PowerModeChanged -= sleep;
         space.ToolTip = folder;
 
         // The frame lies just outside the area, so it never shows up in the video.
@@ -415,6 +582,7 @@ sealed class RecordingWindow : Window
             PlaceUnder(this, area);
             frame.Show();
             await Record();
+            if (recorder.Notice is { } why) Message.Show(why, MessageBoxImage.Warning);
         };
     }
 
@@ -510,6 +678,9 @@ sealed class RecordingWindow : Window
         string available = free is ulong room ? $"{room / 1e9:N2} GB" : "—";
         space.Text = T("Staged: {0}", size) + "\n" + T("Free: {0}", available);
         if (recorder.Camera?.Unavailable == true) space.Text += "\n" + T("Webcam unavailable");
+        space.Foreground = free < RecordingStorage.Low ? Brushes.Orange : Brushes.White;
+        // A full disk would cost the whole recording, because its end could not be written.
+        if (free < RecordingStorage.Least) recorder.Stop(T("The disk is almost full, so the recording was stopped."));
     }
 
     async Task Record()
@@ -533,6 +704,12 @@ sealed class RecordingWindow : Window
         {
             Directory.CreateDirectory(folder);
             PollStorage();
+            if (recorder.Plan.Codec is VideoCodec.Hevc or VideoCodec.Av1 && await Task.Run(recorder.Check) == Recorder.Support.None)
+            {
+                if (recorder.Stopping || Message.Ask(this, T("{0} is unavailable. Choose H.264.", recorder.Plan.CodecName), MessageBoxImage.Warning, T("Record with H.264"), T("Cancel")) != 0) return;
+                recorder.UseH264();
+                RecordingProfile.Current = RecordingProfile.Current with { Codec = VideoCodec.H264 };
+            }
             if (RecordChoice.Camera)
             {
                 try

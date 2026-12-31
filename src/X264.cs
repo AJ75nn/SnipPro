@@ -7,7 +7,8 @@ namespace SnipPro;
 /// <summary>Feeds only raw frames or mixed PCM to a separate local FFmpeg process.</summary>
 sealed class X264 : IDisposable
 {
-    static readonly string Tool = Path.Combine(AppContext.BaseDirectory, "ffmpeg.exe");
+    /// <summary>In a folder of its own. SnipPro is often started from the downloads, and must not run whatever has this name there.</summary>
+    static readonly string Tool = Path.Combine(AppContext.BaseDirectory, "tools", "ffmpeg.exe");
     public static bool Available => File.Exists(Tool);
     public static bool Valid(int quality, string preset, int interval) =>
         quality is >= 1 and <= 51 && RecordingProfile.CpuPresets.Contains(preset) && interval is >= 1 and <= 1000;

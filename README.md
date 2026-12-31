@@ -24,8 +24,8 @@ Snip, annotate and paint in one free Windows app: the quick overlay of Lightshot
 |---|---|
 | **Snips** | Rectangle, window, full screen, freeform, or several windows at once, each as its own layer. With a delay if you like, and the same area again with one key |
 | **Scrolls** | Joins a page that is longer than the screen into one picture |
-| **Records** | Any area, with the sound of the computer and your microphone, clicks and shortcuts |
-| **Edits videos** | In the same editor: cut, trim, speed, volume, zoom, crop, drawings and redacted areas on a timeline. Saves MP4 and GIF |
+| **Records** | Any area, with the sound of the computer, your microphone and webcam, clicks and shortcuts. As small MP4 files, or without any loss |
+| **Edits videos** | In the same editor: cut, trim, speed, volume, zoom, crop, drawings and redacted areas on a timeline. Saves MP4 and GIF, and makes videos fit a file size |
 | **Annotates** | Arrows, 24 shapes, text, numbered dots, brushes, highlighter, eraser and fill, on the frozen screen or in the editor |
 | **Stays at hand** | Each snip leaves a card in the corner of the screen. Drag it into a mail, a chat or a folder, or pin it on top of all windows |
 | **Hides private parts** | Redact with a solid color, pixels or blur. The pictures you hand out no longer hold what is below |
@@ -84,7 +84,14 @@ Self-check (opens no windows): `dotnet run --project tests`
 | `Styles.xaml`, `Glyph.cs` | Icon buttons |
 | `Drawing.cs` | Elements, shapes, dots, handles, text entry |
 | `ScrollCapture.cs`, `Recorder.cs` | Long pages, recording videos |
+| `RecordingProfile.cs`, `RecordingTools.cs` | Quality settings; webcam, free space, the floating icon |
+| `VideoAcceleration.cs`, `LosslessVideo.cs`, `X264.cs` | Choosing between graphics card and processor; recordings without loss; an FFmpeg of your own |
+| `CompressorWindow` | Making a video fit a file size |
 | `ProjectFile.cs`, `VideoProject.cs`, `Imaging.cs`, `ImageActions.cs`, `Native.cs` | Files, pixels, copy/save/print/share/OCR, Win32 |
+
+Releases use the encoders of Windows only. If `dist/tools/ffmpeg.exe` exists when you build, or `-p:SnipProFFmpeg=` names one, it is copied to `tools` beside SnipPro and recordings use its x264 encoder. FFmpeg with x264 is under the GPL, so read its terms before you pass such a build on.
+
+How the encoders were compared is written down in Persian: [ENCODERS.fa.md](ENCODERS.fa.md) and [WINDOWS-RECORDING.fa.md](WINDOWS-RECORDING.fa.md).
 
 The website is in [`docs`](docs): plain HTML, CSS and JavaScript without a build step.
 

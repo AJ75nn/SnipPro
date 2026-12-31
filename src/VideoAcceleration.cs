@@ -53,6 +53,9 @@ static class VideoAcceleration
         return names.Distinct().ToArray();
     }
 
+    /// <summary>Whether a recording keeps to its bitrate. The encoder of the processor keeps to a quality instead, so its files get as large as what they show needs.</summary>
+    public static bool KeepsBitrate(RecordingPlan plan) => !plan.Cpu && (plan.Codec != VideoCodec.H264 || Encoders.Length > 0);
+
     static readonly ConcurrentDictionary<(int, int, int, string), bool> decisions = new();
 
     public static bool Select(int width, int height, int fps, int bitrate, string extension, CancellationToken stop)
@@ -83,8 +86,9 @@ static class VideoAcceleration
                 }
                 finally { File.Delete(file); }
             }
+            // The graphics card leaves the processor to the user and keeps to the bitrate, so it only has to be nearly as fast.
             var enabled = Measure(true);
-            return enabled != long.MaxValue && enabled <= Measure(false);
+            return enabled != long.MaxValue && enabled / 2 <= Measure(false);
         });
     }
 }

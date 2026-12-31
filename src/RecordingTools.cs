@@ -16,6 +16,9 @@ namespace SnipPro;
 
 static class RecordingStorage
 {
+    /// <summary>With less free space than this in bytes the recording ends by itself, while there is still room to complete its files. Below the other one the bar warns.</summary>
+    internal static ulong Least = 300_000_000, Low = 2_000_000_000;
+
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     static extern bool GetDiskFreeSpaceEx(string directory, out ulong available, out ulong total, out ulong free);
 
@@ -191,6 +194,7 @@ sealed class Launcher : Window
         Content = grip;
         FloatingTools.Track(this, grip, expand);
         KeyDown += (_, e) => { if (e.Key is Key.Enter or Key.Space) expand(); };
+        System.Windows.Automation.AutomationProperties.SetName(this, "SnipPro, " + T("Start screen"));
         Loaded += (_, _) => FloatingTools.Constrain(this);
     }
 }

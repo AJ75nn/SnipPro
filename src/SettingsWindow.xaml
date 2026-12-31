@@ -127,7 +127,7 @@
                 </UniformGrid>
                 <UniformGrid x:Name="X264Options" Columns="3" Visibility="Collapsed">
                   <StackPanel Margin="6,4">
-                    <TextBlock x:Name="CrfLabel" Text="CRF" Margin="0,0,0,3"/>
+                    <TextBlock x:Name="CrfLabel" Text="{local:T 'Quality (CRF)'}" Margin="0,0,0,3"/>
                     <ComboBox x:Name="Crf" HorizontalAlignment="Stretch" AutomationProperties.LabeledBy="{Binding ElementName=CrfLabel}"/>
                   </StackPanel>
                   <StackPanel Margin="6,4">

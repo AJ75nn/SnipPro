@@ -491,7 +491,7 @@ static partial class Tests
             var doc = reel.Document();
             doc.ShowFrame(reel.First, 0.5);
             doc.Add(new Mark { Tool = Tool.Text, Text = "Hello", Points = [new Point(20, 20)] });
-            doc.SetFilm(doc.Film! with { Recording = RecordingProfile.Presets[0].For(320, 180), Parts = [new Part(0, 1.5), new Part(2, 4, 2, 0.5)], ShowClicks = true, Clicks = [new Click(1, new Point(5, 6))], Keys = [new KeyPress(2, "Ctrl+C")] });
+            doc.SetFilm(doc.Film! with { Recording = RecordingProfile.Small720.For(320, 180), Parts = [new Part(0, 1.5), new Part(2, 4, 2, 0.5)], ShowClicks = true, Clicks = [new Click(1, new Point(5, 6))], Keys = [new KeyPress(2, "Ctrl+C")] });
             ProjectFile.Save(doc, project, reel);
         }
         Check(ProjectFile.HoldsVideo(project) && !ProjectFile.HoldsVideo(clip), "a project with a video is known as one");

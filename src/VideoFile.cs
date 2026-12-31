@@ -179,7 +179,9 @@ sealed class VideoWriter : IDisposable
     int video, audio = -1;
 
     /// <param name="like">A video whose frames are taken over as they are. Null encodes pictures.</param>
-    VideoWriter(string path, int width, int height, int fps, int bitrate, bool sound, IMFMediaType? like, bool hardware)
+    /// <param name="sound">Bits of sound per second in thousands, or 0 for a silent video. The encoder only knows 96, 128, 160 and 192.</param>
+    /// <param name="tuning">How the encoder is set, see <see cref="Mf.Tuning"/>. Null leaves it alone.</param>
+    VideoWriter(string path, int width, int height, int fps, int bitrate, int sound, IMFMediaType? like, bool hardware, (Guid, int)[]? tuning = null)
     {
         Mf.Start();
         (this.width, this.height) = (width, height);
@@ -189,12 +191,12 @@ sealed class VideoWriter : IDisposable
         finally { Mf.Free(switches); }
         try
         {
-            Configure(like, bitrate, sound, fps);
+            Configure(like, bitrate, sound, fps, tuning);
         }
         catch { Mf.Free(writer); throw; }
     }
 
-    void Configure(IMFMediaType? like, int bitrate, bool sound, int fps)
+    void Configure(IMFMediaType? like, int bitrate, int sound, int fps, (Guid, int)[]? tuning)
     {
         if (like != null)
         {
@@ -205,20 +207,27 @@ sealed class VideoWriter : IDisposable
         {
             var to = Picture(Mf.H264);
             to.SetUINT32(Mf.Bitrate, bitrate);
-            // A key frame each second lets any player jump to where the user wants.
-            to.SetUINT32(Mf.KeyFrames, fps);
-            writer.AddStream(to, out video);
+            // The high profile. Without it Windows takes the simplest one, made for phones of long ago.
+            if (tuning != null) to.SetUINT32(Mf.H264Profile, 100);
             var from = Picture(Mf.Rgb32);
             from.SetUINT32(Mf.Stride, width * 4);
-            writer.SetInputMediaType(video, from, null);
-            Mf.Free(to);
-            Mf.Free(from);
+            var settings = tuning != null ? Mf.Values(tuning) : null;
+            try
+            {
+                writer.AddStream(to, out video);
+                writer.SetInputMediaType(video, from, settings);
+            }
+            finally
+            {
+                Mf.Free(to);
+                Mf.Free(from);
+                Mf.Free(settings);
+            }
         }
-        if (sound)
+        if (sound > 0)
         {
             var to = SoundType(Mf.Aac);
-            // 192 kbit/s, one of the few rates the encoder knows.
-            to.SetUINT32(Mf.BytesPerSecond, 24000);
+            to.SetUINT32(Mf.BytesPerSecond, sound * 125);
             writer.AddStream(to, out audio);
             var from = SoundType(Mf.Pcm);
             from.SetUINT32(Mf.BlockAlign, 4);
@@ -252,15 +261,24 @@ sealed class VideoWriter : IDisposable
         }
     }
 
-    internal static VideoWriter Encode(string path, int width, int height, int fps, int bitrate, bool sound, bool hardware) =>
-        new(path, width, height, fps, bitrate, sound, null, hardware);
+    internal const int SoundRate = 192;
+
+    /// <param name="quality">For the encoder of the processor, see <see cref="Mf.Tuning"/>. 0 finds one for the bitrate.</param>
+    internal static VideoWriter Encode(string path, int width, int height, int fps, int bitrate, bool sound, bool hardware, int soundRate = SoundRate, int quality = 0)
+    {
+        VideoWriter Make((Guid, int)[]? tuning) => new(path, width, height, fps, bitrate, sound ? soundRate : 0, null, hardware, tuning);
+        int? level = hardware ? null : quality > 0 ? quality : Mf.QualityFor(bitrate, width, height, fps);
+        // An encoder that does not know one of the settings still works without them.
+        try { return Make(Mf.Tuning(fps, level)); }
+        catch (Exception e) when (e is COMException or ArgumentException or NotImplementedException) { return Make(null); }
+    }
 
     /// <summary>A video that is encoded from pictures. Both sides have to be even.</summary>
     public static VideoWriter Create(string path, int width, int height, int fps, int bitrate, bool sound)
     {
         // Not every graphics card takes every size. The encoder of Windows then does it.
-        try { return new VideoWriter(path, width, height, fps, bitrate, sound, null, hardware: RecordChoice.Hardware); }
-        catch (COMException) { return new VideoWriter(path, width, height, fps, bitrate, sound, null, hardware: false); }
+        try { return Encode(path, width, height, fps, bitrate, sound, RecordChoice.Hardware); }
+        catch (COMException) { return Encode(path, width, height, fps, bitrate, sound, hardware: false); }
     }
 
     /// <summary>Adds a picture as rows of BGRA pixels, top row first.</summary>
@@ -290,27 +308,110 @@ sealed class VideoWriter : IDisposable
 
     public void Dispose() => Mf.Free(writer);
 
+    /// <summary>How many frames a file holds, without decoding them.</summary>
+    public static int CountFrames(string path)
+    {
+        Mf.Start();
+        Mf.MFCreateSourceReaderFromURL(path, null, out var reader);
+        try
+        {
+            reader.SetStreamSelection(Mf.AllStreams, false);
+            reader.SetStreamSelection(Mf.VideoStream, true);
+            int count = 0, flags = 0;
+            while ((flags & (Mf.EndOfStream | Mf.Broken)) == 0)
+            {
+                reader.ReadSample(Mf.VideoStream, 0, out _, out flags, out _, out var sample);
+                if (sample != null) count++;
+                Mf.Free(sample);
+            }
+            return count;
+        }
+        finally { Mf.Free(reader); }
+    }
+
+    /// <summary>Whether <see cref="AddSound(string, string, long, Action{long, short[]})"/> can take over the frames of a file: they are of a kind that an MP4 holds, and begin at once.</summary>
+    public static bool CanTakeOver(string path)
+    {
+        Mf.Start();
+        Mf.MFCreateSourceReaderFromURL(path, null, out var reader);
+        try
+        {
+            reader.SetStreamSelection(Mf.AllStreams, false);
+            reader.SetStreamSelection(Mf.VideoStream, true);
+            if (reader.GetNativeMediaType(Mf.VideoStream, 0, out var type) != 0) return false;
+            type.GetGUID(Mf.Subtype, out var kind);
+            Mf.Free(type);
+            if (kind != Mf.H264) return false;
+            reader.ReadSample(Mf.VideoStream, 0, out _, out _, out long time, out var first);
+            Mf.Free(first);
+            return first != null && time == 0;
+        }
+        finally { Mf.Free(reader); }
+    }
+
     /// <summary>Gives a silent video its sound. The frames are taken over as they are, so that takes seconds and costs no quality.</summary>
     /// <param name="sound">Fills in the sound from one sample to the next.</param>
     public static void AddSound(string from, string to, long samples, Action<long, short[]> sound)
     {
         Mf.Start();
         Mf.MFCreateSourceReaderFromURL(from, null, out var reader);
-        reader.SetStreamSelection(Mf.AllStreams, false);
-        reader.SetStreamSelection(Mf.VideoStream, true);
+        // Left to the garbage collector it would keep the file of the user open.
+        try
+        {
+            reader.SetStreamSelection(Mf.AllStreams, false);
+            reader.SetStreamSelection(Mf.VideoStream, true);
+            AddSound(reader, to, samples, sound, DecodeTimes(reader));
+        }
+        finally { Mf.Free(reader); }
+    }
+
+    /// <summary>
+    /// When each frame has to be decoded, for files such as MKV that don't tell. Without it Windows drops every frame that shows before one that comes earlier in the file.
+    /// Null when the file does tell, or its frames lie in the order they show.
+    /// </summary>
+    /// <remarks>They begin at 0, so everything has to show later by the time that comes with them.</remarks>
+    static (long[] Times, long Later)? DecodeTimes(IMFSourceReader reader)
+    {
+        var shown = new List<long>();
+        bool told = false, ended = false;
+        while (!ended && !told)
+        {
+            reader.ReadSample(Mf.VideoStream, 0, out _, out int flags, out long time, out var sample);
+            ended = (flags & (Mf.EndOfStream | Mf.Broken)) != 0;
+            if (sample == null) continue;
+            shown.Add(time);
+            told = sample.GetUINT64(Mf.DecodeTime, out _) == 0;
+            Mf.Free(sample);
+        }
+        reader.SetCurrentPosition(Guid.Empty, PropVariant.Of(0L));
+        if (told || shown.Zip(shown.Skip(1)).All(p => p.First < p.Second)) return null;
+        // The same times in order. Frames show so much later that none does before it is decoded.
+        var times = shown.Order().ToArray();
+        return (times, times.Zip(shown).Max(p => p.First - p.Second));
+    }
+
+    static void AddSound(IMFSourceReader reader, string to, long samples, Action<long, short[]> sound, (long[] Times, long Later)? decode)
+    {
         Marshal.ThrowExceptionForHR(reader.GetNativeMediaType(Mf.VideoStream, 0, out var type));
-        using var writer = new VideoWriter(to, 0, 0, 0, 0, samples > 0, type, hardware: false);
+        using var writer = new VideoWriter(to, 0, 0, 0, 0, samples > 0 ? SoundRate : 0, type, hardware: false);
         var block = new short[SoundTrack.Rate / 5 * 2];
         long at = 0;
+        double later = (decode?.Later ?? 0) / Mf.Second;
+        int frame = 0;
         while (true)
         {
             reader.ReadSample(Mf.VideoStream, 0, out _, out int flags, out long time, out var sample);
+            if (sample != null && decode is { } order)
+            {
+                sample.SetUINT64(Mf.DecodeTime, order.Times[Math.Min(frame++, order.Times.Length - 1)]);
+                sample.SetSampleTime(time += order.Later);
+            }
             if ((flags & Mf.Broken) != 0) throw new InvalidDataException(T("The video is damaged."));
             bool ended = (flags & Mf.EndOfStream) != 0;
-            for (; at < samples && (ended || (double)at / SoundTrack.Rate <= time / Mf.Second); at += block.Length / 2)
+            for (; at < samples && (ended || (double)at / SoundTrack.Rate + later <= time / Mf.Second); at += block.Length / 2)
             {
                 sound(at, block);
-                writer.Add(block, (int)Math.Min(block.Length / 2, samples - at), (double)at / SoundTrack.Rate);
+                writer.Add(block, (int)Math.Min(block.Length / 2, samples - at), (double)at / SoundTrack.Rate + later);
             }
             if (sample != null) writer.writer.WriteSample(writer.video, sample);
             Mf.Free(sample);
@@ -318,6 +419,5 @@ sealed class VideoWriter : IDisposable
         }
         writer.Finish();
         Mf.Free(type);
-        Mf.Free(reader);
     }
 }

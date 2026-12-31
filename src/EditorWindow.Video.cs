@@ -140,7 +140,7 @@ sealed partial class EditorWindow
     void Step(double frames)
     {
         Stand();
-        player?.Seek(FilmLine.Position + frames / 30);
+        player?.Seek(FilmLine.Position + frames / (Doc.Film?.Recording?.Fps ?? 30));
     }
 
     void SetFilm(Film? film, object? gesture = null)

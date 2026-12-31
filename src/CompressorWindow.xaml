@@ -50,7 +50,7 @@
               <TextBox x:Name="Target" DockPanel.Dock="Right" Width="106" AutomationProperties.Name="{local:T 'Size'}" FlowDirection="LeftToRight"/>
               <StackPanel>
                 <TextBlock Text="{local:T 'Size'}" Style="{StaticResource Line}"/>
-                <TextBlock x:Name="Reduction" FlowDirection="LeftToRight" FontWeight="SemiBold"/>
+                <TextBlock x:Name="Reduction" HorizontalAlignment="Left" FlowDirection="LeftToRight" FontWeight="SemiBold"/>
               </StackPanel>
             </DockPanel>
             <Slider x:Name="Budget" Margin="0,5,0,8" AutomationProperties.Name="{local:T 'Size'}" FlowDirection="LeftToRight"/>

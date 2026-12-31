@@ -4,6 +4,8 @@
 
 ## Snipping
 
+SnipPro opens as a small window. **Capture** and **Record Video** at its top choose what the round button does; switching alone starts nothing. The button at the right end of the toolbar folds the window into a small round icon that stays on top of other programs. Drag it anywhere, and click it to open the window there again. It is not in your snips and recordings. **Start screen** in the tray menu brings the window back too, and **Exit** there ends SnipPro.
+
 Press **PrtScn**, click the tray icon, or use **New** in the window. Beside that button you choose picture or video, what to snip, and a delay; New then does exactly that. **Add** in the editor snips the same way, but puts the result into the open picture as a new layer. If another program already owns PrtScn, SnipPro takes Ctrl+PrtScn or Ctrl+Shift+PrtScn instead; the small window and the editor's status bar show which key is active. Windows' own Snipping Tool no longer opens with PrtScn while SnipPro runs; it keeps Win+Shift+S. While a program that runs as administrator is in front, Windows still gets the key.
 
 To use other keys and leave PrtScn to Windows, click the keys beside **New snip** in the settings and press the ones you want. Letters and digits need two of Ctrl, Alt and Shift, because other programs no longer get these keys. A window, the full screen, the last area, reading text from the screen, pinning an area and recording a video can each have keys of their own there. They have none until you choose some.
@@ -113,10 +115,31 @@ Pick an area for a video. The bar below it says what gets recorded, and SnipPro 
 |---|---|
 | Sound of the computer | On at first. It becomes a track of its own |
 | Microphone | Off at first. It becomes a second track, so you can change how loud each one is later |
+| Webcam | Off each time SnipPro starts. Shows you in the lower right corner of the video |
 | Clicks | Shows a ring around each click |
 | Shortcuts | Shows keys such as Ctrl+C at the bottom of the video. What you type is never noted, only keys pressed together with Ctrl, Alt or Windows, and F1 to F24 |
 
-**Pause** and **Stop** are on the small bar that shows while it records. That bar is not in the video. After Stop the video opens in the editor. Nothing is saved yet: SnipPro asks before you close it.
+The line with the gear above it shows the size, the pictures per second and how large the file can get. Click it to change them for this and later recordings.
+
+A countdown of three seconds comes first; Esc cancels it. **Pause** and **Stop** are on the small bar that shows while it records, together with the time, the size so far, the free space, and a button that copies a picture of the area. Drag the bar by its left end, or click there to fold it into a dot; pointing at the dot opens it again. That bar is not in the video. After Stop the video opens in the editor. Nothing is saved yet: SnipPro asks before you close it.
+
+When the disk is almost full, SnipPro ends the recording and keeps it. When the computer goes to sleep, the recording pauses.
+
+### Quality and size
+
+**Recording quality** in the settings, under **Videos**, has these choices:
+
+| | |
+|---|---|
+| Small file | Up to 1080p with 30 pictures per second, 1.5 Mbps. The one with 720p has 24 pictures |
+| Balanced | Up to 1080p with 30 pictures per second, 4 Mbps. Chosen at first |
+| High quality | Up to 1440p with 30 pictures per second, 8 Mbps. You can ask for 50 or 60 pictures, but Windows often hands over fewer |
+| Tiny file | Up to 360p with 8 pictures per second. Small text gets hard to read |
+| Lossless project | Every pixel as it was on the screen. Save it as a SnipPro project to keep it that way; an MP4 is made from it when you want one |
+
+The bitrate is what a busy picture may take on average. A screen on which little moves takes far less. The encoder of the processor, which **Tiny file** and computers without a suitable graphics card use, keeps to a quality instead, so much motion makes its files larger.
+
+H.264 plays everywhere. H.265 and AV1 look better at the same size, but not every graphics card can write them and not every program can play them. SnipPro tries them first, and those that don't work on your computer can't be chosen.
 
 ### Editing
 
@@ -146,11 +169,19 @@ Ctrl+S asks for the kind, the size and the pictures per second:
 - **GIF** has no sound and ends after 60 seconds, because longer ones get too large to share.
 - **SnipPro project** keeps everything editable. It holds the whole recording, also what you cut out or covered.
 
-You can also open videos that were made elsewhere: MP4, MOV, WMV, AVI, MKV and WebM, as far as Windows can play them. The file you opened stays as it is; you save under another name.
+You can also open videos that were made elsewhere: MP4, MOV, WMV, AVI, MKV and WebM, as far as Windows can play them. The file you opened stays as it is; you save under another name. An H.264 video that you did not cut or draw on, such as an MKV from another recorder, becomes an MP4 within seconds and without any loss.
+
+### Making a video smaller
+
+**Video Compressor** above the timeline saves a smaller copy. Enter how large the file may get, for example 15 MB for an e-mail, or drag the slider. **Preview** encodes the first five seconds and plays them. **Compress** saves the file.
+
+SnipPro looks at the size of the finished file. The preview goes through the same steps. When it is too large, it encodes again with less, and with **Automatic** as resolution also with fewer pixels, until the file fits. Your recording stays as it is, so SnipPro still asks about it when you close the editor.
+
+**Hardware acceleration for export** in the settings lets the graphics card do the work, from NVIDIA, Intel or AMD. SnipPro tries once for each size whether that is the faster way on your computer.
 
 ## Settings
 
-The gear at the right end of the toolbar, or **Settings** in the tray menu, opens them all in one window: language, start minimized with Windows, shortcuts, the mouse pointer in snips, past snips, cards, what videos record, rulers, guides and snapping. A change works at once and is remembered.
+The gear at the right end of the toolbar, or **Settings** in the tray menu, opens them all in one window: language, start minimized with Windows, shortcuts, the mouse pointer in snips, past snips, cards, what videos record, rulers, guides and snapping. Each has a tab of its own. **Save** keeps all changes, and **Cancel** or Esc drops them.
 
 With **Start minimized with Windows** SnipPro waits in the tray after you sign in and opens no window. The keys that start a snip work as soon as it has started. If you move `SnipPro.exe` later, switch the setting off and on again.
 

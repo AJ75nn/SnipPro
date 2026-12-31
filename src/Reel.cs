@@ -34,11 +34,13 @@ sealed class Reel : IDisposable
     public int Width { get; }
     public int Height { get; }
     public double Length { get; }
+    /// <summary>Bits per second of the whole file.</summary>
+    public double Bitrate => new FileInfo(Path).Length * 8 / Length;
     public BitmapSource First { get; }
     public Click[] Clicks { get; private init; } = [];
     public KeyPress[] Keys { get; private init; } = [];
-    /// <summary>It was recorded here. The video itself is silent then, and its sound lies beside it.</summary>
     public bool Lossless => System.IO.Path.GetExtension(Path) == LosslessWriter.Extension;
+    /// <summary>It was recorded here. The video itself is silent then, and its sound lies beside it.</summary>
     public bool Own => System.IO.Path.GetDirectoryName(Path) == folder;
     /// <summary>The name of the file that was opened, or null for a new recording.</summary>
     public string? Name { get; private init; }

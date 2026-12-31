@@ -416,17 +416,23 @@ public partial class App : Application
     /// <summary>Brings up the window that is open, or else the small start screen.</summary>
     void ShowStart()
     {
+        // It opens where the icon was dragged to.
+        Int32Rect? icon = launcher is { IsVisible: true } ? Native.Bounds(launcher) : null;
         launcher?.Close();
         var start = Windows.OfType<EditorWindow>().FirstOrDefault(w => w.IsStart) ?? new EditorWindow(small: true);
         BringUp(start);
+        if (icon is { } at) Native.Place(start, Native.Bounds(start) with { X = at.X, Y = at.Y });
         FloatingTools.Constrain(start);
     }
 
     internal void Collapse(EditorWindow start)
     {
         var box = Native.Bounds(start);
-        launcher ??= new Launcher(ShowStart);
-        launcher.Closed += (_, _) => launcher = null;
+        if (launcher == null)
+        {
+            launcher = new Launcher(ShowStart);
+            launcher.Closed += (_, _) => launcher = null;
+        }
         launcher.Show();
         int side = (int)(54 * Native.ScaleAt(box.X, box.Y));
         Native.Place(launcher, new Int32Rect(box.X, box.Y, side, side));

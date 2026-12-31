@@ -140,6 +140,16 @@ sealed class LosslessReader : IDisposable
         if (current == first && picture != null) return picture;
         int anchor = frames[first].Key;
         if (current < anchor || first < current) current = anchor - 1;
+        // A damaged frame leaves the picture half changed. The next one then begins at a full frame again.
+        try { Advance(first); }
+        catch { (current, picture) = (-1, null); throw; }
+        picture = BitmapSource.Create(Width, Height, 96, 96, PixelFormats.Bgr32, null, pixels, Width * 4);
+        picture.Freeze();
+        return picture;
+    }
+
+    void Advance(int first)
+    {
         while (current < first)
         {
             var frame = frames[current + 1];
@@ -166,9 +176,6 @@ sealed class LosslessReader : IDisposable
             if (z.ReadByte() != -1) throw Broken();
             current++;
         }
-        picture = BitmapSource.Create(Width, Height, 96, 96, PixelFormats.Bgr32, null, pixels, Width * 4);
-        picture.Freeze();
-        return picture;
     }
 
     public void Dispose() => data.Dispose();

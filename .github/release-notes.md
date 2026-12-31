@@ -1,3 +1,12 @@
+### New since 1.6.0
+
+- The start window has one round button for Capture or Record, folds into a small icon that you can drag anywhere, and shows webcam, sound and microphone when you record.
+- Recordings of a desktop are often much smaller than before and as sharp or sharper. They also run more smoothly: one monitor at 30 pictures per second loses none.
+- Choose the recording quality, from tiny files to every pixel without loss. A countdown comes first, and the bar shows the size so far and the free space.
+- **Video Compressor**: enter how large the file may get, and SnipPro finds the settings that fit.
+- An MKV or MOV with H.264 becomes an MP4 within seconds, without any loss.
+- The settings have tabs, with Save and Cancel.
+
 ### New in 1.6.0
 
 - Scroll over the canvas with a drawing tool to change its width. The size appears next to the pointer in the editor and capture overlay. Ctrl+wheel still zooms in the editor.

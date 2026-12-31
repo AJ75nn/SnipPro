@@ -67,7 +67,7 @@ sealed partial class ExportDialog : Window
                 Note.Text = Ltr($"x264 · CRF {recording.Crf} · {recording.Preset}") + "  " + T("Size depends on motion.");
                 return;
             }
-            double megabytes = (Choice.Bitrate(doc) / 8 + (reel.HasSound ? 24000 : 0)) * length / 1_000_000;
+            double megabytes = (Choice.Bitrate(doc, reel) / 8 + (reel.HasSound ? 24000 : 0)) * length / 1_000_000;
             string codec = FilmExport.CanReuse(doc, reel, Choice) ? doc.Film.Recording?.CodecName ?? "H.264" : "H.264";
             Note.Text = Ltr(codec + " · ") + T("Estimated size: {0} MB", Ltr($"{megabytes:0.##}"));
             return;

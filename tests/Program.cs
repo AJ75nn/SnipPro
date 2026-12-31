@@ -1623,6 +1623,21 @@ static partial class Tests
             Check(Native.ScreenColor(point) != null, $"eyedropper reads a pixel on {screen.DeviceName}");
         }
         Console.WriteLine($"note: sampled {screens.Length} monitor(s)");
+        // A recording moves between threads, and what a thread got from Windows is gone when it ends.
+        ScreenCopy? copy = null;
+        var maker = new Thread(() => copy = new ScreenCopy(0, 0, 64, 64));
+        maker.Start();
+        maker.Join();
+        using (copy)
+        {
+            var before = new byte[copy!.Length];
+            Array.Fill(before, (byte)0x5A);
+            System.Runtime.InteropServices.Marshal.Copy(before, 0, copy.Pixels, before.Length);
+            var after = new byte[copy.Length];
+            bool taken = copy.Take();
+            System.Runtime.InteropServices.Marshal.Copy(copy.Pixels, after, 0, after.Length);
+            Check(taken && !after.SequenceEqual(before), "the screen is still copied after the thread that began has ended");
+        }
         // A corner of the real screen, kept only for the length of this check.
         var area = new Int32Rect(0, 0, 401, 301);
         string path = Path.Combine(Path.GetTempPath(), $"SnipPro check {Guid.NewGuid():N}.mp4"), wav = path + ".wav";
@@ -1688,6 +1703,8 @@ static partial class Tests
 
     static void Shot(FrameworkElement view, Size size, string path, Brush back)
     {
+        // The window gives its texts their color, but only once it is open.
+        if (view.TryFindResource("TextFillColorPrimaryBrush") is Brush ink) System.Windows.Documents.TextElement.SetForeground(view, ink);
         view.Measure(size);
         view.Arrange(new Rect(size));
         view.UpdateLayout();
@@ -1849,7 +1866,7 @@ static partial class Tests
                 }.OfType<string>())
                 {
                     found++;
-                    string rest = System.Text.RegularExpressions.Regex.Replace(text, "SnipPro|px|#[0-9A-F]{6}|Segoe UI", "");
+                    string rest = System.Text.RegularExpressions.Regex.Replace(text, "SnipPro|px|#[0-9A-F]{6}|Segoe UI|x264|CRF|veryfast", "");
                     // Key names in brackets sit inside texts in brackets.
                     for (int i = 0; i < 2; i++) rest = System.Text.RegularExpressions.Regex.Replace(rest, "⟦[^⟦⟧]*⟧", "");
                     bool known = Lang.All.Any(l => l.Name == text);
@@ -2404,27 +2421,41 @@ static partial class Tests
             cancel.Preset.SelectedIndex = 4;
             Check(!cancel.Limit.IsEnabled && !cancel.BitRate.IsEnabled && cancel.Encoder.SelectedIndex == 3, "lossless has no scaling or bitrate");
             cancel.Preset.SelectedIndex = 3;
-            Check(cancel.Limit.IsEnabled && cancel.Speed.SelectedItem is 8 && cancel.RecordPreview.Text.Contains("kB/s"), "tiny preset restores bitrate controls");
+            Check(cancel.Limit.IsEnabled && cancel.Speed.SelectedItem is 8 && cancel.RecordPreview.Text.Contains("0.064 Mbps") && !cancel.RecordPreview.Text.Contains("kB/s"), "tiny preset restores bitrate controls, and promises no size that the processor may miss");
             Press(cancel.MuteSources);
-            Check(cancel.RecordPreview.Text.Contains("8.3 kB/s") && cancel.MuteSources.Visibility == Visibility.Collapsed, "tiny silent MP4 budget");
+            Check(cancel.MuteSources.Visibility == Visibility.Collapsed, "both sounds are off");
             cancel.Preset.SelectedIndex = 0;
-            Check(cancel.Encoder.SelectedIndex == 2 && cancel.Engine.SelectedIndex == 0 && cancel.RecordPreview.Text.Contains("1.5 Mbps"), "AV1 small file");
+            Check(cancel.Encoder.SelectedIndex == 0 && cancel.Engine.SelectedIndex == 0 && cancel.RecordPreview.Text.Contains("1.5 Mbps"), "the small file plays everywhere");
+            Check(RecordingProfile.Presets.All(p => p.Codec is not (VideoCodec.Hevc or VideoCodec.Av1)), "no preset needs an encoder that may not work here");
+            cancel.Encoder.SelectedIndex = 2;
+            cancel.Offer(VideoCodec.Av1, works: false);
+            Check(cancel.QualityNote.Text.Contains("AV1") && !((ComboBoxItem)cancel.Encoder.Items[2]).IsEnabled, "an encoder that does not work here can't be chosen, and the settings say so");
+            cancel.Offer(VideoCodec.Av1, works: true);
+            Check(cancel.QualityNote.Text == "", "one that works needs no note");
             cancel.Preset.SelectedIndex = 5;
             Check(cancel.RecordPreview.Text.Contains("1280 × 720"), "small recording preview");
             cancel.CardsBox.IsChecked = false;
             cancel.LanguageBox.SelectedIndex = 2;
             Press(cancel.CancelButton);
             Check(App.LeavesCards && Lang.Choice == null && RecordingProfile.Current == RecordingProfile.Balanced, "cancel discards all tabs");
-            settings.Encoder.SelectedIndex = (int)VideoCodec.X264;
-            Check(settings.X264Options.Visibility == Visibility.Visible && !settings.BitRate.IsEnabled && settings.Crf.SelectedItem is 24, "CRF controls instead of bitrate");
-            settings.Crf.SelectedItem = 21;
-            settings.CpuPreset.SelectedItem = "fast";
-            settings.KeyInterval.SelectedItem = 120;
-            settings.Apply().GetAwaiter().GetResult();
-            Same(RecordingProfile.Current, RecordingProfile.Obs with { Crf = 21, Preset = "fast", KeyInterval = 120 }, "save CRF, speed and GOP");
-            var advanced = new SettingsWindow();
-            Check(advanced.RecordPreview.Text.Contains("CRF 21") && advanced.KeyInterval.SelectedItem is 120 && advanced.CpuPreset.SelectedItem is "fast", "reopen CRF settings");
-            advanced.Close();
+            if (X264.Available)
+            {
+                settings.Encoder.SelectedIndex = (int)VideoCodec.X264;
+                Check(settings.X264Options.Visibility == Visibility.Visible && !settings.BitRate.IsEnabled && settings.Crf.SelectedItem is 24, "CRF controls instead of bitrate");
+                settings.Crf.SelectedItem = 21;
+                settings.CpuPreset.SelectedItem = "fast";
+                settings.KeyInterval.SelectedItem = 120;
+                settings.Apply().GetAwaiter().GetResult();
+                Same(RecordingProfile.Current, RecordingProfile.Obs with { Crf = 21, Preset = "fast", KeyInterval = 120 }, "save CRF, speed and GOP");
+                var advanced = new SettingsWindow();
+                Check(advanced.RecordPreview.Text.Contains("CRF 21") && advanced.KeyInterval.SelectedItem is 120 && advanced.CpuPreset.SelectedItem is "fast", "reopen CRF settings");
+                advanced.Close();
+            }
+            else
+            {
+                RecordingProfile.Current = RecordingProfile.Obs;
+                Check(RecordingProfile.Current == RecordingProfile.Windows && settings.Encoder.Items.Count == 4, "without its companion x264 is not offered, and a choice from before does not stop recordings");
+            }
             settings.Preset.SelectedIndex = 2;
             settings.Speed.SelectedItem = 25;
             settings.Encoder.SelectedIndex = 1;

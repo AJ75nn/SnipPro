@@ -17,12 +17,13 @@ static class Mf
         MajorType = new("48eba18e-f8c9-4687-bf11-0a74c9f96a8f"), Subtype = new("f7e34c9a-42e8-4714-b74b-cb29d72c35e5"),
         FrameSize = new("1652c33d-d6b2-4012-b834-72030849a37d"), FrameRate = new("c459a2e8-3d2c-4e44-b132-fee5156c7bb0"), Stride = new("644b4e48-1e02-4516-b0eb-c01ca9d49ac6"),
         PixelAspect = new("c6376a1e-8d0a-4027-be45-6d9a0ad39bb6"), Interlace = new("e2724bb8-e676-4806-b4b2-a8d6efb44ccd"), Bitrate = new("20332624-fb0d-4d9e-bd0d-cbf6786c102e"),
-        KeyFrames = new("c16eb52b-73a1-476f-8d62-839d6a020652"),
+        H264Profile = new("ad76a80b-2d5c-4e0b-b375-64e520137036"),
+        RateControl = new("1c0608e9-370c-4710-8a58-cb6181c42423"), Quality = new("fcbf57a3-7ea5-4b0c-9644-69b40c39c391"), QualityVsSpeed = new("98332df8-03cd-476b-89fa-3f9e442dec9f"), KeyFrames = new("95f31b26-95a4-41aa-9303-246a7fc6eef1"), BFrames = new("8d390aac-dc5c-4200-b57f-814d04babab2"),
         SampleRate = new("5faeeae7-0290-4c31-9e8a-c534f68d9dba"), Channels = new("37e48bf5-645e-4c5b-89de-ada9e29b696a"), SampleBits = new("f2deb57f-40fa-4764-aa33-ed4f2d1ff669"),
         BlockAlign = new("322de230-9eeb-43bd-ab7a-ff412251541d"), BytesPerSecond = new("1aab75c8-cfef-451c-ab95-ac034b8e1731"),
         Video = new("73646976-0000-0010-8000-00AA00389B71"), Audio = new("73647561-0000-0010-8000-00AA00389B71"),
         Rgb32 = new("00000016-0000-0010-8000-00AA00389B71"), H264 = new("34363248-0000-0010-8000-00AA00389B71"), Pcm = new("00000001-0000-0010-8000-00AA00389B71"), Aac = new("00001610-0000-0010-8000-00AA00389B71"),
-        Duration = new("6c990d33-bb8e-477a-8598-0d5d96fcd88a"),
+        Duration = new("6c990d33-bb8e-477a-8598-0d5d96fcd88a"), DecodeTime = new("73a954d4-09e2-4861-befc-94bd97c08e6e"),
         // Lets the reader convert any video to plain pixels, and the writer use the encoder of the graphics card.
         Converts = new("0f81da2c-b537-4672-a8b2-a681b17307a3"), Hardware = new("a634a91c-822b-41b9-a494-4de4643612b0"), Unhurried = new("08b845d8-2b74-4afe-9d53-be16d2d5ae4f");
 
@@ -39,12 +40,34 @@ static class Mf
     /// <summary>Has to be called before anything else here. It stays ready until SnipPro ends.</summary>
     public static void Start() => _ = started.Value;
 
-    public static IMFAttributes Switches(params Guid[] on)
+    public static IMFAttributes Switches(params Guid[] on) => Values([.. on.Select(one => (one, 1))]);
+
+    public static IMFAttributes Values((Guid Key, int Value)[] all)
     {
-        MFCreateAttributes(out var attributes, on.Length);
-        foreach (var one in on) attributes.SetUINT32(one, 1);
+        MFCreateAttributes(out var attributes, all.Length);
+        foreach (var (key, value) in all) attributes.SetUINT32(key, value);
         return attributes;
     }
+
+    /// <summary>
+    /// How the encoders of Windows are set. Left alone they fill the whole bitrate even for a picture that stands still.
+    /// These settings make recordings of a desktop much smaller without a loss. The measurements are in ENCODERS.fa.md.
+    /// </summary>
+    /// <param name="quality">For the encoder of the processor, from 1 to 100. It misses bitrates by far, but keeps to this. Null lets the bitrate decide.</param>
+    public static (Guid Key, int Value)[] Tuning(int fps, int? quality) =>
+    [
+        // The bitrate is an average to stay below, not a quota to fill.
+        .. quality is { } level ? new[] { (RateControl, 3), (Quality, level) } : [(RateControl, 2)],
+        (QualityVsSpeed, 100),
+        // One every five seconds. They are most of what a still screen costs, and going to any moment decodes no more than that.
+        (KeyFrames, 5 * fps),
+        // With them the encoder of the processor blurs text after it moved.
+        (BFrames, 0),
+    ];
+
+    /// <summary>The quality that takes about this many bits for a usual desktop.</summary>
+    public static int QualityFor(int bitrate, int width, int height, int fps) =>
+        (int)Math.Clamp(60 + 14 * Math.Log2(bitrate / (width * (double)height * fps) / 0.064), 10, 90);
 
     public static long Pair(int high, int low) => (long)high << 32 | (uint)low;
 
