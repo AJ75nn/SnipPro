@@ -211,7 +211,8 @@ static class ScrollCapture
         var note = new Window
         {
             Title = "SnipPro", WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, SizeToContent = SizeToContent.WidthAndHeight,
-            Topmost = true, ShowInTaskbar = false, ShowActivated = false, ThemeMode = ThemeMode.Dark, Background = new SolidColorBrush(Color.FromRgb(0x24, 0x24, 0x26)), Content = text,
+            Topmost = true, ShowInTaskbar = false, ShowActivated = false, ThemeMode = ThemeMode.Dark, AllowsTransparency = true, Background = Brushes.Transparent,
+            Content = new Border { Style = (Style)Application.Current.FindResource("CapsuleShell"), Child = text },
         };
         note.SourceInitialized += (_, _) => Native.SetWindowDisplayAffinity(new WindowInteropHelper(note).Handle, Native.ExcludeFromCapture);
         note.Loaded += (_, _) => RecordingWindow.PlaceUnder(note, area);

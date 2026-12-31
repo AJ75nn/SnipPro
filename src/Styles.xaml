@@ -3,9 +3,30 @@
                     xmlns:local="clr-namespace:SnipPro">
   <FontFamily x:Key="Icons">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
-  <!-- Flat square button or toggle holding one icon as plain text, or any element. The tooltip doubles as its name for screen readers. -->
+  <!-- The look of SnipPro: round buttons on cards that lie side by side without lines between them. White takes a picture or confirms, red records,
+       and the violet of the app's icon marks what is switched on. It takes the place of the accent color of Windows, from which the theme makes its shades. -->
+  <Color x:Key="{x:Static SystemColors.AccentColorKey}">#6462F0</Color>
+  <Color x:Key="{x:Static SystemColors.AccentColorLight1Key}">#7A78FF</Color>
+  <Color x:Key="{x:Static SystemColors.AccentColorLight2Key}">#8E8BFF</Color>
+  <Color x:Key="{x:Static SystemColors.AccentColorLight3Key}">#B5B3FF</Color>
+  <Color x:Key="{x:Static SystemColors.AccentColorDark1Key}">#5451D6</Color>
+  <Color x:Key="{x:Static SystemColors.AccentColorDark2Key}">#4542B8</Color>
+  <Color x:Key="{x:Static SystemColors.AccentColorDark3Key}">#333093</Color>
+  <!-- More than this would make check boxes look like radio buttons. -->
+  <CornerRadius x:Key="ControlCornerRadius">7</CornerRadius>
+  <CornerRadius x:Key="OverlayCornerRadius">14</CornerRadius>
+  <CornerRadius x:Key="PopupCornerRadius">14</CornerRadius>
+  <Style x:Key="Panel" TargetType="Border">
+    <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="22"/>
+    <Setter Property="Padding" Value="4"/>
+  </Style>
+
+  <!-- Flat round button or toggle holding one icon as plain text, or any element. The tooltip doubles as its name for screen readers. -->
   <ControlTemplate x:Key="FlatTemplate" TargetType="ButtonBase">
-    <Border x:Name="Back" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+    <Border x:Name="Back" Background="{TemplateBinding Background}" CornerRadius="22" Padding="{TemplateBinding Padding}">
       <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="False"
                         TextElement.FontFamily="{StaticResource Icons}" TextElement.FontSize="{TemplateBinding local:Glyph.Size}"/>
     </Border>
@@ -39,10 +60,43 @@
     <Setter Property="Control.Template">
       <Setter.Value>
         <ControlTemplate>
-          <Rectangle RadiusX="6" RadiusY="6" StrokeThickness="2" Stroke="{DynamicResource TextFillColorPrimaryBrush}"/>
+          <Rectangle RadiusX="18" RadiusY="18" StrokeThickness="2" Stroke="{DynamicResource TextFillColorPrimaryBrush}"/>
         </ControlTemplate>
       </Setter.Value>
     </Setter>
+  </Style>
+  <!-- Buttons with words. Windows with a theme of their own have to ask for it by name. -->
+  <Style x:Key="WordButton" TargetType="Button">
+    <Setter Property="Background" Value="{DynamicResource ControlFillColorDefaultBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+    <Setter Property="MinHeight" Value="32"/>
+    <Setter Property="Padding" Value="16,5,16,6"/>
+    <Setter Property="HorizontalAlignment" Value="Left"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Grid>
+            <Border Background="{TemplateBinding Background}" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="16"/>
+            <Border x:Name="Glow" Background="{TemplateBinding Foreground}" Opacity="0" CornerRadius="16"/>
+            <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Glow" Property="Opacity" Value="0.08"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Glow" Property="Opacity" Value="0.16"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style TargetType="Button" BasedOn="{StaticResource WordButton}"/>
+  <!-- The one that confirms. It has the name the theme gives to its own, so that this one takes its place. -->
+  <Style x:Key="AccentButtonStyle" TargetType="Button" BasedOn="{StaticResource WordButton}">
+    <Setter Property="Background" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource SolidBackgroundFillColorBaseBrush}"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
   </Style>
   <Style x:Key="IconButton" TargetType="ButtonBase">
     <Setter Property="Template" Value="{StaticResource FlatTemplate}"/>
@@ -103,9 +157,17 @@
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="CornerRadius" Value="27"/>
   </Style>
+  <!-- The corners and the pen of the app's icon. -->
+  <DataTemplate x:Key="AppMark">
+    <Grid Width="19" Height="19" HorizontalAlignment="Center" VerticalAlignment="Center">
+      <Path Data="M1,5 V1 H5 M17,13 V17 H13 M5,17 H1 V13" Stroke="White" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+      <Path Data="M15.2,0.4 L17.8,3 L9.9,10.9 L5.9,12.2 L7.2,8.2 Z" Fill="White"/>
+    </Grid>
+  </DataTemplate>
   <Style x:Key="CapsuleHead" TargetType="Button">
     <Setter Property="Width" Value="54"/>
     <Setter Property="Height" Value="54"/>
+    <Setter Property="Padding" Value="8"/>
     <Setter Property="FocusVisualStyle">
       <Setter.Value>
         <Style>
@@ -119,13 +181,13 @@
       <Setter.Value>
         <ControlTemplate TargetType="Button">
           <Grid Background="Transparent">
-            <Ellipse Margin="8">
+            <Ellipse Margin="{TemplateBinding Padding}">
               <Ellipse.Fill>
                 <!-- The colors of the app's icon. -->
                 <LinearGradientBrush StartPoint="0.1,0.1" EndPoint="0.8,0.8"><GradientStop Color="#7066FF"/><GradientStop Color="#1FA8FF" Offset="1"/></LinearGradientBrush>
               </Ellipse.Fill>
             </Ellipse>
-            <Ellipse x:Name="Glow" Margin="8" Fill="White" Opacity="0"/>
+            <Ellipse x:Name="Glow" Margin="{TemplateBinding Padding}" Fill="White" Opacity="0"/>
             <ContentPresenter/>
           </Grid>
           <ControlTemplate.Triggers>

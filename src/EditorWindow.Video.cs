@@ -43,7 +43,7 @@ sealed partial class EditorWindow
         (player, reel) = (null, video);
         Paper.Playing = false;
         bool film = video != null;
-        FilmPart.Visibility = If(film);
+        FilmPart.Visibility = If(film && !folded);
         foreach (var part in new UIElement[] { ResizeButton, RotateButton, LayerTrim, LayerMerge, LayerMergeAll, AddLayerButton }) part.Visibility = If(!film);
         AddButton.Visibility = If(!film);
         foreach (var button in Tools.Children.OfType<RadioButton>()) button.Visibility = If(button.Tag is Tool.Focus ? film : !film || !PictureTools.Contains((Tool)button.Tag));

@@ -995,7 +995,7 @@ static partial class Tests
         var doc = paper.Doc;
         var list = (ListBox)editor.FindName("LayerList");
         for (int i = 1; i <= 5; i++) doc.Add(new Mark { Tool = Tool.Shape, Shape = ShapeKind.Rectangle, Color = Colors.Red, Size = i, Points = [new Point(i * 100, 50), new Point(i * 100 + 60, 90)] }, $"box {i}");
-        ((StackPanel)editor.FindName("Tools")).Children.OfType<RadioButton>().First(b => (Tool)b.Tag == Tool.Move).IsChecked = true;
+        ((Panel)editor.FindName("Tools")).Children.OfType<RadioButton>().First(b => (Tool)b.Tag == Tool.Move).IsChecked = true;
         LayOut(content, new Size(1200, 900));
 
         IEnumerable<EditorWindow.LayerRow> All() => list.Items.Cast<EditorWindow.LayerRow>();
@@ -1192,6 +1192,18 @@ static partial class Tests
         start.PinButton.IsChecked = false;
         Press(start.PinButton);
         Same((editor.Title, editor.ResizeMode), ("Untitled - SnipPro", ResizeMode.CanResize), "an editor is only an editor");
+
+        // The editor folds in the same way.
+        string Parts() => string.Join(" ", new[] { "Head", "CommandsPart", "SettingsPart", "ToolsPart", "SidePart", "StatusPart", "FilmPart", "PaperPart" }.Where(name => ((UIElement)editor.FindName(name)).Visibility == Visibility.Visible));
+        Press(editor.Head);
+        Same(Parts(), "Head PaperPart", "only the paper and the circle are left");
+        Press(editor.Head);
+        Same(Parts(), "Head CommandsPart SettingsPart ToolsPart SidePart StatusPart PaperPart", "and the rest comes back, without a timeline for a picture");
+        // At the smallest size every tool still shows, in a second column if need be.
+        LayOut((FrameworkElement)editor.Content, new Size(editor.MinWidth - 16, editor.MinHeight - 39));
+        var part = (FrameworkElement)editor.FindName("ToolsPart");
+        foreach (var tool in ((Panel)editor.FindName("Tools")).Children.OfType<RadioButton>().Where(b => b.Visibility == Visibility.Visible))
+            Check(new Rect(part.RenderSize).Contains(new Rect(tool.TranslatePoint(default, part), tool.RenderSize)), $"{tool.Tag} is in view");
     }
 
     /// <summary>The New button with its choices, and the overlay for videos.</summary>
@@ -1205,12 +1217,11 @@ static partial class Tests
         Press(Item("ModeButton", "Freeform"));
         Same(Shown(), "Rectangle Window Screen Freeform* Several Last", "freeform");
         Check(((TextBlock)editor.FindName("ModeIcon")).Text != icon, "the button shows the choice");
-        Press((ButtonBase)editor.FindName("VideoButton"));
-        Same(Shown(), "Rectangle* Window Screen Last", "videos are always rectangles");
+        Check(OverlayWindow.CanRecord(SnipMode.Window) && !OverlayWindow.CanRecord(SnipMode.Freeform), "videos are always rectangles");
         Press(Item("DelayButton", "5"));
         Same((((TextBlock)editor.FindName("DelayText")).Text, ((UIElement)editor.FindName("NoDelay")).Visibility), ("5 s", Visibility.Collapsed), "the button shows the delay");
-        Check(((RadioButton)new EditorWindow().FindName("VideoButton")).IsChecked == true, "another window starts with the same choices");
-        Press((ButtonBase)editor.FindName("PhotoButton"));
+        Same(((TextBlock)new EditorWindow().FindName("DelayText")).Text, "5 s", "another window starts with the same choices");
+        Press(Item("ModeButton", "Rectangle"));
         Press(Item("DelayButton", "0"));
         Same((Shown(), ((TextBlock)editor.FindName("DelayText")).Visibility), ("Rectangle* Window Screen Freeform Several Last", Visibility.Collapsed), "back to pictures at once");
 
@@ -1901,7 +1912,7 @@ static partial class Tests
                     {
                         if (e is ListBox or CanvasView or ComboBox || e.Visibility != Visibility.Visible) break;
                         if (LayoutInformation.GetLayoutClip(e) is not { } clip || clip.Bounds.Width >= e.ActualWidth - 0.6 && clip.Bounds.Height >= e.ActualHeight - 0.6) continue;
-                        Check(false, $"{code}, {window.GetType().Name}: \"{(item as TextBlock)?.Text ?? (item as ContentControl)?.Content ?? item.Name}\" is cut off by {e.GetType().Name} {e.Name} {options}");
+                        Check(false, $"{code}, {window.GetType().Name}: \"{(item as TextBlock)?.Text ?? (item as ContentControl)?.Content ?? item.Name}\" is cut off by {e.GetType().Name} {e.Name} {e.ToolTip} {options}: {clip.Bounds.Size} of {e.RenderSize}");
                         break;
                     }
                 }
@@ -2008,7 +2019,7 @@ static partial class Tests
             foreach (var icon in Tree(window).OfType<System.Windows.Shapes.Path>().Where(p => p.TemplatedParent == null && window == editor)) Same(icon.FlowDirection, FlowDirection.LeftToRight, "icons are not mirrored");
         }
         Same(((FrameworkElement)editor.Content).FlowDirection, FlowDirection.RightToLeft, "the editor is mirrored");
-        ((StackPanel)editor.FindName("Tools")).Children.OfType<RadioButton>().First(b => (Tool)b.Tag == Tool.Redact).IsChecked = true;
+        ((Panel)editor.FindName("Tools")).Children.OfType<RadioButton>().First(b => (Tool)b.Tag == Tool.Redact).IsChecked = true;
         LayOut((FrameworkElement)editor.Content, new Size(1280, 820));
         // The style of Windows would put them on the wrong side.
         foreach (var choice in ((StackPanel)editor.FindName("Covers")).Children.OfType<RadioButton>()) Same(VisualTreeHelper.GetOffset(choice).X, 0.0, $"{choice.Content} starts where the line starts");
@@ -2637,21 +2648,21 @@ static partial class Tests
         var wave = Enumerable.Range(0, 60).Select(i => new Point(30 + i * 10, 300 + 25 * Math.Sin(i / 5.0))).ToList();
         foreach (var (tool, i) in new[] { Tool.Brush, Tool.Calligraphy, Tool.Highlighter }.Select((t, i) => (t, i)))
             paper.Doc.Add(new Mark { Tool = tool, Size = 12, Color = OverlayWindow.QuickColors[i + 3], Points = [.. wave.Select(p => p + new Vector(0, i * 50))] });
-        ((StackPanel)editor.FindName("Tools")).Children.OfType<RadioButton>().First(b => (Tool)b.Tag == Tool.Number).IsChecked = true;
+        ((Panel)editor.FindName("Tools")).Children.OfType<RadioButton>().First(b => (Tool)b.Tag == Tool.Number).IsChecked = true;
         for (int i = 0; i < 4; i++) { paper.Press(new Point(780, 60 + i * 70)); paper.Release(); }
         paper.Doc.Add(new Mark { Tool = Tool.Text, Text = "Editable text", Color = Colors.Black, Font = new TextStyle("Segoe UI", 28), Points = [new Point(60, 540)] });
         paper.Doc.SetGuides([new Guide(true, 744), new Guide(false, 520)]);
         paper.Pick(paper.Doc.Layers.Count - 1);
         if (theme is not ("light" or "de"))
         {
-            ((StackPanel)editor.FindName("Tools")).Children.OfType<RadioButton>().First(b => (Tool)b.Tag == Tool.Move).IsChecked = true;
+            ((Panel)editor.FindName("Tools")).Children.OfType<RadioButton>().First(b => (Tool)b.Tag == Tool.Move).IsChecked = true;
             paper.Pick([4, 5, 6, 7]);
             editor.Arrange("Group");
             // Stopped in the middle of a drag, so the smart guides show.
             if (theme == "fr") { paper.Pick(8); paper.Doc.Change(8, paper.Doc.Layers[8].Mark!.With(m => (m.Angle, m.Points) = (330, [new Point(300, 480)]))); }
             if (theme == "ru") { paper.Tool = Tool.Select; paper.Press(new Point(200, 100)); paper.MoveTo(new Point(420, 260)); paper.Release(); }
             if (theme == "ja") paper.Cancel();
-            if (theme is "ja" or "fa") ((StackPanel)editor.FindName("Tools")).Children.OfType<RadioButton>().First(b => (Tool)b.Tag == Tool.Redact).IsChecked = true;
+            if (theme is "ja" or "fa") ((Panel)editor.FindName("Tools")).Children.OfType<RadioButton>().First(b => (Tool)b.Tag == Tool.Redact).IsChecked = true;
             if (theme == "dark") { paper.Pick(8); paper.Press(new Point(100, 560)); paper.MoveTo(new Point(100, 640)); paper.MoveTo(new Point(442, 497)); }
         }
         Shot((FrameworkElement)editor.Content, new Size(1280, 820), $"{folder}/editor-{theme}.png", (Brush)editor.FindResource("SolidBackgroundFillColorBaseBrush"));

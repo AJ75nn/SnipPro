@@ -4,12 +4,44 @@
         xmlns:local="clr-namespace:SnipPro"
         Title="{local:T 'Settings'}" Width="860" Height="568" MinWidth="640" MinHeight="380" UseLayoutRounding="True">
   <Window.Resources>
-    <Style x:Key="Part" TargetType="Border">
-      <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/>
-      <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
-      <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="CornerRadius" Value="8"/>
-      <Setter Property="Padding" Value="16,8"/>
+    <Style x:Key="Part" TargetType="Border" BasedOn="{StaticResource Panel}">
+      <Setter Property="Padding" Value="20,12"/>
+    </Style>
+    <!-- The sections are pills in a card of their own, like the tools of the editor. -->
+    <Style TargetType="TabControl">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TabControl">
+            <DockPanel>
+              <Border DockPanel.Dock="Left" Style="{StaticResource Panel}" Padding="6" Margin="0,0,10,0" VerticalAlignment="Top">
+                <StackPanel IsItemsHost="True" KeyboardNavigation.TabIndex="1" KeyboardNavigation.DirectionalNavigation="Contained"/>
+              </Border>
+              <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent" KeyboardNavigation.TabNavigation="Local"/>
+            </DockPanel>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="TabItem">
+      <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TabItem">
+            <Border x:Name="Back" CornerRadius="18" Background="Transparent" Padding="16,9">
+              <!-- The color belongs to the word alone. Set on the tab, it would go on to everything on its page. -->
+              <ContentPresenter x:Name="Word" ContentSource="Header" VerticalAlignment="Center" TextElement.Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Back" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/></Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="Back" Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}"/>
+                <Setter TargetName="Word" Property="TextElement.Foreground" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
     </Style>
     <Style x:Key="Row" TargetType="DockPanel">
       <Setter Property="Margin" Value="0,5"/>
@@ -22,7 +54,7 @@
       <Button x:Name="SaveButton" MinWidth="108" Margin="10,0,0,0" Content="{local:T 'Save'}" Click="Save_Click" Style="{DynamicResource AccentButtonStyle}" IsDefault="True"/>
     </StackPanel>
     <TabControl x:Name="Sections" TabStripPlacement="Left">
-      <TabItem Header="{local:T 'General'}" Padding="14,11">
+      <TabItem Header="{local:T 'General'}">
         <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="10,4">
           <StackPanel>
             <TextBlock Text="{local:T 'General'}" Style="{StaticResource Heading}" Margin="0,0,0,12" FontSize="20"/>
@@ -41,7 +73,7 @@
           </StackPanel>
         </ScrollViewer>
       </TabItem>
-      <TabItem Header="{local:T 'Shortcuts'}" Padding="14,11">
+      <TabItem Header="{local:T 'Shortcuts'}">
         <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="10,4">
           <StackPanel>
             <TextBlock Text="{local:T 'Shortcuts'}" Style="{StaticResource Heading}" Margin="0,0,0,12" FontSize="20"/>
@@ -56,7 +88,7 @@
           </StackPanel>
         </ScrollViewer>
       </TabItem>
-      <TabItem Header="{local:T 'Snips'}" Padding="14,11">
+      <TabItem Header="{local:T 'Snips'}">
         <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="10,4">
           <StackPanel>
             <TextBlock Text="{local:T 'Snips'}" Style="{StaticResource Heading}" Margin="0,0,0,12" FontSize="20"/>
@@ -78,7 +110,7 @@
           </StackPanel>
         </ScrollViewer>
       </TabItem>
-      <TabItem Header="{local:T 'Cards'}" Padding="14,11">
+      <TabItem Header="{local:T 'Cards'}">
         <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="10,4">
           <StackPanel>
             <TextBlock Text="{local:T 'Cards'}" Style="{StaticResource Heading}" Margin="0,0,0,12" FontSize="20"/>
@@ -91,7 +123,7 @@
           </StackPanel>
         </ScrollViewer>
       </TabItem>
-      <TabItem x:Name="VideosTab" Header="{local:T 'Videos'}" Padding="14,11">
+      <TabItem x:Name="VideosTab" Header="{local:T 'Videos'}">
         <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="10,4">
           <StackPanel>
             <TextBlock Text="{local:T 'Recording settings'}" Style="{StaticResource Heading}" Margin="0,0,0,8" FontSize="20"/>
@@ -159,7 +191,7 @@
           </StackPanel>
         </ScrollViewer>
       </TabItem>
-      <TabItem Header="{local:T 'Rulers, guides and snapping'}" Padding="14,11">
+      <TabItem Header="{local:T 'Rulers, guides and snapping'}">
         <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="10,4">
           <StackPanel>
             <TextBlock Text="{local:T 'Rulers, guides and snapping'}" Style="{StaticResource Heading}" Margin="0,0,0,12" FontSize="20"/>

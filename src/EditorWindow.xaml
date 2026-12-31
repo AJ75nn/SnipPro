@@ -10,6 +10,14 @@
       <Setter Property="Height" Value="30"/>
       <Setter Property="local:Glyph.Size" Value="13"/>
     </Style>
+    <Style x:Key="ToolButton" TargetType="ButtonBase" BasedOn="{StaticResource IconButton}">
+      <Setter Property="Width" Value="34"/>
+      <Setter Property="Height" Value="34"/>
+      <Setter Property="Margin" Value="1,0"/>
+    </Style>
+    <Style x:Key="Group" TargetType="Border" BasedOn="{StaticResource Panel}">
+      <Setter Property="Margin" Value="0,0,8,0"/>
+    </Style>
     <Style x:Key="Field" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
       <Setter Property="FontSize" Value="12"/>
       <Setter Property="Padding" Value="4,3"/>
@@ -53,50 +61,44 @@
     </ContextMenu>
   </Window.Resources>
 
-  <DockPanel FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}" Language="{Binding Script, Source={x:Static local:Lang.Current}}" AllowDrop="True" Background="Transparent" DragOver="File_DragOver" Drop="File_Drop">
+  <DockPanel FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}" Language="{Binding Script, Source={x:Static local:Lang.Current}}" AllowDrop="True" Background="Transparent" Margin="10" DragOver="File_DragOver" Drop="File_Drop">
     <!-- Commands -->
-    <Border DockPanel.Dock="Top" Padding="8,6" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}">
-      <DockPanel>
-      <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE713;" ToolTip="{local:T 'Settings'}" Click="Settings_Click"/>
-      <StackPanel Orientation="Horizontal">
-        <Button x:Name="NewSnip" Style="{DynamicResource AccentButtonStyle}" Click="Snip_Click" ToolTip="{local:T 'Hide this window and snip the screen'}" AutomationProperties.Name="{local:T 'New snip'}" Height="36" Margin="2,0,6,0">
-          <StackPanel Orientation="Horizontal">
-            <TextBlock Text="&#xE710;" FontFamily="{StaticResource Icons}" FontSize="14" VerticalAlignment="Center" Margin="0,0,8,0"/>
-            <TextBlock Text="{local:T 'New'}" VerticalAlignment="Center"/>
-          </StackPanel>
-        </Button>
-        <Button x:Name="AddButton" Click="AddSnip_Click" ToolTip="{local:T 'Add a new snip to this picture as a new layer'}" Height="36" Margin="0,0,6,0">
-          <StackPanel Orientation="Horizontal">
-            <TextBlock Text="&#xE710;" FontFamily="{StaticResource Icons}" FontSize="14" VerticalAlignment="Center" Margin="0,0,8,0"/>
-            <TextBlock Text="{local:T 'Add'}" VerticalAlignment="Center"/>
-          </StackPanel>
-        </Button>
-        <Border CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" Margin="0,0,4,0">
-          <StackPanel Orientation="Horizontal" ButtonBase.Click="Media_Click">
-            <RadioButton x:Name="PhotoButton" Style="{StaticResource IconButton}" Height="32" Content="&#xE722;" ToolTip="{local:T 'Take a picture'}" IsChecked="True"/>
-            <RadioButton x:Name="VideoButton" Style="{StaticResource IconButton}" Height="32" Content="&#xE714;" ToolTip="{local:T 'Record a video'}"/>
-          </StackPanel>
-        </Border>
+    <DockPanel DockPanel.Dock="Top" Height="48" Margin="0,0,0,8">
+      <Button x:Name="Head" Style="{StaticResource CapsuleHead}" Width="48" Height="48" Padding="3" Margin="0,0,8,0" Content="SnipPro" ContentTemplate="{StaticResource AppMark}"
+              ToolTip="{local:T 'Collapse'}" AutomationProperties.Name="SnipPro" Click="Head_Click"/>
+      <Border x:Name="SettingsPart" DockPanel.Dock="Right" Style="{StaticResource Panel}">
+        <Button Style="{StaticResource IconButton}" Content="&#xE713;" ToolTip="{local:T 'Settings'}" Click="Settings_Click"/>
+      </Border>
+      <StackPanel x:Name="CommandsPart" Orientation="Horizontal">
+        <Border Style="{StaticResource Group}"><StackPanel Orientation="Horizontal">
+        <!-- As on the start screen: white takes a picture, red a video. -->
+        <Button x:Name="NewSnip" Style="{StaticResource Pill}" Background="{DynamicResource TextFillColorPrimaryBrush}" Foreground="{DynamicResource SolidBackgroundFillColorBaseBrush}" Width="36" Content="&#xE722;"
+                ToolTip="{local:T 'Hide this window and snip the screen'}" AutomationProperties.Name="{local:T 'New snip'}" Click="Snip_Click"/>
+        <Button x:Name="NewVideo" Style="{StaticResource RecordPill}" Background="{StaticResource RecordRed}" Width="36" Margin="5,1,3,1" Content="&#xE714;" ToolTip="{local:T 'Record a video'}" Click="Record_Click"/>
+        <Button x:Name="AddButton" Style="{StaticResource IconButton}" Content="&#xE710;" ToolTip="{local:T 'Add a new snip to this picture as a new layer'}" Click="AddSnip_Click"/>
         <Button x:Name="ModeButton" Style="{StaticResource DropButton}" ToolTip="{local:T 'What to snip'}" ContextMenu="{StaticResource ModeMenu}">
           <StackPanel Orientation="Horizontal"><TextBlock x:Name="ModeIcon" Style="{StaticResource Symbol}"/><TextBlock Style="{StaticResource Chevron}"/></StackPanel>
         </Button>
         <Button x:Name="DelayButton" Style="{StaticResource DropButton}" ToolTip="{local:T 'Delay before the snip'}" ContextMenu="{StaticResource DelayMenu}">
           <StackPanel Orientation="Horizontal"><Grid><TextBlock Style="{StaticResource Symbol}" Text="&#xE916;"/><Path x:Name="NoDelay" Style="{StaticResource IconPath}" Data="M1,2 L16,17"/></Grid><TextBlock x:Name="DelayText" FontSize="12" Margin="5,0,0,0" VerticalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ButtonBase}}"/><TextBlock Style="{StaticResource Chevron}"/></StackPanel>
         </Button>
-        <Border Style="{StaticResource Divider}"/>
-        <StackPanel x:Name="EditCommands" Orientation="Horizontal">
+        </StackPanel></Border>
+        <Border Style="{StaticResource Group}"><StackPanel Orientation="Horizontal">
         <Button Style="{StaticResource IconButton}" Content="&#xE7C3;" ToolTip="{local:T 'New picture', Keys='Ctrl+N'}" Click="New_Click"/>
         <Button Style="{StaticResource IconButton}" Content="&#xE838;" ToolTip="{local:T 'Open', Keys='Ctrl+O'}" Click="Open_Click"/>
         <Button x:Name="PastButton" Style="{StaticResource IconButton}" Content="&#xE81C;" ToolTip="{local:T 'Past snips'}" Click="Past_Click"/>
         <Button Style="{StaticResource IconButton}" Content="&#xE74E;" ToolTip="{local:T 'Save ({0}). Save as: {1}', Keys='Ctrl+S|Ctrl+Shift+S'}" Click="Save_Click"/>
-        <Border Style="{StaticResource Divider}"/>
+        </StackPanel></Border>
+        <Border Style="{StaticResource Group}"><StackPanel Orientation="Horizontal">
         <Button x:Name="UndoButton" Style="{StaticResource IconButton}" Content="&#xE7A7;" ToolTip="{local:T 'Undo', Keys='Ctrl+Z'}" Click="Undo_Click"/>
         <Button x:Name="RedoButton" Style="{StaticResource IconButton}" Content="&#xE7A6;" ToolTip="{local:T 'Redo', Keys='Ctrl+Y'}" Click="Redo_Click"/>
-        <Border Style="{StaticResource Divider}"/>
+        </StackPanel></Border>
+        <Border Style="{StaticResource Group}"><StackPanel Orientation="Horizontal">
         <Button x:Name="CutButton" Style="{StaticResource IconButton}" Content="&#xE8C6;" ToolTip="{local:T 'Cut', Keys='Ctrl+X'}" Click="Cut_Click"/>
         <Button Style="{StaticResource IconButton}" Content="&#xE8C8;" ToolTip="{local:T 'Copy the selection, or the whole picture', Keys='Ctrl+C'}" Click="Copy_Click"/>
         <Button Style="{StaticResource IconButton}" Content="&#xE77F;" ToolTip="{local:T 'Paste', Keys='Ctrl+V'}" Click="Paste_Click"/>
-        <Border Style="{StaticResource Divider}"/>
+        </StackPanel></Border>
+        <Border Style="{StaticResource Group}"><StackPanel Orientation="Horizontal">
         <Button x:Name="CropButton" Style="{StaticResource IconButton}" Content="&#xE7A8;" ToolTip="{local:T 'Crop the picture to the selection', Keys='Ctrl+Shift+X'}" Click="Crop_Click"/>
         <Button Style="{StaticResource IconButton}" Content="&#xE740;" ToolTip="{local:T 'Resize', Keys='Ctrl+W'}" Click="Resize_Click" x:Name="ResizeButton"/>
         <Button x:Name="RotateButton" Style="{StaticResource DropButton}" ToolTip="{local:T 'Rotate or flip'}" Click="Menu_Click">
@@ -140,7 +142,8 @@
           </Button.ContextMenu>
           <StackPanel Orientation="Horizontal"><Path Style="{StaticResource IconPath}" Data="{StaticResource LeftLines}" VerticalAlignment="Center"/><TextBlock Style="{StaticResource Chevron}"/></StackPanel>
         </Button>
-        <Border Style="{StaticResource Divider}"/>
+        </StackPanel></Border>
+        <Border Style="{StaticResource Group}"><StackPanel Orientation="Horizontal">
         <Button Style="{StaticResource IconButton}" ToolTip="{local:T 'Get text from picture', Keys='Ctrl+T'}" Click="Text_Click">
           <Path Style="{StaticResource IconPath}" Data="{StaticResource ScanText}"/>
         </Button>
@@ -155,15 +158,13 @@
           </Button.ContextMenu>
           <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Symbol}" Text="&#xE72D;"/><TextBlock Style="{StaticResource Chevron}"/></StackPanel>
         </Button>
-        </StackPanel>
+        </StackPanel></Border>
       </StackPanel>
-      </DockPanel>
-    </Border>
+    </DockPanel>
 
     <!-- Status -->
-    <Border x:Name="StatusPart" DockPanel.Dock="Bottom" Padding="12,3" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}">
-      <DockPanel Height="32">
-        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+    <DockPanel x:Name="StatusPart" DockPanel.Dock="Bottom" Height="42" Margin="0,8,0,0">
+        <Border DockPanel.Dock="Right" Style="{StaticResource Panel}"><StackPanel Orientation="Horizontal">
           <Button Style="{StaticResource SmallButton}" Content="&#xE9A6;" ToolTip="{local:T 'Fit to window', Keys='Ctrl+0'}" Click="Fit_Click"/>
           <Button Style="{StaticResource SmallButton}" Content="&#xE71F;" ToolTip="{local:T 'Zoom out', Keys='Ctrl+-'}" Click="ZoomOut_Click"/>
           <Slider x:Name="ZoomSlider" Minimum="-3.3" Maximum="5" Width="130" VerticalAlignment="Center" ValueChanged="Zoom_Changed" IsTabStop="False" AutomationProperties.Name="{local:T 'Zoom'}"/>
@@ -171,16 +172,15 @@
           <Button Style="{StaticResource SmallButton}" Width="52" ToolTip="{local:T 'Actual size', Keys='Ctrl+1'}" Click="Actual_Click">
             <TextBlock x:Name="ZoomText" FontSize="12"/>
           </Button>
-        </StackPanel>
-        <TextBlock x:Name="SizeStatus" Style="{StaticResource Small}" MinWidth="118" Margin="0,0,12,0"/>
+        </StackPanel></Border>
+        <TextBlock x:Name="SizeStatus" Style="{StaticResource Small}" MinWidth="118" Margin="10,0,12,0"/>
         <TextBlock x:Name="SelectionStatus" Style="{StaticResource Small}" MinWidth="138" Margin="0,0,12,0"/>
         <TextBlock x:Name="CursorStatus" Style="{StaticResource Small}" MinWidth="88" Margin="0,0,12,0"/>
         <TextBlock x:Name="HintStatus" Style="{StaticResource Small}" TextWrapping="Wrap" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
-      </DockPanel>
-    </Border>
+    </DockPanel>
 
     <!-- Timeline of a video -->
-    <Border x:Name="FilmPart" DockPanel.Dock="Bottom" Padding="8,2,8,4" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" Visibility="Collapsed">
+    <Border x:Name="FilmPart" DockPanel.Dock="Bottom" Style="{StaticResource Panel}" Padding="10,4,10,6" Margin="0,8,0,0" Visibility="Collapsed">
       <DockPanel Height="208">
         <DockPanel DockPanel.Dock="Top">
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
@@ -208,58 +208,57 @@
     </Border>
 
     <!-- Tools -->
-    <Border x:Name="ToolsPart" DockPanel.Dock="Left" Padding="6,8" BorderThickness="0,0,1,0" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}">
-      <ScrollViewer VerticalScrollBarVisibility="Hidden">
-        <StackPanel x:Name="Tools" ToggleButton.Checked="Tool_Checked">
-          <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:Tool.Move}" ToolTip="{local:T 'Pick and move elements ({0}). Double-click text to edit it', Keys='V'}">
+    <Border x:Name="ToolsPart" DockPanel.Dock="Left" Style="{StaticResource Panel}" VerticalAlignment="Top">
+        <!-- A second column takes what does not fit, so no tool is ever out of sight. -->
+        <WrapPanel x:Name="Tools" Orientation="Vertical" ToggleButton.Checked="Tool_Checked">
+          <RadioButton Style="{StaticResource ToolButton}" Tag="{x:Static local:Tool.Move}" ToolTip="{local:T 'Pick and move elements ({0}). Double-click text to edit it', Keys='V'}">
             <Path Style="{StaticResource IconPath}" Data="M2,1 L14,9 L8.5,10.2 L6,15.5 Z"/>
           </RadioButton>
-          <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:Tool.Select}" ToolTip="{local:T 'Select an area', Keys='M'}">
+          <RadioButton Style="{StaticResource ToolButton}" Tag="{x:Static local:Tool.Select}" ToolTip="{local:T 'Select an area', Keys='M'}">
             <Rectangle Width="17" Height="14" StrokeDashArray="2.4 1.8" StrokeThickness="1.4" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
           </RadioButton>
-          <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:Tool.Lasso}" ToolTip="{local:T 'Select a freeform area', Keys='L'}">
+          <RadioButton Style="{StaticResource ToolButton}" Tag="{x:Static local:Tool.Lasso}" ToolTip="{local:T 'Select a freeform area', Keys='L'}">
             <Path Style="{StaticResource IconPath}" StrokeDashArray="2.4 1.6" Data="M5,16 C-2,10 1,2 8,1 C15,0 19,5 16,10 C14,14 10,10 8,14 C7,16 6,17 5,16 Z"/>
           </RadioButton>
-          <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:Tool.Pencil}" Content="&#xE70F;" ToolTip="{local:T 'Pencil: sharp pixels', Keys='P'}"/>
-          <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:Tool.Brush}" Content="&#xE771;" ToolTip="{local:T 'Brush', Keys='B'}"/>
-          <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:Tool.Calligraphy}" Content="&#xEDFB;" ToolTip="{local:T 'Calligraphy pen', Keys='C'}"/>
-          <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:Tool.Highlighter}" Content="&#xE7E6;" ToolTip="{local:T 'Highlighter', Keys='H'}"/>
-          <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:Tool.Airbrush}" ToolTip="{local:T 'Airbrush', Keys='A'}">
+          <RadioButton Style="{StaticResource ToolButton}" Tag="{x:Static local:Tool.Pencil}" Content="&#xE70F;" ToolTip="{local:T 'Pencil: sharp pixels', Keys='P'}"/>
+          <RadioButton Style="{StaticResource ToolButton}" Tag="{x:Static local:Tool.Brush}" Content="&#xE771;" ToolTip="{local:T 'Brush', Keys='B'}"/>
+          <RadioButton Style="{StaticResource ToolButton}" Tag="{x:Static local:Tool.Calligraphy}" Content="&#xEDFB;" ToolTip="{local:T 'Calligraphy pen', Keys='C'}"/>
+          <RadioButton Style="{StaticResource ToolButton}" Tag="{x:Static local:Tool.Highlighter}" Content="&#xE7E6;" ToolTip="{local:T 'Highlighter', Keys='H'}"/>
+          <RadioButton Style="{StaticResource ToolButton}" Tag="{x:Static local:Tool.Airbrush}" ToolTip="{local:T 'Airbrush', Keys='A'}">
             <Path Style="{StaticResource IconPath}" Data="M9,7 H16 V17 H9 Z M11,7 V4 H14 V7 M6,4 H6.1 M2,2 H2.1 M2,6 H2.1 M6,8 H6.1 M2,10 H2.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeThickness="1.6"/>
           </RadioButton>
-          <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:Tool.Eraser}" Content="&#xE75C;" ToolTip="{local:T 'Eraser ({0}). Erased text and shapes can still be moved, but not retyped or restyled', Keys='E'}"/>
-          <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:Tool.Fill}" ToolTip="{local:T 'Fill', Keys='G'}">
+          <RadioButton Style="{StaticResource ToolButton}" Tag="{x:Static local:Tool.Eraser}" Content="&#xE75C;" ToolTip="{local:T 'Eraser ({0}). Erased text and shapes can still be moved, but not retyped or restyled', Keys='E'}"/>
+          <RadioButton Style="{StaticResource ToolButton}" Tag="{x:Static local:Tool.Fill}" ToolTip="{local:T 'Fill', Keys='G'}">
             <Path Style="{StaticResource IconPath}" Data="M7,2 L15,10 L8,17 L1,10 Z M7,2 L4.5,-0.5 M1,10 H15 M17,12 C18.5,14.5 19,17 17,17 C15,17 15.5,14.5 17,12 Z"/>
           </RadioButton>
-          <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:Tool.Picker}" Content="&#xEF3C;" ToolTip="{local:T 'Color picker', Keys='I'}"/>
-          <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:Tool.Text}" ToolTip="{local:T 'Text', Keys='T'}">
+          <RadioButton Style="{StaticResource ToolButton}" Tag="{x:Static local:Tool.Picker}" Content="&#xEF3C;" ToolTip="{local:T 'Color picker', Keys='I'}"/>
+          <RadioButton Style="{StaticResource ToolButton}" Tag="{x:Static local:Tool.Text}" ToolTip="{local:T 'Text', Keys='T'}">
             <Path Style="{StaticResource IconPath}" Data="{StaticResource LetterA}"/>
           </RadioButton>
-          <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:Tool.Shape}" ToolTip="{local:T 'Shapes', Keys='S'}">
+          <RadioButton Style="{StaticResource ToolButton}" Tag="{x:Static local:Tool.Shape}" ToolTip="{local:T 'Shapes', Keys='S'}">
             <Path Style="{StaticResource IconPath}" Data="M7,1 H17 V11 H12 M12,12 A5.5,5.5 0 1 1 11.9,11.5"/>
           </RadioButton>
-          <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:Tool.Number}" ToolTip="{local:T 'Numbered dots', Keys='N'}">
+          <RadioButton Style="{StaticResource ToolButton}" Tag="{x:Static local:Tool.Number}" ToolTip="{local:T 'Numbered dots', Keys='N'}">
             <Grid Width="19" Height="19">
               <Ellipse StrokeThickness="1.5" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
               <TextBlock Text="1" FontFamily="Segoe UI" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
             </Grid>
           </RadioButton>
-          <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:Tool.Redact}" ToolTip="{local:T 'Redact: hide private parts', Keys='R'}">
+          <RadioButton Style="{StaticResource ToolButton}" Tag="{x:Static local:Tool.Redact}" ToolTip="{local:T 'Redact: hide private parts', Keys='R'}">
             <Path Data="{StaticResource RedactBars}" FlowDirection="LeftToRight" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
           </RadioButton>
           <!-- Only for videos. -->
-          <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:Tool.Focus}" ToolTip="{local:T 'Zoom the video in on an area', Keys='F'}" Visibility="Collapsed">
+          <RadioButton Style="{StaticResource ToolButton}" Tag="{x:Static local:Tool.Focus}" ToolTip="{local:T 'Zoom the video in on an area', Keys='F'}" Visibility="Collapsed">
             <Path Style="{StaticResource IconPath}" Data="M1,5 V1 H5 M13,1 H17 V5 M17,13 V17 H13 M5,17 H1 V13 M9,5.500 V12.500 M5.500,9 H12.500"/>
           </RadioButton>
-          <RadioButton Style="{StaticResource IconButton}" Tag="{x:Static local:Tool.Zoom}" Content="&#xE71E;" ToolTip="{local:T 'Magnifier ({0}). Right-click zooms out', Keys='Z'}"/>
-        </StackPanel>
-      </ScrollViewer>
+          <RadioButton Style="{StaticResource ToolButton}" Tag="{x:Static local:Tool.Zoom}" Content="&#xE71E;" ToolTip="{local:T 'Magnifier ({0}). Right-click zooms out', Keys='Z'}"/>
+        </WrapPanel>
     </Border>
 
     <!-- Properties -->
-    <Border x:Name="SidePart" DockPanel.Dock="Right" Width="264" BorderThickness="1,0,0,0" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}">
-      <DockPanel x:Name="Side" Margin="14,0" SizeChanged="Side_SizeChanged">
-        <ScrollViewer x:Name="Properties" DockPanel.Dock="Top" VerticalScrollBarVisibility="Auto" Focusable="False" Margin="0,0,-12,0">
+      <DockPanel x:Name="SidePart" DockPanel.Dock="Right" Width="268" SizeChanged="Side_SizeChanged">
+        <Border DockPanel.Dock="Top" Style="{StaticResource Panel}" Padding="15,2,15,6" Margin="0,0,0,8">
+        <ScrollViewer x:Name="Properties" VerticalScrollBarVisibility="Auto" Focusable="False" Margin="0,0,-12,0">
         <StackPanel Margin="0,0,12,0">
           <StackPanel x:Name="FilmOptions" Visibility="Collapsed">
             <TextBlock Text="{local:T 'This part'}" Style="{StaticResource Heading}"/>
@@ -376,8 +375,11 @@
           </StackPanel>
         </StackPanel>
         </ScrollViewer>
+        </Border>
 
-        <DockPanel DockPanel.Dock="Top" Margin="0,8,0,0">
+        <Border Style="{StaticResource Panel}" Padding="15,6,15,2">
+        <DockPanel>
+        <DockPanel DockPanel.Dock="Top">
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" ButtonBase.Click="Arrange_Click">
             <Button x:Name="GroupButton" Style="{StaticResource SmallButton}" Content="&#xE8F4;" Tag="Group" ToolTip="{local:T 'Group layers', Keys='Ctrl+G'}"/>
             <Button x:Name="LockButton" Style="{StaticResource SmallButton}" Content="&#xE72E;" Tag="Lock" ToolTip="{local:T 'Lock or unlock the picked layers'}"/>
@@ -386,7 +388,7 @@
           <TextBlock Text="{local:T 'Layers'}" Style="{StaticResource Heading}" Margin="0,6"/>
         </DockPanel>
 
-        <StackPanel DockPanel.Dock="Bottom" Margin="0,4,0,8">
+        <StackPanel DockPanel.Dock="Bottom" Margin="0,4,0,2">
           <DockPanel>
             <TextBlock x:Name="LayerOpacityText" DockPanel.Dock="Right" Style="{StaticResource Small}"/>
             <TextBlock Text="{local:T 'Layer opacity'}" Style="{StaticResource Small}"/>
@@ -417,6 +419,20 @@
                 <Setter Property="Padding" Value="4,3"/>
                 <Setter Property="MinHeight" Value="0"/>
                 <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                <Setter Property="Template">
+                  <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                      <Grid Background="Transparent">
+                        <Border x:Name="Back" CornerRadius="12" Background="{DynamicResource AccentFillColorDefaultBrush}" Opacity="0"/>
+                        <ContentPresenter Margin="{TemplateBinding Padding}"/>
+                      </Grid>
+                      <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Back" Property="Opacity" Value="0.12"/></Trigger>
+                        <Trigger Property="IsSelected" Value="True"><Setter TargetName="Back" Property="Opacity" Value="0.4"/></Trigger>
+                      </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                  </Setter.Value>
+                </Setter>
               </Style>
             </ListBox.ItemContainerStyle>
             <ListBox.ItemTemplate>
@@ -446,17 +462,18 @@
           <!-- Shows where dragged layers will land. -->
           <Rectangle x:Name="DropLine" Height="2" VerticalAlignment="Top" IsHitTestVisible="False" Visibility="Collapsed" Fill="{DynamicResource AccentFillColorDefaultBrush}"/>
         </Grid>
+        </DockPanel>
+        </Border>
       </DockPanel>
-    </Border>
 
     <!-- Paper -->
-    <Grid x:Name="PaperPart" FlowDirection="LeftToRight">
+    <Grid x:Name="PaperPart" FlowDirection="LeftToRight" Margin="8,0">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
       <local:Ruler x:Name="TopRuler" Grid.Column="1" Height="18" Cursor="SizeNS" ToolTip="{local:T 'Drag from here to add a guide'}"/>
       <local:Ruler x:Name="LeftRuler" Grid.Row="1" Width="18" Vertical="True" Cursor="SizeWE" ToolTip="{local:T 'Drag from here to add a guide'}"/>
       <ScrollViewer x:Name="Scroller" Grid.Row="1" Grid.Column="1" FlowDirection="LeftToRight" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Focusable="False"
-                    Background="{DynamicResource SolidBackgroundFillColorTertiaryBrush}" PreviewMouseWheel="Scroller_Wheel">
+                    Background="Transparent" PreviewMouseWheel="Scroller_Wheel">
         <Border Padding="48" Background="Transparent">
           <local:CanvasView x:Name="Paper" HorizontalAlignment="Center" VerticalAlignment="Center" AutomationProperties.Name="{local:T 'Picture'}" ContextMenu="{StaticResource LayerMenu}"/>
         </Border>
