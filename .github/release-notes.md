@@ -1,3 +1,11 @@
+### New in 1.7.0
+
+- The editor, the snipping overlay, the settings and all dialogs have the look of the new bars: round buttons on rounded cards, in dark and light.
+- Click the circle in the corner of the editor to fold all tools away, so that only the picture is left. Click it again to bring them back. The keys work in both cases.
+- In the editor the white button takes a picture and the red one records a video. They replace **New** and the switch beside it, and the plus replaces **Add**.
+- SnipPro has its own violet now instead of the accent color of Windows.
+- The marker in the timeline can be seen after Windows changes between dark and light while a video is open.
+
 ### New in 1.6.1
 
 - SnipPro opens as a slim upright bar: the white button takes a picture, the red one records a video. Click the circle to fold the bar into it, drag it anywhere, or pin it so that it stays open.
@@ -8,13 +16,6 @@
 - An MKV or MOV with H.264 becomes an MP4 within seconds, without any loss.
 - The settings have tabs, with Save and Cancel.
 - Videos of a single frame, and those from browsers and other programs that don't say how long they are, open now.
-
-### New in 1.6.0
-
-- Scroll over the canvas with a drawing tool to change its width. The size appears next to the pointer in the editor and capture overlay. Ctrl+wheel still zooms in the editor.
-- Open the color dialog and choose the eyedropper to sample any monitor. Click to pick, then confirm with OK. Right-click or press Esc to cancel sampling.
-- Set an automatic stop time before recording. Choose from 15 seconds to one hour. Paused time is excluded. The default is unlimited.
-- Set the MP4 video bitrate from 1 to 40 Mbps and preview the estimated file size. Automatic keeps the previous export settings.
 
 **[Download SnipPro.exe](https://github.com/AJ75nn/SnipPro/releases/latest/download/SnipPro.exe)** and start it. There is nothing to install; it stays in the tray. It needs Windows 10 (version 2004) or newer, x64.
 
