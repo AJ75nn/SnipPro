@@ -68,7 +68,7 @@ Self-check (opens no windows): `dotnet run --project tests`
 | `App.xaml.cs` | Tray, hotkey, flow between overlay and editor |
 | `OverlayWindow` | The snipping overlay |
 | `SnipCard.cs`, `PinWindow.cs`, `Motion.cs` | The cards in the corner and dragging them out; pins; how things move |
-| `EditorWindow`, `CanvasView` | Start screen and the editor it turns into; drawing and picking on the paper |
+| `EditorWindow`, `CanvasView` | The editor; drawing and picking on the paper |
 | `Snapping.cs`, `Ruler.cs` | Smart guides and snapping; rulers |
 | `SettingsWindow` | All settings |
 | `Shortcut.cs`, `ShortcutDialog` | The keys that start a snip |
@@ -84,7 +84,8 @@ Self-check (opens no windows): `dotnet run --project tests`
 | `Styles.xaml`, `Glyph.cs` | Icon buttons |
 | `Drawing.cs` | Elements, shapes, dots, handles, text entry |
 | `ScrollCapture.cs`, `Recorder.cs` | Long pages, recording videos |
-| `RecordingProfile.cs`, `RecordingTools.cs` | Quality settings; webcam, free space, the floating icon |
+| `RecordingProfile.cs`, `RecordingTools.cs` | Quality settings; webcam, free space |
+| `Capsule.cs`, `StartWindow.xaml` | The bars that fold into a circle; the start screen |
 | `VideoAcceleration.cs`, `LosslessVideo.cs`, `X264.cs` | Choosing between graphics card and processor; recordings without loss; an FFmpeg of your own |
 | `CompressorWindow` | Making a video fit a file size |
 | `ProjectFile.cs`, `VideoProject.cs`, `Imaging.cs`, `ImageActions.cs`, `Native.cs` | Files, pixels, copy/save/print/share/OCR, Win32 |

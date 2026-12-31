@@ -733,11 +733,57 @@ static partial class Tests
         Check(ExportChoice.Whole.Bitrate(doc, reel) <= Math.Max(1_000_000, reel.Bitrate * 1.6 + 1), "an opened video is not made larger than it was");
     }
 
+    static void RecordingControls()
+    {
+        // Where the circle is has to stay the same, wherever it was dragged to and whichever way the controls unfold.
+        var work = new Int32Rect(-1920, 0, 1920, 1040);
+        static int Circle((Int32Rect Box, bool Up) at) => at.Up ? at.Box.Y + at.Box.Height - at.Box.Width : at.Box.Y;
+        foreach (bool up in new[] { false, true })
+            foreach (int circle in new[] { -30, 0, 200, 500, 760, 986, 1030 })
+            {
+                var box = new Int32Rect(-300, up ? circle - 226 : circle, 54, 280);
+                var folded = RecordingWindow.Fit(box, up, folded: true, work);
+                Same(Circle(folded), Math.Clamp(circle, 0, 986), $"folded at {circle}, controls {(up ? "above" : "below")}");
+                Same(RecordingWindow.Fit(folded.Box, folded.Up, folded: false, work), folded, $"unfolding at {circle} moves nothing");
+            }
+        Same(RecordingWindow.Fit(new Int32Rect(-20, 990, 54, 280), false, folded: false, work), (new Int32Rect(-54, 760, 54, 280), false), "open controls are pushed into view as a whole");
+
+        var bar = new RecordingWindow(new Int32Rect(0, 0, 200, 200), TimeSpan.FromMinutes(90));
+        var view = (FrameworkElement)bar.Content;
+        LayOut(view, new Size(54, 400));
+        double height = view.DesiredSize.Height;
+        void Look() => LayOut(view, new Size(54, height));
+        Look();
+        Press(bar.Head);
+        Look();
+        Same((bar.Controls.Visibility, bar.Shell.ActualHeight, view.DesiredSize.Height), (Visibility.Hidden, 54.0, height), "a click on the circle folds the controls away, and the window keeps its size");
+        Press(bar.Head);
+        Look();
+        Same((bar.Controls.Visibility, bar.Shell.ActualHeight), (Visibility.Visible, height), "and another one brings them back");
+        bar.Turn(true);
+        Look();
+        Same((bar.Head.TranslatePoint(default, view).Y, view.DesiredSize.Height, Math.Round(bar.StopButton.TranslatePoint(default, view).Y)), (height - 54, height, 9.0), "above the circle Stop is at the far end too, and the size stays");
+        Check(bar.Time.TranslatePoint(default, view).Y > bar.PauseButton.TranslatePoint(default, view).Y, "and the time next to the circle");
+        bar.Turn(false);
+        bar.ShowTime(TimeSpan.FromSeconds(10));
+        Same(bar.Time.Text, "1:29:50", "with a limit it shows what is left");
+        bar.ShowTime(TimeSpan.FromMinutes(100));
+        Same(bar.Time.Text, "0:00", "but never less than nothing");
+        Same(bar.PinButton.IsChecked, false, "not pinned at first");
+        bar.PinButton.IsChecked = true;
+        Press(bar.PinButton);
+        Same(new RecordingWindow(new Int32Rect(0, 0, 200, 200)).PinButton.IsChecked, true, "the pin is remembered");
+        bar.PinButton.IsChecked = false;
+        Press(bar.PinButton);
+    }
+
     // Opt-in only. No global shortcuts, tray registration, startup recovery or user settings.
     sealed class DesktopTestApp : App
     {
         protected override void OnStartup(StartupEventArgs e) { }
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern void mouse_event(uint what, int x, int y, int data, nint extra);
 
     static void LiveWorkflow()
     {
@@ -767,54 +813,83 @@ static partial class Tests
         backdrop.Show();
         var area = new Int32Rect(60, 90, 640, 360);
         Native.Place(backdrop, area);
-        Motion.Forced = true;
-        var start = new EditorWindow(small: true);
-        start.Show();
+        var tray = App.MakeTrayMenu(true);
+        void Open() => Press(tray.Items.OfType<MenuItem>().Single(m => Equals(m.Header, "Start screen")));
+        System.Windows.Forms.Screen Monitor(Window w) => System.Windows.Forms.Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(w).Handle);
+        Open();
+        var start = Visible<StartWindow>()!;
         Wait(200);
-        Check(((ScaleTransform)start.Primary.RenderTransform).HasAnimatedProperties && start.ActionLabel.HasAnimatedProperties, "pulse and blink");
-        Motion.Forced = false;
-        Press(start.CollapseButton);
-        Until(() => Visible<Launcher>() != null && !start.IsVisible, "collapsed launcher");
-        var icon = Visible<Launcher>()!;
+        int side = (int)Math.Round(54 * Native.ScaleAt(Native.Bounds(start).X, Native.Bounds(start).Y));
+        Same(Native.Bounds(start).Width, side, "the start bar is as wide as its circle");
         foreach (var monitor in System.Windows.Forms.Screen.AllScreens)
         {
+            // Folded in the lower right corner, unfolded, folded again: the circle must not move, and all of it has to be in view.
             var bounds = monitor.WorkingArea;
+            start.Fold(true);
             // Keep the centre on the intended monitor even where two desktops touch.
-            int side = (int)(54 * Native.ScaleAt(bounds.Left, bounds.Top));
-            Native.Place(icon, new Int32Rect(bounds.Right - side + 6, bounds.Top + 40, side, side));
+            int wide = (int)Math.Round(54 * Native.ScaleAt(bounds.Left + 100, bounds.Top + 100));
+            var tall = Native.Bounds(start).Height * wide / Native.Bounds(start).Width;
+            Native.Place(start, new Int32Rect(bounds.Right - wide + 6, bounds.Bottom - wide + 6 - (Reversed() ? tall - wide : 0), wide, tall));
             Wait(150);
-            FloatingTools.Constrain(icon);
-            var moved = Native.Bounds(icon);
-            Check(bounds.Contains(moved.X, moved.Y) && moved.X + moved.Width <= bounds.Right, "launcher remains reachable on " + monitor.DeviceName);
+            start.Settle();
+            Wait(100);
+            var corner = start.Head.PointToScreen(default);
+            start.Fold(false);
+            Wait(100);
+            var whole = Native.Bounds(start);
+            Check(start.Head.PointToScreen(default) == corner && bounds.Contains(new System.Drawing.Rectangle(whole.X, whole.Y, whole.Width, whole.Height)), $"it unfolds upwards in the corner of {monitor.DeviceName}: {whole} in {bounds}");
         }
-        var tray = App.MakeTrayMenu(true);
-        System.Windows.Forms.Screen Monitor(Window w) => System.Windows.Forms.Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(w).Handle);
-        var where = Monitor(icon);
-        Press(tray.Items.OfType<MenuItem>().Single(m => Equals(m.Header, "Start screen")));
-        Until(() => start.IsVisible && Visible<Launcher>() == null, "restore start screen");
-        Same(Monitor(start), where, "it opens on the monitor the icon was dragged to");
+        bool Reversed() => DockPanel.GetDock(start.Head) == Dock.Bottom;
+        // It opens where it was, also as a new window.
+        var last = start.Head.PointToScreen(default);
+        var where = Monitor(start);
+        Press(start.CloseButton);
+        Until(() => Visible<StartWindow>() == null, "closed start screen");
+        Open();
+        start = Visible<StartWindow>()!;
+        Wait(200);
+        Same((Monitor(start), start.Head.PointToScreen(default).X), (where, last.X), "it opens again on the monitor where it was");
         var opened = Native.Bounds(start);
         Check(where.WorkingArea.Contains(new System.Drawing.Rectangle(opened.X, opened.Y, opened.Width, opened.Height)), "and all of it is in view");
-        OverlayWindow Select()
+        start.Fold(true);
+        Open();
+        Check(!start.Folded && Visible<StartWindow>() == start, "the tray menu unfolds it");
+        // By itself it folds only when the user works elsewhere, and not while it is pinned or a menu is open.
+        Motion.Rest = 200;
+        start.PinButton.IsChecked = true;
+        backdrop.Activate();
+        Wait(700);
+        Check(!start.Folded, "pinned it stays open");
+        start.PinButton.IsChecked = false;
+        start.Activate();
+        Press(start.ModeButton);
+        Wait(700);
+        Check(!start.Folded && start.ModeButton.ContextMenu.IsOpen, "an open menu keeps it open");
+        start.ModeButton.ContextMenu.IsOpen = false;
+        backdrop.Activate();
+        Until(() => start.Folded, "without the pin it folds");
+        Motion.Rest = 600_000;
+        start.Fold(false);
+        OverlayWindow Select(bool video = true)
         {
-            Press(start.Primary);
+            Press(video ? start.RecordButton : start.CaptureButton);
             Until(() => Visible<OverlayWindow>() != null, "overlay opened");
             var overlay = Visible<OverlayWindow>()!;
+            Check(!start.IsVisible, "the start bar is out of the way");
             var desktop = Native.VirtualScreen;
             overlay.Select(new Rect(area.X - desktop.X, area.Y - desktop.Y, area.Width, area.Height));
             return overlay;
         }
-        var capture = Select();
+        var capture = Select(video: false);
         Same(capture.Compose().Width, 640, "capture workflow");
         capture.Close();
         Until(() => start.IsVisible, "return after cancel");
-        Press(start.VideoButton);
-        Press(start.QualityButton);
-        Until(() => Visible<SettingsWindow>()?.VideosTab.IsSelected == true, "open recording settings from start screen");
+        Press(start.SettingsButton);
+        Until(() => Visible<SettingsWindow>() != null, "open settings from start screen");
         var settings = Visible<SettingsWindow>()!;
         settings.Preset.SelectedIndex = 5;
         Press(settings.SaveButton);
-        Until(() => Visible<SettingsWindow>() == null && start.QualityText.Text.Contains("720p"), "save preset before selection");
+        Until(() => Visible<SettingsWindow>() == null && RecordingProfile.Current.Summary(null, false).Contains("720p"), "save preset before selection");
         var selected = Select();
         var configure = selected.Dispatcher.InvokeAsync(() =>
         {
@@ -830,7 +905,7 @@ static partial class Tests
         Until(() => Visible<RecordingWindow>() != null, "record request survived overlay close");
         var bar = Visible<RecordingWindow>()!;
         Wait(900);
-        Check(bar.Elapsed == TimeSpan.Zero, "no video during countdown");
+        Check(bar.Elapsed == TimeSpan.Zero && !start.IsVisible, "no video during countdown, and only one bar");
         bar.Stop();
         Until(() => start.IsVisible && Visible<RecordingWindow>() == null, "countdown cancelled");
         var least = RecordingStorage.Least;
@@ -842,39 +917,118 @@ static partial class Tests
         Until(() => Visible<RecordingWindow>() != null, "restart recording");
         bar = Visible<RecordingWindow>()!;
         Until(() => bar.Elapsed.TotalSeconds > 0.5, "recording started");
-        var pause = Tree(bar).OfType<Button>().First(b => Equals(b.Content, "Pause"));
-        var grip = Tree(bar).OfType<Border>().First(b => Equals(b.ToolTip, "Collapse"));
-        var down = new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left);
-        down.RoutedEvent = UIElement.MouseLeftButtonDownEvent;
-        grip.RaiseEvent(down);
-        var up = new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left);
-        up.RoutedEvent = UIElement.MouseLeftButtonUpEvent;
-        grip.RaiseEvent(up);
-        Check(!pause.IsVisible, "bar folds to circle");
+        var pause = bar.PauseButton;
+        void Click()
+        {
+            foreach (var part in new[] { UIElement.PreviewMouseLeftButtonDownEvent, UIElement.PreviewMouseLeftButtonUpEvent })
+                bar.Head.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left) { RoutedEvent = part });
+            Wait(100);
+        }
+        Point Circle() => bar.Head.PointToScreen(default);
+        var place = Circle();
+        Click();
+        Check(!pause.IsVisible && Circle() == place, "a click folds the controls into the circle, which stays where it is");
         bar.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseEnterEvent });
         Wait(100);
-        Check(pause.IsVisible, "hover restores bar controls");
+        Check(!pause.IsVisible, "pointing at it opens nothing");
+        // In the lower right corner the controls have to unfold upwards.
+        var work = Monitor(bar).WorkingArea;
         var barBox = Native.Bounds(bar);
+        Same(barBox.Width, (int)Math.Round(54 * Native.ScaleAt(barBox.X, barBox.Y)), "the window is as wide as the circle, although Windows wants it wider");
+        Native.Place(bar, barBox with { X = work.Right - barBox.Width + 6, Y = work.Bottom - barBox.Width + 6 });
+        bar.Settle();
+        Wait(100);
+        place = Circle();
+        Click();
+        var open = Native.Bounds(bar);
+        Check(pause.IsVisible && Circle() == place && work.Contains(new System.Drawing.Rectangle(open.X, open.Y, open.Width, open.Height)), $"in the corner they unfold upwards, and the circle stays: {open} in {work}");
+        Check(place.Y + barBox.Width <= work.Bottom && place.Y > work.Bottom - 2 * barBox.Width, "at the lower edge");
+        // With the real mouse, which moves on a thread of its own because a drag holds this one. It lets go as soon as somebody else moves it.
+        void Hand(int x, int y)
+        {
+            var (before, from) = (System.Windows.Forms.Cursor.Position, Circle());
+            var (cx, cy) = ((int)from.X + barBox.Width / 2, (int)from.Y + barBox.Width / 2);
+            var hand = Task.Run(() =>
+            {
+                var set = before;
+                bool Go(int toX, int toY, int wait)
+                {
+                    if (System.Windows.Forms.Cursor.Position != set) return false;
+                    System.Windows.Forms.Cursor.Position = new(toX, toY);
+                    set = System.Windows.Forms.Cursor.Position;
+                    Thread.Sleep(wait);
+                    return System.Windows.Forms.Cursor.Position == set;
+                }
+                if (!Go(cx, cy, 80)) return false;
+                mouse_event(2, 0, 0, 0, 0);
+                bool alone = true;
+                try { for (int i = 1; i <= 8 && alone; i++) alone = Go(cx + x * i / 8, cy + y * i / 8, 20); }
+                finally { mouse_event(4, 0, 0, 0, 0); }
+                Thread.Sleep(80);
+                return alone && Go(before.X, before.Y, 0);
+            });
+            while (!hand.IsCompleted) Wait(20);
+            if (!hand.Result) throw new Exception("somebody moved the mouse, so the rest was not checked");
+            Wait(100);
+        }
+        // From the lower corner to the upper edge, where the hidden part is out of view for a moment.
+        Hand(0, 0);
+        Check(!pause.IsVisible && Circle() == place, "the mouse folds them in the corner");
+        Hand(-200, work.Top + 60 - (int)place.Y);
+        Check(!pause.IsVisible && Math.Abs(Circle().Y - work.Top - 60) < 0.2 * work.Height && Circle().X < place.X - 100, $"the circle stays where it was dropped, near the top: {place} to {Circle()}");
+        place = Circle();
+        Hand(0, 0);
+        Check(pause.IsVisible && Circle() == place, "and unfolds there");
         Native.Place(bar, new Int32Rect(area.X + 10, area.Y + 20, barBox.Width, barBox.Height));
+        bar.Settle();
+        place = Circle();
+        Hand(0, 0);
+        Check(!pause.IsVisible && Circle() == place, "the mouse folds them");
+        Hand(0, 0);
+        Check(pause.IsVisible && Circle() == place, "and unfolds them");
+        Hand(120, 40);
+        Check(pause.IsVisible && Circle().X - place.X is > 60 and <= 121 && Circle().Y - place.Y is > 15 and <= 41, $"a drag moves them and is no click: {place} to {Circle()}");
+        bar.PinButton.IsChecked = true;
+        place = Circle();
+        Hand(80, 30);
+        Check(pause.IsVisible && Circle() == place, "pinned ones stay where they are");
+        Motion.Rest = 200;
+        backdrop.Activate();
+        Wait(900);
+        Check(pause.IsVisible, "and open");
+        bar.PinButton.IsChecked = false;
+        Until(() => !pause.IsVisible, "without the pin they fold by themselves when the user works elsewhere");
+        Motion.Rest = 600_000;
+        bar.Fold(false);
+        // Over the recorded area, together with a tooltip: neither may get into the video.
+        bar.Activate();
+        var tip = new ToolTip { Content = "Not in the video", PlacementTarget = pause, Placement = System.Windows.Controls.Primitives.PlacementMode.Right, IsOpen = true };
         Wait(400);
+        Native.GetWindowDisplayAffinity(((System.Windows.Interop.HwndSource)PresentationSource.FromVisual(tip)).Handle, out uint affinity);
+        Same(affinity, Native.ExcludeFromCapture, "a tooltip of the controls is kept out of the recording");
+        double covered = bar.Elapsed.TotalSeconds;
+        Wait(400);
+        tip.IsOpen = false;
         Press(pause);
         var elapsed = bar.Elapsed;
         Wait(400);
         Check(bar.Elapsed == elapsed && bar.StorageText.Contains("GB"), "pause with live storage status");
         Press(pause);
-        Until(() => bar.Elapsed.TotalSeconds > 1.4, "recording resumed");
+        Until(() => bar.Elapsed.TotalSeconds > elapsed.TotalSeconds + 0.4, "recording resumed");
+        double length = bar.Elapsed.TotalSeconds;
         bar.Stop();
         Until(() => Visible<EditorWindow>() is { IsVideo: true }, "post-recording editor");
         var editor = Visible<EditorWindow>()!;
         var doc = editor.Paper.Doc;
+        Check(Visible<StartWindow>() == null, "the editor takes the place of the start screen");
         Check(doc.Film?.Recording is { Fps: 25, Kbps: 1500 }, "recorded profile reaches the editor");
-        Check(doc.Film!.Duration is > 1 and < 3 && doc.Width == 640, "recorded length and area");
+        Check(Math.Abs(doc.Film!.Duration - length) < 0.4 && doc.Width == 640, $"recorded length and area: {doc.Film.Duration} of {length}");
         using (var read = new VideoReader(Directory.EnumerateFiles(ImageActions.TempFolder, Reel.VideoName, SearchOption.AllDirectories).Single()))
         {
-            var pixels = Imaging.Pixels(read.FrameAt(0.8));
+            var pixels = Imaging.Pixels(read.FrameAt(covered));
             double green = pixels.Count(pixel => ((pixel >> 8) & 255) > 205) / (double)pixels.Length;
             Console.WriteLine($"green beneath bar: {green:P1}");
-            Check(green > 0.97, "bar excluded from recorded frames");
+            Check(green > 0.99, "bar and tooltip excluded from recorded frames");
         }
         backdrop.Close();
         Console.WriteLine($"live duration {doc.Film.Duration:0.00}s; {bar.StorageText}");
@@ -894,15 +1048,9 @@ static partial class Tests
         Check(Visible<CompressorWindow>() == null, "return from preview");
         editor.AfterSaving("test.mp4");
         editor.Close();
-        var main = new EditorWindow(small: true);
-        main.Show();
-        main.WindowState = WindowState.Minimized;
-        Press(tray.Items.OfType<MenuItem>().Single(m => Equals(m.Header, "Start screen")));
-        Check(main.WindowState == WindowState.Normal, "restore minimized launcher");
-        main.Close();
-        Press(tray.Items.OfType<MenuItem>().Single(m => Equals(m.Header, "Start screen")));
-        Check(Visible<EditorWindow>() is { IsStart: true }, "restore after close");
-        Visible<EditorWindow>()!.Close();
+        Open();
+        Check(Visible<StartWindow>() != null, "restore after close");
+        Visible<StartWindow>()!.Close();
     }
 
     static void EncoderProbe() => InFolder(folder =>

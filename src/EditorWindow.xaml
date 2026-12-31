@@ -5,43 +5,6 @@
         Title="SnipPro" Icon="/SnipPro;component/app.ico" Width="1280" Height="880" MinWidth="1230" MinHeight="740"
         WindowStartupLocation="CenterScreen" UseLayoutRounding="True">
   <Window.Resources>
-    <Style x:Key="SourceToggle" TargetType="ToggleButton" BasedOn="{StaticResource IconButton}">
-      <Setter Property="Width" Value="Auto"/>
-      <Setter Property="Height" Value="80"/>
-      <Setter Property="Margin" Value="3"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="ToggleButton">
-            <Border x:Name="Tile" Background="Transparent" CornerRadius="10" Padding="4,2">
-              <StackPanel VerticalAlignment="Center">
-                <ContentPresenter HorizontalAlignment="Center"/>
-                <Border x:Name="Track" Width="32" Height="16" CornerRadius="8" Margin="0,5,0,0" Padding="3"
-                        Background="{DynamicResource TextFillColorSecondaryBrush}">
-                  <Ellipse x:Name="Thumb" HorizontalAlignment="Left" Fill="{DynamicResource SolidBackgroundFillColorBaseBrush}" Width="10" Height="10"/>
-                </Border>
-              </StackPanel>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tile" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/></Trigger>
-              <Trigger Property="IsPressed" Value="True"><Setter TargetName="Tile" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}"/></Trigger>
-              <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="Track" Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}"/>
-                <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right"/>
-                <Setter TargetName="Thumb" Property="Fill" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}"/>
-              </Trigger>
-              <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4"/></Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-    <Style x:Key="IconPath" TargetType="Path">
-      <Setter Property="Stroke" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ButtonBase}}"/>
-      <Setter Property="StrokeThickness" Value="1.4"/>
-      <Setter Property="StrokeLineJoin" Value="Round"/>
-      <!-- Drawings would be mirrored in right-to-left languages, and a right arrow would point left. -->
-      <Setter Property="FlowDirection" Value="LeftToRight"/>
-    </Style>
     <Style x:Key="SmallButton" TargetType="ButtonBase" BasedOn="{StaticResource IconButton}">
       <Setter Property="Width" Value="30"/>
       <Setter Property="Height" Value="30"/>
@@ -54,20 +17,10 @@
       <Setter Property="MinHeight" Value="0"/>
       <Setter Property="MaxLength" Value="6"/>
     </Style>
-    <Style x:Key="Symbol" TargetType="TextBlock">
-      <Setter Property="FontFamily" Value="{StaticResource Icons}"/>
-      <Setter Property="FontSize" Value="16"/>
-      <Setter Property="VerticalAlignment" Value="Center"/>
-      <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ButtonBase}}"/>
-    </Style>
     <Style x:Key="Chevron" TargetType="TextBlock" BasedOn="{StaticResource Symbol}">
       <Setter Property="Text" Value="&#xE70D;"/>
       <Setter Property="FontSize" Value="9"/>
       <Setter Property="Margin" Value="6,1,0,0"/>
-    </Style>
-    <Style x:Key="MenuSymbol" TargetType="TextBlock">
-      <Setter Property="FontFamily" Value="{StaticResource Icons}"/>
-      <Setter Property="FontSize" Value="15"/>
     </Style>
     <Style x:Key="MenuPath" TargetType="Path">
       <!-- The colour of the text beside it, which the menu does not put on the item itself. -->
@@ -104,9 +57,8 @@
     <!-- Commands -->
     <Border DockPanel.Dock="Top" Padding="8,6" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}">
       <DockPanel>
-      <Button x:Name="CollapseButton" Visibility="Collapsed" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE73F;" ToolTip="{local:T 'Collapse'}" Click="Collapse_Click"/>
       <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE713;" ToolTip="{local:T 'Settings'}" Click="Settings_Click"/>
-      <StackPanel x:Name="Commands" Orientation="Horizontal">
+      <StackPanel Orientation="Horizontal">
         <Button x:Name="NewSnip" Style="{DynamicResource AccentButtonStyle}" Click="Snip_Click" ToolTip="{local:T 'Hide this window and snip the screen'}" AutomationProperties.Name="{local:T 'New snip'}" Height="36" Margin="2,0,6,0">
           <StackPanel Orientation="Horizontal">
             <TextBlock Text="&#xE710;" FontFamily="{StaticResource Icons}" FontSize="14" VerticalAlignment="Center" Margin="0,0,8,0"/>
@@ -121,54 +73,17 @@
         </Button>
         <Border CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" Margin="0,0,4,0">
           <StackPanel Orientation="Horizontal" ButtonBase.Click="Media_Click">
-            <RadioButton x:Name="PhotoButton" Style="{StaticResource IconButton}" Height="32" ToolTip="{local:T 'Take a picture'}" IsChecked="True">
-              <StackPanel Orientation="Horizontal">
-                <TextBlock Text="&#xE722;" FontFamily="{StaticResource Icons}" VerticalAlignment="Center"/>
-                <TextBlock x:Name="PhotoLabel" Text="{local:T 'Capture'}" Margin="8,0,0,0" FontFamily="Segoe UI" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Visibility="Collapsed"/>
-              </StackPanel>
-            </RadioButton>
-            <RadioButton x:Name="VideoButton" Style="{StaticResource IconButton}" Height="32" ToolTip="{local:T 'Record a video'}">
-              <StackPanel Orientation="Horizontal">
-                <TextBlock Text="&#xE714;" FontFamily="{StaticResource Icons}" VerticalAlignment="Center"/>
-                <TextBlock x:Name="VideoLabel" Text="{local:T 'Record Video'}" Margin="8,0,0,0" FontFamily="Segoe UI" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Visibility="Collapsed"/>
-              </StackPanel>
-            </RadioButton>
+            <RadioButton x:Name="PhotoButton" Style="{StaticResource IconButton}" Height="32" Content="&#xE722;" ToolTip="{local:T 'Take a picture'}" IsChecked="True"/>
+            <RadioButton x:Name="VideoButton" Style="{StaticResource IconButton}" Height="32" Content="&#xE714;" ToolTip="{local:T 'Record a video'}"/>
           </StackPanel>
         </Border>
-        <StackPanel x:Name="Targets" Orientation="Horizontal">
-        <Button x:Name="ModeButton" Style="{StaticResource DropButton}" ToolTip="{local:T 'What to snip'}" Click="Menu_Click">
-          <Button.ContextMenu>
-            <ContextMenu MenuItem.Click="Mode_Click" FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}">
-              <MenuItem Header="{local:T 'Rectangle'}" Tag="Rectangle" IsCheckable="True"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xF407;"/></MenuItem.Icon></MenuItem>
-              <MenuItem Header="{local:T 'Window'}" Tag="Window" IsCheckable="True"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xF7ED;"/></MenuItem.Icon></MenuItem>
-              <MenuItem Header="{local:T 'Full screen'}" Tag="Screen" IsCheckable="True"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xE7F4;"/></MenuItem.Icon></MenuItem>
-              <MenuItem Header="{local:T 'Freeform'}" Tag="Freeform" IsCheckable="True"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xF408;"/></MenuItem.Icon></MenuItem>
-              <MenuItem Header="{local:T 'Several windows or areas'}" Tag="Several" IsCheckable="True"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xE7C4;"/></MenuItem.Icon></MenuItem>
-              <MenuItem Header="{local:T 'Last area'}" Tag="Last" IsCheckable="True"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xE8EE;"/></MenuItem.Icon></MenuItem>
-            </ContextMenu>
-          </Button.ContextMenu>
-          <StackPanel Orientation="Horizontal"><TextBlock x:Name="ModeIcon" Style="{StaticResource Symbol}"/><TextBlock x:Name="MethodName" Margin="10,0,4,0" MaxWidth="195" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Visibility="Collapsed"/><TextBlock Style="{StaticResource Chevron}"/></StackPanel>
+        <Button x:Name="ModeButton" Style="{StaticResource DropButton}" ToolTip="{local:T 'What to snip'}" ContextMenu="{StaticResource ModeMenu}">
+          <StackPanel Orientation="Horizontal"><TextBlock x:Name="ModeIcon" Style="{StaticResource Symbol}"/><TextBlock Style="{StaticResource Chevron}"/></StackPanel>
         </Button>
-        <Button x:Name="DelayButton" Style="{StaticResource DropButton}" ToolTip="{local:T 'Delay before the snip'}" Click="Menu_Click">
-          <Button.ContextMenu>
-            <ContextMenu MenuItem.Click="Delay_Click" FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}">
-              <MenuItem Header="{local:T 'No delay'}" Tag="0" IsCheckable="True"/>
-              <MenuItem Header="{local:T 'In {0} seconds', Keys='3'}" Tag="3" IsCheckable="True"/>
-              <MenuItem Header="{local:T 'In {0} seconds', Keys='5'}" Tag="5" IsCheckable="True"/>
-              <MenuItem Header="{local:T 'In {0} seconds', Keys='10'}" Tag="10" IsCheckable="True"/>
-            </ContextMenu>
-          </Button.ContextMenu>
+        <Button x:Name="DelayButton" Style="{StaticResource DropButton}" ToolTip="{local:T 'Delay before the snip'}" ContextMenu="{StaticResource DelayMenu}">
           <StackPanel Orientation="Horizontal"><Grid><TextBlock Style="{StaticResource Symbol}" Text="&#xE916;"/><Path x:Name="NoDelay" Style="{StaticResource IconPath}" Data="M1,2 L16,17"/></Grid><TextBlock x:Name="DelayText" FontSize="12" Margin="5,0,0,0" VerticalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ButtonBase}}"/><TextBlock Style="{StaticResource Chevron}"/></StackPanel>
         </Button>
-        </StackPanel>
         <Border Style="{StaticResource Divider}"/>
-        <!-- Only on the start screen, where it brings up all that is hidden there. -->
-        <Button x:Name="EditButton" Click="EditMode_Click" ToolTip="{local:T 'Show all the tools for drawing and editing'}" Height="36" Margin="2,0" Visibility="Collapsed">
-          <StackPanel Orientation="Horizontal">
-            <TextBlock Text="&#xE70F;" FontFamily="{StaticResource Icons}" FontSize="14" VerticalAlignment="Center" Margin="0,0,8,0"/>
-            <TextBlock Text="{local:T 'Edit Mode'}" VerticalAlignment="Center"/>
-          </StackPanel>
-        </Button>
         <StackPanel x:Name="EditCommands" Orientation="Horizontal">
         <Button Style="{StaticResource IconButton}" Content="&#xE7C3;" ToolTip="{local:T 'New picture', Keys='Ctrl+N'}" Click="New_Click"/>
         <Button Style="{StaticResource IconButton}" Content="&#xE838;" ToolTip="{local:T 'Open', Keys='Ctrl+O'}" Click="Open_Click"/>
@@ -534,62 +449,7 @@
       </DockPanel>
     </Border>
 
-    <!-- Paper, or on the start screen the keys that start a snip -->
-    <Grid>
-    <Border x:Name="StartPanel" Visibility="Collapsed" CornerRadius="18" Margin="14" Padding="18,8"
-            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-      <DockPanel>
-        <Button x:Name="Primary" DockPanel.Dock="Right" Width="112" Height="112" Margin="16,0,6,0" Click="Snip_Click"
-                Cursor="Hand" Foreground="White" RenderTransformOrigin="0.5,0.5" AutomationProperties.Name="{Binding Text, ElementName=ActionLabel}">
-          <Button.RenderTransform><ScaleTransform/></Button.RenderTransform>
-          <Button.Template>
-            <ControlTemplate TargetType="Button">
-              <Border x:Name="Disc" Background="#CE4614" CornerRadius="56" BorderThickness="3" BorderBrush="#FFE0CD">
-                <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
-              </Border>
-              <ControlTemplate.Triggers>
-                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Disc" Property="Background" Value="#B73B11"/></Trigger>
-                <Trigger Property="IsPressed" Value="True"><Setter TargetName="Disc" Property="Background" Value="#893111"/></Trigger>
-                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Disc" Property="BorderBrush" Value="{DynamicResource TextFillColorPrimaryBrush}"/></Trigger>
-                <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Disc" Property="Opacity" Value="0.45"/></Trigger>
-              </ControlTemplate.Triggers>
-            </ControlTemplate>
-          </Button.Template>
-          <Viewbox StretchDirection="DownOnly" MaxWidth="94"><TextBlock x:Name="ActionLabel" Foreground="White" FontSize="18" FontWeight="Bold"/></Viewbox>
-        </Button>
-        <StackPanel VerticalAlignment="Center">
-          <StackPanel x:Name="TargetSlot" HorizontalAlignment="Center"/>
-          <UniformGrid x:Name="Sources" Rows="1" Visibility="Collapsed" Margin="0,7,0,0">
-              <ToggleButton x:Name="CameraSource" Style="{StaticResource SourceToggle}" Click="Source_Click" ToolTip="{local:T 'Webcam'}">
-                <StackPanel>
-                  <TextBlock Text="&#xE722;" FontFamily="{StaticResource Icons}" FontSize="19" HorizontalAlignment="Center"/>
-                  <TextBlock Text="{local:T 'Webcam'}" Margin="4,4,4,0" FontFamily="Segoe UI" FontSize="12" TextAlignment="Center" TextWrapping="Wrap"/>
-                </StackPanel>
-              </ToggleButton>
-              <ToggleButton x:Name="SoundSource" Style="{StaticResource SourceToggle}" Click="Source_Click" ToolTip="{local:T 'Sound of the computer'}">
-                <StackPanel>
-                  <TextBlock Text="&#xE767;" FontFamily="{StaticResource Icons}" FontSize="19" HorizontalAlignment="Center"/>
-                  <TextBlock Text="{local:T 'Sound of the computer'}" Margin="4,4,4,0" FontFamily="Segoe UI" FontSize="12" TextAlignment="Center" TextWrapping="Wrap"/>
-                </StackPanel>
-              </ToggleButton>
-              <ToggleButton x:Name="MicSource" Style="{StaticResource SourceToggle}" Click="Source_Click" ToolTip="{local:T 'Microphone'}">
-                <StackPanel>
-                  <TextBlock Text="&#xE720;" FontFamily="{StaticResource Icons}" FontSize="19" HorizontalAlignment="Center"/>
-                  <TextBlock Text="{local:T 'Microphone'}" Margin="4,4,4,0" FontFamily="Segoe UI" FontSize="12" TextAlignment="Center" TextWrapping="Wrap"/>
-                </StackPanel>
-              </ToggleButton>
-          </UniformGrid>
-          <Button x:Name="QualityButton" HorizontalAlignment="Stretch" Visibility="Collapsed" Margin="0,10,0,0" Click="Quality_Click"
-                  ToolTip="{local:T 'Recording settings'}" AutomationProperties.Name="{local:T 'Recording settings'}">
-            <StackPanel Orientation="Horizontal" FlowDirection="LeftToRight">
-              <TextBlock Text="&#xE713;" FontFamily="{StaticResource Icons}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-              <TextBlock x:Name="QualityText" VerticalAlignment="Center" FontSize="12"/>
-            </StackPanel>
-          </Button>
-          <TextBlock x:Name="StartText" Style="{StaticResource Small}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,10,0,0" Visibility="Collapsed"/>
-        </StackPanel>
-      </DockPanel>
-    </Border>
+    <!-- Paper -->
     <Grid x:Name="PaperPart" FlowDirection="LeftToRight">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
@@ -602,7 +462,6 @@
         </Border>
       </ScrollViewer>
       <local:BrushPreview x:Name="BrushRing" Grid.Row="1" Grid.Column="1"/>
-    </Grid>
     </Grid>
   </DockPanel>
 </Window>

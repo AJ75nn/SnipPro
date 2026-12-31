@@ -125,7 +125,8 @@
         <Button x:Name="ScrollButton" Style="{StaticResource IconButton}" ToolTip="{local:T 'Scroll down and capture the whole page'}" Click="Scroll_Click">
           <Path Data="M3,1 H15 V17 H3 Z M9,5 V13 M6,10 L9,13 L12,10" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.4"/>
         </Button>
-        <Button x:Name="RecordButton" Style="{StaticResource IconButton}" Content="&#xE714;" ToolTip="{local:T 'Record this area as video'}" Click="Record_Click"/>
+        <Border Style="{StaticResource Divider}"/>
+        <Button x:Name="RecordButton" Style="{StaticResource RecordPill}" Padding="12,0,14,0" ContentTemplate="{StaticResource RecordWord}" Content="{local:T 'Record'}" ToolTip="{local:T 'Record this area as video'}" Click="Record_Click"/>
         <Border Style="{StaticResource Divider}"/>
         <Button Style="{StaticResource IconButton}" Content="&#xE711;" ToolTip="{local:T 'Close', Keys='Esc'}" Click="Close_Click"/>
       </StackPanel>
@@ -154,7 +155,7 @@
         </Border>
         <ComboBox x:Name="StopAfter" Width="96" FlowDirection="LeftToRight" Margin="0,0,6,0"
                   ToolTip="{local:T 'Stop recording after'}" AutomationProperties.Name="{local:T 'Stop recording after'}"/>
-        <Button x:Name="StartButton" Style="{DynamicResource AccentButtonStyle}" Content="{local:T 'Start recording', Keys='Enter'}" Click="Record_Click" Margin="2,0,4,0"/>
+        <Button x:Name="StartButton" Style="{StaticResource RecordPill}" Padding="12,0,14,0" ContentTemplate="{StaticResource RecordWord}" Content="{local:T 'Start recording', Keys='Enter'}" AutomationProperties.Name="{local:T 'Start recording', Keys='Enter'}" Click="Record_Click" Margin="2,0,4,0"/>
         <Button Style="{StaticResource IconButton}" Content="&#xE711;" ToolTip="{local:T 'Close', Keys='Esc'}" Click="Close_Click"/>
         </StackPanel>
       </StackPanel>

@@ -850,8 +850,21 @@ static partial class Tests
         overlay.BeginByKey(new Point(200, 200));
         overlay.Nudge(new Vector(160, 52), size: true);
         Shot((FrameworkElement)overlay.Content, new Size(1280, 720), $"{folder}/loupe-{theme}.png", Brushes.Black);
-        var bar = new RecordingWindow(new Int32Rect(0, 0, 200, 200));
-        Shot((FrameworkElement)bar.Content, new Size(540, 50), $"{folder}/recording-{theme}.png", bar.Background);
+        // Open while it records, paused with a warning, and folded.
+        foreach (var (name, change) in new (string, Action<RecordingWindow>)[]
+        {
+            ("recording", _ => { }), ("recording-held", bar => { Press(bar.PauseButton); Press(bar.PauseButton); bar.PinButton.IsChecked = true; bar.ShowTrouble(true); }), ("recording-folded", bar => bar.Fold(true)),
+            ("recording-up", bar => { bar.Turn(true); bar.ShowTime(new TimeSpan(1, 29, 50)); }),
+        })
+        {
+            var bar = new RecordingWindow(new Int32Rect(0, 0, 200, 200));
+            var view = (FrameworkElement)bar.Content;
+            LayOut(view, new Size(54, 290));
+            bar.ShowStarted();
+            bar.ShowTime(TimeSpan.FromSeconds(42));
+            change(bar);
+            Shot(view, view.DesiredSize, $"{folder}/{name}-{theme}.png", Brushes.DimGray);
+        }
     }
 
     // ---- What else is new in 1.4 --------------------------------------------------------------------------------

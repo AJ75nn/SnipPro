@@ -539,22 +539,18 @@ sealed class InputLog : IDisposable
     }
 }
 
-/// <summary>Small bar with the running time, Pause and Stop, plus a red frame around the recorded area.</summary>
-sealed class RecordingWindow : Window
+/// <summary>
+/// The controls of a recording, plus a red frame around the recorded area.
+/// </summary>
+sealed partial class RecordingWindow : Capsule
 {
     /// <summary>All files of the recording. SnipPro looks after it at the next start, should it not get to the end.</summary>
     readonly string folder = Path.Combine(ImageActions.TempFolder, Guid.NewGuid().ToString("N"));
     readonly RecordClock clock = new();
     readonly Recorder recorder;
     readonly Window frame;
-    readonly TextBlock time = new() { Foreground = Brushes.White, FontSize = 14, Width = 72, VerticalAlignment = VerticalAlignment.Center, Text = "00:00:00" };
-    readonly System.Windows.Shapes.Ellipse light = new() { Width = 10, Height = 10, Fill = Brushes.Red, Margin = new Thickness(0, 0, 10, 0) };
-    readonly Button pause = new() { MinWidth = 72, Margin = new Thickness(8, 0, 0, 0) };
-    readonly TextBlock space = new() { Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Width = 170 };
-    readonly Button snapshot = new() { Content = "\uE722", FontFamily = (FontFamily)Application.Current.FindResource("Icons"), ToolTip = T("Copy snapshot"), Margin = new Thickness(8, 0, 0, 0) };
-    readonly Button stop = new() { Content = T("Cancel"), MinWidth = 72, Margin = new Thickness(8, 0, 0, 0) };
     internal TimeSpan Elapsed => recorder.Elapsed;
-    internal string StorageText => space.Text;
+    internal string StorageText { get; private set; } = "";
     readonly Int32Rect target;
     bool done, polling, started;
 
@@ -565,58 +561,36 @@ sealed class RecordingWindow : Window
 
     public RecordingWindow(Int32Rect area, TimeSpan? limit = null)
     {
+        InitializeComponent();
         this.limit = limit;
         target = area;
 
         var profile = RecordingProfile.Current;
         var file = profile.Codec == VideoCodec.Rgb ? Reel.VideoStem + LosslessWriter.Extension : Reel.VideoName;
         recorder = new Recorder(area, Path.Combine(folder, file), clock, limit, profile);
-        Title = "SnipPro";
-        ThemeMode = ThemeMode.Dark;
-        WindowStyle = WindowStyle.None;
-        ResizeMode = ResizeMode.NoResize;
-        SizeToContent = SizeToContent.WidthAndHeight;
-        Topmost = true;
-        Background = new SolidColorBrush(Color.FromRgb(0x24, 0x24, 0x26));
-        pause.IsEnabled = snapshot.IsEnabled = false;
         recorder.BeforeStart = () => Dispatcher.InvokeAsync(Countdown).Task.Unwrap();
-        snapshot.Click += (_, _) =>
+        SnapshotButton.Click += (_, _) =>
         {
             try
             {
-                if (ImageActions.Copy(Native.GrabScreen(target))) Motion.Run(snapshot, OpacityProperty, 1, 500, from: 0.25);
+                if (ImageActions.Copy(Native.GrabScreen(target))) Motion.Run(SnapshotButton, OpacityProperty, 1, 500, from: 0.25);
             }
             catch (System.ComponentModel.Win32Exception ex) { Message.Show(ex.Message, MessageBoxImage.Warning, this); }
         };
-        stop.SetResourceReference(StyleProperty, "AccentButtonStyle");
-        stop.Click += (_, _) => Stop();
-        pause.Click += (_, _) => Hold(clock.Running);
-        ShowState(running: true);
-        var grip = new Border { Width = 34, Height = 34, Background = Brushes.Transparent, Child = light, ToolTip = T("Collapse") };
-        light.Margin = new Thickness(0);
-        var controls = new StackPanel
-        {
-            Orientation = Orientation.Horizontal, Margin = new Thickness(4, 0, 4, 0), FlowDirection = Lang.Current.Flow, Language = Lang.Current.Script,
-            Children = { time, space, pause, snapshot, stop },
-        };
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Children = { grip, controls } };
-        AllowsTransparency = true;
-        Content = new Border { CornerRadius = new CornerRadius(24), Background = Background, Padding = new Thickness(6), Child = row };
-        Background = Brushes.Transparent;
-        FloatingTools.Track(this, grip, () => controls.Visibility = controls.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible);
-        MouseEnter += (_, _) => controls.Visibility = Visibility.Visible;
+        StopButton.Click += (_, _) => Stop();
+        PauseButton.Click += (_, _) => Hold(clock.Running);
+        Assemble(Shell, Head, Controls, PinButton, "RecordPinned");
         KeyDown += (_, e) => { if (!started && e.Key == Key.Escape) Stop(); };
         // The clock goes on while the computer sleeps, but there is nothing to record then.
         PowerModeChangedEventHandler sleep = (_, e) => { if (e.Mode == PowerModes.Suspend) Dispatcher.Invoke(() => { if (clock.Running) Hold(true); }); };
         SystemEvents.PowerModeChanged += sleep;
         Closed += (_, _) => SystemEvents.PowerModeChanged -= sleep;
-        space.ToolTip = folder;
 
         // The frame lies just outside the area, so it never shows up in the video.
         frame = new Window
         {
             WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, AllowsTransparency = true, Background = null, Topmost = true,
-            ShowInTaskbar = false, ShowActivated = false, Title = "SnipPro", Content = new Border { BorderBrush = Brushes.Red, BorderThickness = new Thickness(2) },
+            ShowInTaskbar = false, ShowActivated = false, Title = "SnipPro", Content = new Border { BorderBrush = Lamp.Fill, BorderThickness = new Thickness(2) },
         };
         frame.SourceInitialized += (_, _) =>
         {
@@ -625,15 +599,23 @@ sealed class RecordingWindow : Window
             Native.Place(frame, new Int32Rect(area.X - edge, area.Y - edge, area.Width + 2 * edge, area.Height + 2 * edge));
         };
 
-        // The bar itself may cover the area; Windows leaves it out of the recording.
-        // FloatingTools.Track sets the display affinity on source initialization.
+        // The controls may cover the area; Windows leaves them out of the recording.
         Loaded += async (_, _) =>
         {
-            PlaceUnder(this, area);
+            PlaceBeside(area);
             frame.Show();
             await Record();
             if (recorder.Notice is { } why) Message.Show(why, MessageBoxImage.Warning);
         };
+    }
+
+    /// <summary>Puts the controls where the drawing tools were while the area was chosen.</summary>
+    void PlaceBeside(Int32Rect area)
+    {
+        var screen = Forms.Screen.FromRectangle(new Gdi.Rectangle(area.X, area.Y, area.Width, area.Height)).WorkingArea;
+        double scale = Native.ScaleAt(area.X + area.Width / 2, area.Y + area.Height / 2);
+        var at = OverlayWindow.PlaceBars(new Rect(area.X, area.Y, area.Width, area.Height), new Rect(screen.X, screen.Y, screen.Width, screen.Height), SizeAt(scale), default, 12 * scale).Tools;
+        PlaceAt(at.TopLeft, scale);
     }
 
     /// <summary>Puts a small window below an area, but always on its monitor.</summary>
@@ -656,8 +638,10 @@ sealed class RecordingWindow : Window
 
     void ShowState(bool running)
     {
-        pause.Content = T(running ? "Pause" : "Go on");
-        light.Opacity = running ? 1 : 0.3;
+        PauseButton.Content = running ? "\uE769" : "\uE768";
+        PauseButton.ToolTip = T(running ? "Pause" : "Go on");
+        Lamp.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
+        Held.Visibility = running ? Visibility.Collapsed : Visibility.Visible;
     }
 
     public void Stop()
@@ -726,25 +710,54 @@ sealed class RecordingWindow : Window
             _ => $"{written / 1e6:N2} MB"
         };
         string available = free is ulong room ? $"{room / 1e9:N2} GB" : "—";
-        space.Text = T("Staged: {0}", size) + "\n" + T("Free: {0}", available);
-        if (recorder.Camera?.Unavailable == true) space.Text += "\n" + T("Webcam unavailable");
-        space.Foreground = free < RecordingStorage.Low ? Brushes.Orange : Brushes.White;
+        bool blind = recorder.Camera?.Unavailable == true;
+        StorageText = T("Staged: {0}", size) + "\n" + T("Free: {0}", available) + (blind ? "\n" + T("Webcam unavailable") : "");
+        ShowTrouble(blind || free < RecordingStorage.Low);
         // A full disk would cost the whole recording, because its end could not be written.
         if (free < RecordingStorage.Least) recorder.Stop(T("The disk is almost full, so the recording was stopped."));
+    }
+
+    /// <summary>The countdown is over: there is something to pause and to stop.</summary>
+    internal void ShowStarted()
+    {
+        started = PauseButton.IsEnabled = SnapshotButton.IsEnabled = true;
+        StopButton.Content = "\uEE95";
+        StopButton.ToolTip = T("Stop");
+        Relax();
+    }
+
+    // Before it began, and during a pause, the user is about to press something here.
+    protected override bool Needed => !clock.Running;
+    protected override string Summary => $"{Time.Text}\n{StorageText}";
+
+    /// <summary>The details are in the tooltips. The sign is also there while only the circle shows.</summary>
+    internal void ShowTrouble(bool on)
+    {
+        Time.ToolTip = $"{StorageText}\n{folder}";
+        Time.Foreground = on ? Brushes.Orange : Brushes.White;
+        Trouble.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    internal void ShowTime(TimeSpan elapsed)
+    {
+        var shown = limit is TimeSpan end ? end - elapsed : elapsed;
+        if (shown < TimeSpan.Zero) shown = TimeSpan.Zero;
+        string text = shown.ToString(shown.TotalHours < 1 ? @"m\:ss" : @"h\:mm\:ss");
+        // Once a second is enough. Every change has the whole window drawn again beside the recording.
+        if (text == Time.Text) return;
+        Time.Text = text;
+        double part = limit is TimeSpan whole ? shown / whole : shown.TotalSeconds % 60 / 60;
+        // The dashes are measured in widths of the line.
+        double round = Math.PI * (Ring.ActualWidth / Ring.StrokeThickness - 1);
+        Ring.StrokeDashArray = [part * round, 1000];
     }
 
     async Task Record()
     {
         var timer = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Normal, (_, _) =>
         {
-            if (!started && clock.Running)
-            {
-                started = pause.IsEnabled = snapshot.IsEnabled = true;
-                stop.Content = T("Stop");
-            }
-            var elapsed = recorder.Elapsed;
-            var display = limit is TimeSpan end ? end - elapsed : elapsed;
-            time.Text = (display < TimeSpan.Zero ? TimeSpan.Zero : display).ToString(@"hh\:mm\:ss");
+            if (!started && clock.Running) ShowStarted();
+            ShowTime(recorder.Elapsed);
         }, Dispatcher);
         var storage = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => PollStorage(), Dispatcher);
         var sounds = new List<(SoundTrack Track, SoundCapture Capture)>();

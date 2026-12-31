@@ -27,7 +27,7 @@ static class Native
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(IntPtr hwnd, uint affinity);
-    [DllImport("user32.dll")] static extern bool GetWindowDisplayAffinity(IntPtr hwnd, out uint affinity);
+    [DllImport("user32.dll")] internal static extern bool GetWindowDisplayAffinity(IntPtr hwnd, out uint affinity);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
     [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr hwnd, int index);
@@ -130,6 +130,15 @@ static class Native
         Marshal.WriteInt32(l, maxTrackSize, short.MaxValue);
         Marshal.WriteInt32(l, maxTrackSize + 4, short.MaxValue);
         // Not marked as handled, because WPF has to read the limits too.
+        return 0;
+    }
+
+    /// <summary>For the messages of a window that is narrower than Windows wants windows to be (136 pixels).</summary>
+    public static nint AllowNarrow(nint window, int message, nint w, nint l, ref bool handled)
+    {
+        const int getMinMaxInfo = 0x24, minTrackSize = 24;
+        if (message == getMinMaxInfo) Marshal.WriteInt32(l, minTrackSize, 1);
+        // As above, WPF has to read it too.
         return 0;
     }
 

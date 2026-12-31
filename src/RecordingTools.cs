@@ -137,64 +137,50 @@ static class FloatingTools
         if (x != box.X || y != box.Y) Native.Place(window, new Int32Rect(x, y, box.Width, box.Height));
     }
 
-    public static void Track(Window window, FrameworkElement grip, Action? click = null)
+    /// <param name="settle">Brings the window back into view after a move, in place of <see cref="Constrain"/>.</param>
+    /// <param name="held">Whether it can't be dragged now.</param>
+    public static void Track(Window window, FrameworkElement grip, Action? click = null, Action? settle = null, Func<bool>? held = null)
     {
         Point? down = null;
+        settle ??= () => Constrain(window);
         grip.Cursor = Cursors.SizeAll;
-        grip.MouseLeftButtonDown += (_, e) => { down = e.GetPosition(grip); grip.CaptureMouse(); e.Handled = true; };
+        // The previews, because a button keeps the events themselves.
+        grip.PreviewMouseLeftButtonDown += (_, e) => { down = e.GetPosition(grip); grip.CaptureMouse(); e.Handled = true; };
         grip.LostMouseCapture += (_, _) => down = null;
-        grip.MouseMove += (_, e) =>
+        grip.PreviewMouseMove += (_, e) =>
         {
             if (down is not Point start || e.LeftButton != MouseButtonState.Pressed) return;
             var by = e.GetPosition(grip) - start;
             if (Math.Abs(by.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(by.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+            // From here on it is no click any more, also when nothing can be dragged.
             grip.ReleaseMouseCapture();
+            if (held?.Invoke() == true) return;
+            var (mouse, box) = (Forms.Cursor.Position, Native.Bounds(window));
             window.DragMove();
-            Constrain(window);
+            var now = Native.Bounds(window);
+            var meant = box with { X = box.X + Forms.Cursor.Position.X - mouse.X, Y = box.Y + Forms.Cursor.Position.Y - mouse.Y };
+            // Windows pushes a window down whose top is out of view, even if nothing shows there.
+            if (now == meant with { Y = now.Y } && now.Y > meant.Y) Native.Place(window, meant);
+            settle();
         };
-        grip.MouseLeftButtonUp += (_, e) =>
+        grip.PreviewMouseLeftButtonUp += (_, e) =>
         {
             bool tap = down.HasValue;
             grip.ReleaseMouseCapture();
             if (tap) click?.Invoke();
             e.Handled = true;
         };
-        window.DpiChanged += (_, _) => window.Dispatcher.BeginInvoke(() => Constrain(window));
-        window.SizeChanged += (_, _) => window.Dispatcher.BeginInvoke(() => Constrain(window));
+        window.DpiChanged += (_, _) => window.Dispatcher.BeginInvoke(settle);
+        window.SizeChanged += (_, _) => window.Dispatcher.BeginInvoke(settle);
         window.SourceInitialized += (_, _) =>
         {
             var handle = new WindowInteropHelper(window).Handle;
             Native.SetWindowDisplayAffinity(handle, Native.ExcludeFromCapture);
             HwndSource.FromHwnd(handle)?.AddHook((nint hwnd, int msg, nint w, nint l, ref bool handled) =>
             {
-                if (msg == 0x007E) window.Dispatcher.BeginInvoke(() => Constrain(window)); // WM_DISPLAYCHANGE
+                if (msg == 0x007E) window.Dispatcher.BeginInvoke(settle); // WM_DISPLAYCHANGE
                 return 0;
             });
         };
-    }
-}
-
-sealed class Launcher : Window
-{
-    public Launcher(Action expand)
-    {
-        Title = "SnipPro";
-        Width = Height = 54;
-        WindowStyle = WindowStyle.None;
-        ResizeMode = ResizeMode.NoResize;
-        Background = Brushes.Transparent;
-        AllowsTransparency = Topmost = true;
-        ShowInTaskbar = false;
-        var grip = new Border
-        {
-            CornerRadius = new CornerRadius(27), Background = new SolidColorBrush(Color.FromRgb(38, 45, 78)),
-            BorderBrush = Brushes.White, BorderThickness = new Thickness(2), ToolTip = "SnipPro",
-            Child = new Image { Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/SnipPro;component/app.ico")), Width = 34 }
-        };
-        Content = grip;
-        FloatingTools.Track(this, grip, expand);
-        KeyDown += (_, e) => { if (e.Key is Key.Enter or Key.Space) expand(); };
-        System.Windows.Automation.AutomationProperties.SetName(this, "SnipPro, " + T("Start screen"));
-        Loaded += (_, _) => FloatingTools.Constrain(this);
     }
 }

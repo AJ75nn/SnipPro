@@ -58,7 +58,7 @@ static partial class Tests
             ("undo", UndoRedo), ("picture", WholePicture), ("turning", Turning), ("layers", Layers), ("filling", Filling), ("canvas", CanvasPieces), ("elements", Elements),
             ("together", Together), ("groups", Groups), ("order", Order), ("snapping", Snapping), ("guides", Guides), ("panel", Panel), ("start screen", StartScreen), ("snip bar", SnipBar), ("last area", LastArea), ("angles", Angles), ("breaks", LineBreaks), ("areas", Areas), ("edges", CanvasEdges), ("pasting", Pasting), ("instant", Instant), ("handling", Handling), ("numbers", Numbers), ("collage", Collage), ("files", Files), ("projects", Projects), ("overlay", Overlay), ("overlay drawings", OverlayDrawings), ("pieces", Pieces), ("cards", Cards), ("card time", CardTime), ("handed out", HandedOut), ("settings", Settings), ("pins", Pins), ("redact", Redact),
             ("films", Films), ("film document", FilmDocument), ("timeline", TimelineMouse), ("compression", Compression), ("x264", X264Workflow), ("lossless", Lossless), ("video files", VideoFiles), ("video lengths", VideoLengths), ("sound tracks", SoundTracks), ("video projects", VideoProjects), ("recovery", Recovering), ("noted keys", NotedKeys), ("video window", VideoWindow), ("past snips", Past), ("links", Links), ("exact", Exact),
-            ("stitching", Stitching), ("ocr", Ocr), ("recording", Recording), ("screen source", ScreenSource), ("print key", PrintKey), ("shortcut", ChosenKeys), ("messages", Messages), ("colors", PickedColors), ("tray", Tray), ("translations", Translations), ("store package", StorePackage), ("every text", EveryText), ("languages", Languages), ("fonts", ReadableFonts), ("right to left", RightToLeft),
+            ("stitching", Stitching), ("ocr", Ocr), ("recording", Recording), ("recording controls", RecordingControls), ("screen source", ScreenSource), ("print key", PrintKey), ("shortcut", ChosenKeys), ("messages", Messages), ("colors", PickedColors), ("tray", Tray), ("translations", Translations), ("store package", StorePackage), ("every text", EveryText), ("languages", Languages), ("fonts", ReadableFonts), ("right to left", RightToLeft),
         })
             try { if (only == null || only.Contains(name)) test(); }
             catch (Exception e) { failures++; Console.WriteLine($"FAILED: {name}: {e.GetType().Name} {e.Message}\n{string.Join("\n", (e.StackTrace ?? "").Split('\n').Where(l => l.Contains("SnipPro")))}"); }
@@ -1168,26 +1168,30 @@ static partial class Tests
     /// <summary>The start screen shows only what starts a snip, until Edit Mode brings up the rest.</summary>
     static void StartScreen()
     {
-        var start = new EditorWindow(small: true);
-        string Shown() => string.Join(" ", new[] { "PhotoButton", "ModeButton", "DelayButton", "EditButton", "StartText", "AddButton", "EditCommands", "StatusPart", "ToolsPart", "SidePart", "PaperPart" }
-            .Where(name => ((UIElement)start.FindName(name)).Visibility == Visibility.Visible));
-        Same(Shown(), "PhotoButton ModeButton DelayButton EditButton StartText", "the start screen");
-        Same((start.Title, start.IsUntouched, start.ResizeMode), ("SnipPro", true, ResizeMode.CanMinimize), "it has no picture to name");
-        Check(((TextBlock)start.FindName("StartText")).Text != "", "it says how to snip");
-        double compact = start.Width;
-        for (int n = 0; n < 3; n++)
-        {
-            Press(start.VideoButton);
-            Check(start.ActionLabel.Text == "Record" && start.VideoButton.IsChecked == true && start.Sources.Visibility == Visibility.Visible && start.Width > compact, "video mode exposes sources without starting");
-            Press(start.PhotoButton);
-            Check(start.ActionLabel.Text == "Capture" && start.PhotoButton.IsChecked == true && start.Sources.Visibility == Visibility.Collapsed && start.Width == compact, "compact capture mode");
-        }
-        Press((ButtonBase)start.FindName("EditButton"));
-        const string whole = "PhotoButton ModeButton DelayButton AddButton EditCommands StatusPart ToolsPart SidePart PaperPart";
-        Same(Shown(), whole, "Edit Mode brings up the rest");
-        Same((start.Title, start.MinWidth, start.ResizeMode), ("Untitled - SnipPro", new EditorWindow().MinWidth, ResizeMode.CanResize), "it is the editor now");
-        start = new EditorWindow();
-        Same(Shown(), whole, "an editor has it all from the beginning");
+        var start = new StartWindow();
+        var view = (FrameworkElement)start.Content;
+        LayOut(view, new Size(54, 420));
+        Same((view.DesiredSize.Width, view.DesiredSize.Height <= 516), (54.0, true), $"it fits on a small display at 200%: {view.DesiredSize}");
+        Check(start.ModeIcon.Text != "", "it shows what will be snipped");
+        MenuItem Item(Button button, string tag) => button.ContextMenu.Items.OfType<MenuItem>().First(i => (string)i.Tag == tag);
+        Press(Item(start.ModeButton, "Window"));
+        Press(Item(start.DelayButton, "5"));
+        Same((start.DelayText.Text, start.NoDelay.Visibility), ("5 s", Visibility.Collapsed), "and after how long");
+        var editor = new EditorWindow();
+        Same((editor.ModeIcon.Text, editor.DelayText.Text), (start.ModeIcon.Text, "5 s"), "an editor begins with the same choice");
+        Press(Item(editor.ModeButton, "Rectangle"));
+        Press(Item(editor.DelayButton, "0"));
+        Same((new StartWindow().ModeIcon.Text, new StartWindow().NoDelay.Visibility), (editor.ModeIcon.Text, Visibility.Visible), "and the other way round");
+        Press(start.Head);
+        Same((start.Folded, start.Controls.Visibility), (true, Visibility.Hidden), "it folds into the circle");
+        start.Fold(false);
+        // The pin of each bar is its own.
+        start.PinButton.IsChecked = true;
+        Press(start.PinButton);
+        Same((new StartWindow().Pinned, new RecordingWindow(new Int32Rect(0, 0, 200, 200)).Pinned), (true, false), "the pin is remembered");
+        start.PinButton.IsChecked = false;
+        Press(start.PinButton);
+        Same((editor.Title, editor.ResizeMode), ("Untitled - SnipPro", ResizeMode.CanResize), "an editor is only an editor");
     }
 
     /// <summary>The New button with its choices, and the overlay for videos.</summary>
@@ -1830,8 +1834,8 @@ static partial class Tests
         var colors = new ColorPicker(Colors.Teal);
         LayOut((FrameworkElement)colors.Content, new Size(340, 420));
         var tray = new Window { Content = new Grid { ContextMenu = App.MakeTrayMenu(true) } };
-        var start = new EditorWindow(small: true);
-        LayOut((FrameworkElement)start.Content, new Size(start.Width - 16, start.Height - 39));
+        var start = new StartWindow();
+        LayOut((FrameworkElement)start.Content, new Size(54, 420));
         var film = FilmEditor(FullReel());
         // With the longest of its notes.
         var save = new ExportDialog(new PaintDocument(FullReel().First, new Film(100, ClipWidth, ClipHeight, [], [])), FullReel());
@@ -1845,7 +1849,9 @@ static partial class Tests
         var record = new OverlayWindow(Imaging.Render(1152, 648, _ => { }), new Int32Rect(0, 0, 1152, 648), [], SnipMode.Rectangle, record: true);
         record.Select(new Rect(200, 60, 500, 420));
         LayOut((FrameworkElement)record.Content, new Size(1152, 648));
-        return (editor, overlay, [dialog, keys, cards, settings, pin, message, colors, tray, Snipping(Tool.Redact), start, film, save, past, record]);
+        var controls = new RecordingWindow(new Int32Rect(0, 0, 200, 200));
+        LayOut((FrameworkElement)controls.Content, new Size(54, 290));
+        return (editor, overlay, [dialog, keys, cards, settings, pin, message, colors, tray, Snipping(Tool.Redact), start, film, save, past, record, controls]);
     }
 
     /// <summary>With a made-up language that puts brackets around all it knows, any text without brackets was forgotten.</summary>
@@ -1907,11 +1913,6 @@ static partial class Tests
                 LayOut((FrameworkElement)settings.Content, new Size(settings.Width - 16, settings.Height - 39));
                 Check(settings.SaveButton.ActualWidth >= 100 && settings.CancelButton.ActualWidth >= 100, $"{code} settings tab {tab} actions visible");
             }
-            var launcher = dialogs.OfType<EditorWindow>().First(w => w.IsStart);
-            Press(launcher.VideoButton);
-            LayOut((FrameworkElement)launcher.Content, new Size(launcher.Width - 16, launcher.Height - 39));
-            Check(launcher.Sources.ActualWidth > 300 && launcher.Primary.ActualWidth == 112, $"{code} video mode fits");
-            Press(launcher.PhotoButton);
             // The longest hints of the status bar, in a window of the usual size.
             LayOut((FrameworkElement)editor.Content, new Size(editor.Width - 16, editor.Height - 39));
             var hint = (TextBlock)editor.FindName("HintStatus");
@@ -2655,12 +2656,15 @@ static partial class Tests
         }
         Shot((FrameworkElement)editor.Content, new Size(1280, 820), $"{folder}/editor-{theme}.png", (Brush)editor.FindResource("SolidBackgroundFillColorBaseBrush"));
 
-        var start = new EditorWindow(small: true);
-        Shot((FrameworkElement)start.Content, new Size(start.Width - 16, start.Height - 39), $"{folder}/start-{theme}.png", (Brush)start.FindResource("SolidBackgroundFillColorBaseBrush"));
-
-        Press(start.VideoButton);
-        Shot((FrameworkElement)start.Content, new Size(start.Width - 16, start.Height - 39), $"{folder}/video-start-{theme}.png", (Brush)start.FindResource("SolidBackgroundFillColorBaseBrush"));
-        Press(start.PhotoButton);
+        foreach (var (name, change) in new (string, Action<StartWindow>)[] { ("start", _ => { }), ("start-folded", bar => bar.Fold(true)), ("start-up", bar => bar.Turn(true)) })
+        {
+            var bar = new StartWindow();
+            var view = (FrameworkElement)bar.Content;
+            view.Measure(new Size(54, double.PositiveInfinity));
+            LayOut(view, view.DesiredSize);
+            change(bar);
+            Shot(view, view.DesiredSize, $"{folder}/{name}-{theme}.png", Brushes.DimGray);
+        }
         var words = PaintDocument.Blank(520, 200);
         foreach (var (cover, i) in Enum.GetValues<Cover>().Select((c, i) => (c, i)))
         {

@@ -29,7 +29,7 @@ public partial class App : Application
     Forms.NotifyIcon? tray;
     HwndSource? front;
     OverlayWindow? overlay;
-    Launcher? launcher;
+    StartWindow? start;
     KeyCatcher? keys;
     CardWindow? cards;
     bool busy;
@@ -116,8 +116,7 @@ public partial class App : Application
         foreach (string file in files)
         {
             if (Windows.OfType<EditorWindow>().FirstOrDefault(w => string.Equals(w.FilePath, file, StringComparison.OrdinalIgnoreCase)) is { } open) { BringUp(open); continue; }
-            var editor = Windows.OfType<EditorWindow>().FirstOrDefault(w => w.IsUntouched) ?? new EditorWindow();
-            editor.ShowEditor();
+            var editor = Windows.OfType<EditorWindow>().FirstOrDefault(w => w.IsUntouched) ?? NewEditor();
             BringUp(editor);
             await editor.OpenFile(file);
         }
@@ -126,10 +125,8 @@ public partial class App : Application
     /// <summary>Opens a video in an unused editor window or a new one.</summary>
     internal EditorWindow OpenVideo(Reel reel, PaintDocument? film = null)
     {
-        var editor = Windows.OfType<EditorWindow>().FirstOrDefault(w => w.IsUntouched) ?? new EditorWindow();
+        var editor = Windows.OfType<EditorWindow>().FirstOrDefault(w => w.IsUntouched) ?? NewEditor();
         if (editor.WindowState == WindowState.Minimized) editor.WindowState = WindowState.Normal;
-        launcher?.Close();
-        editor.ShowEditor();
         editor.Load(reel, film);
         BringUp(editor);
         return editor;
@@ -210,18 +207,16 @@ public partial class App : Application
     }
 
     /// <summary>Opens the settings, over an editor or in the middle of the screen. Keep an open draft.</summary>
-    internal void ShowSettings(Window? owner = null, bool recording = false)
+    internal void ShowSettings(Window? owner = null)
     {
         if (Windows.OfType<SettingsWindow>().FirstOrDefault() is { } open)
         {
-            if (recording) open.ShowRecording();
             open.Show();
             open.WindowState = WindowState.Normal;
             open.Activate();
             return;
         }
         var settings = new SettingsWindow { Owner = owner, ShowInTaskbar = owner == null, WindowStartupLocation = owner == null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner };
-        if (recording) settings.ShowRecording();
         settings.Show();
         settings.Activate();
     }
@@ -413,31 +408,25 @@ public partial class App : Application
         base.OnExit(e);
     }
 
-    /// <summary>Brings up the window that is open, or else the small start screen.</summary>
+    /// <summary>Opens the start screen, or unfolds it.</summary>
     void ShowStart()
     {
-        // It opens where the icon was dragged to.
-        Int32Rect? icon = launcher is { IsVisible: true } ? Native.Bounds(launcher) : null;
-        launcher?.Close();
-        var start = Windows.OfType<EditorWindow>().FirstOrDefault(w => w.IsStart) ?? new EditorWindow(small: true);
-        BringUp(start);
-        if (icon is { } at) Native.Place(start, Native.Bounds(start) with { X = at.X, Y = at.Y });
-        FloatingTools.Constrain(start);
+        if (start == null)
+        {
+            start = new StartWindow();
+            start.Closed += (_, _) => start = null;
+        }
+        start.Show();
+        start.Fold(false);
+        start.Activate();
     }
 
-    internal void Collapse(EditorWindow start)
+    /// <summary>An editor on the monitor where the start screen is.</summary>
+    EditorWindow NewEditor()
     {
-        var box = Native.Bounds(start);
-        if (launcher == null)
-        {
-            launcher = new Launcher(ShowStart);
-            launcher.Closed += (_, _) => launcher = null;
-        }
-        launcher.Show();
-        int side = (int)(54 * Native.ScaleAt(box.X, box.Y));
-        Native.Place(launcher, new Int32Rect(box.X, box.Y, side, side));
-        FloatingTools.Constrain(launcher);
-        start.Hide();
+        var editor = new EditorWindow();
+        if (start != null) editor.OpenOn(Forms.Screen.FromHandle(new WindowInteropHelper(start).Handle));
+        return editor;
     }
 
     /// <summary>Shows a picture, or a blank canvas, in an unused editor window or a new one. Work in progress is never replaced.</summary>
@@ -445,18 +434,18 @@ public partial class App : Application
     {
         var editors = Windows.OfType<EditorWindow>().ToList();
         var editor = picture == null ? editors.LastOrDefault() : editors.FirstOrDefault(w => w.IsUntouched);
-        editor ??= new EditorWindow();
+        editor ??= NewEditor();
         // A minimized window has no size that a picture could be fitted into.
         if (editor.WindowState == WindowState.Minimized) editor.WindowState = WindowState.Normal;
-        launcher?.Close();
-        editor.ShowEditor();
         if (picture != null) editor.Load(picture);
         BringUp(editor);
         return editor;
     }
 
-    static void BringUp(EditorWindow editor)
+    void BringUp(EditorWindow editor)
     {
+        // The editor can do the same, so only a pinned one stays.
+        if (start is { Pinned: false }) start.Close();
         editor.Show();
         if (editor.WindowState == WindowState.Minimized) editor.WindowState = WindowState.Normal;
         editor.Activate();
@@ -514,6 +503,12 @@ public partial class App : Application
                 foreach (var w in hidden) w.Hide();
                 // Give the desktop time to finish the closing animation, or the window is still in the shot.
                 await Task.Delay(250);
+            }
+            // Windows leaves it out of the picture. But it would be in the way of the overlay, a scrolling page and the controls of a recording.
+            if (start is { IsVisible: true })
+            {
+                start.Hide();
+                hidden.Add(start);
             }
             var desktop = Native.VirtualScreen;
             // First of all, because it may move while the screen is grabbed.
