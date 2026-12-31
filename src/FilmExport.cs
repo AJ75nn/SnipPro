@@ -9,11 +9,62 @@ namespace SnipPro;
 
 /// <summary>How a video is saved.</summary>
 /// <param name="Scale">1 keeps the size of the picture.</param>
-sealed record ExportChoice(bool Gif, double Scale, int Fps)
+/// <param name="MaxBytes">The file must not get larger than this, or 0 when that does not matter.</param>
+/// <param name="Quality">For the encoder of the processor, see <see cref="Mf.Tuning"/>. 0 follows the bitrate.</param>
+/// <param name="MayShrink">The picture may get smaller than <paramref name="Scale"/> to stay below <paramref name="MaxBytes"/>.</param>
+sealed record ExportChoice(bool Gif, double Scale, int Fps, int TargetMbps = 0, int TargetKbps = 0, int SoundKbps = VideoWriter.SoundRate, long MaxBytes = 0, bool MayShrink = false, int Quality = 0)
 {
     public static readonly ExportChoice Whole = new(false, 1, 30);
     /// <summary>A GIF has no sound and hardly any compression, so a long one would be larger than anyone wants.</summary>
     public const double LongestGif = 60;
+
+    /// <param name="reel">The video itself. One that was opened gets no more than it needs for the quality it has.</param>
+    public int Bitrate(PaintDocument doc, Reel? reel = null)
+    {
+        if (TargetKbps > 0) return checked(TargetKbps * 1000);
+        if (TargetMbps > 0) return TargetMbps * 1_000_000;
+        var (width, height) = SizeOf(doc);
+        if (doc.Film?.Recording is { Kbps: >= 64 and <= 40000 } recording)
+            return (int)Math.Clamp(recording.Kbps * 1000 * (recording.Codec is VideoCodec.Hevc or VideoCodec.Av1 ? MoreForH264 : 1) * Scale * Scale, 64_000, 40_000_000);
+        double wanted = (double)width * height * Fps * 0.15;
+        if (reel is { Own: false }) wanted = Math.Min(wanted, reel.Bitrate * MoreForH264 * Scale * Scale);
+        return (int)Math.Clamp(wanted, 1_000_000, 40_000_000);
+    }
+
+    /// <summary>How much more H.264 needs for the same picture than the newer kinds of video.</summary>
+    const double MoreForH264 = 1.6;
+
+    /// <summary>What to try next when the file became too large, or null when nothing is left to give up.</summary>
+    /// <param name="size">Of the file in bytes.</param>
+    /// <param name="hardware">The graphics card encoded it.</param>
+    /// <param name="seconds">How long it plays.</param>
+    internal ExportChoice? Smaller(PaintDocument doc, long size, bool sound, bool hardware, double seconds)
+    {
+        double other = sound ? SoundKbps * 125 * seconds : 0;
+        double got = (size - other) * 8 / 1000 / seconds, part = Math.Max(0.01, (MaxBytes - other) / (size - other));
+        // Text is mostly edges, so its size falls more slowly than the number of pixels.
+        const double area = 0.65;
+        if (!hardware)
+        {
+            // Measured: the size halves with about 28 steps less. Below the lowest one here, a smaller picture looks better.
+            const int lowest = 15, half = 28;
+            var (width, height) = SizeOf(doc);
+            int now = Quality > 0 ? Quality : Mf.QualityFor(TargetKbps * 1000, width, height, Fps), next = Math.Clamp((int)(now + half * Math.Log2(part) - 2), lowest, 100);
+            double rest = part * Math.Pow(2, (now - next) / (double)half);
+            if (next == lowest && rest < 1 && MayShrink && Math.Min(doc.Width, doc.Height) * Scale * Math.Pow(rest, area) * 0.95 is var side && side >= Recorder.MinSide)
+                return this with { Quality = next, Scale = side / Math.Min(doc.Width, doc.Height) };
+            return next < now ? this with { Quality = next } : null;
+        }
+        // Encoders have a worst quality, and at that one a lower bitrate changes nothing. Fewer pixels do.
+        if (got > TargetKbps * 1.25 || TargetKbps <= CompressionBudget.MinRate)
+        {
+            double scale = Scale * Math.Clamp(Math.Pow(part, area) * 0.95, 0.3, 0.95);
+            if (MayShrink && Math.Min(doc.Width, doc.Height) * scale >= Recorder.MinSide) return this with { Scale = scale };
+            if (TargetKbps <= CompressionBudget.MinRate) return null;
+        }
+        // Close to its worst quality the encoder hardly reacts any more, so a few pixels go too.
+        return this with { TargetKbps = Math.Max(CompressionBudget.MinRate, (int)(TargetKbps * part * 0.95)), Scale = MayShrink ? Scale * 0.95 : Scale };
+    }
 
     /// <summary>The size of the finished video. Encoders only take even sides.</summary>
     public (int Width, int Height) SizeOf(PaintDocument doc)
@@ -28,30 +79,129 @@ static class FilmExport
 {
     /// <summary>Saves the video. The file only appears once it is complete.</summary>
     /// <param name="done">Is told how much is done, from 0 to 1.</param>
+    /// <param name="again">Is told the number of each further try that <see cref="ExportChoice.MaxBytes"/> needs.</param>
     /// <exception cref="OperationCanceledException">The user has changed their mind.</exception>
-    public static void Save(PaintDocument doc, Reel reel, string path, ExportChoice choice, Action<double>? done = null, CancellationToken stop = default)
+    public static void Save(PaintDocument doc, Reel reel, string path, ExportChoice choice, Action<double>? done = null, CancellationToken stop = default, double? previewSeconds = null, bool overwrite = true, Action<int>? again = null)
     {
         doc = doc.Snapshot();
         string fresh = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, $"SnipPro {Path.GetRandomFileName()}{Path.GetExtension(path)}");
         try
         {
             if (choice.Gif) SaveGif(doc, reel, fresh, choice, done, stop);
-            else if (choice == ExportChoice.Whole && IsUnchanged(doc, reel)) SaveAsRecorded(doc.Film!, reel, fresh);
-            else SaveVideo(doc, reel, fresh, choice, done, stop);
-            File.Move(fresh, path, overwrite: true);
+            else if (previewSeconds == null && UsesX264(doc, choice))
+                SaveX264(doc, reel, fresh, choice, done, stop);
+            else if (previewSeconds == null && CanReuse(doc, reel, choice)) SaveAsRecorded(doc.Film!, reel, fresh);
+            else if (previewSeconds != null || !Repack(doc, reel, fresh, choice, stop))
+            {
+                double whole = doc.Film!.Duration, seconds = Math.Min(whole, previewSeconds ?? whole);
+                // A sample has to look like the whole will. It gets a little more than its share, because the first picture takes far more than those after it.
+                if (seconds < whole) choice = choice with { MaxBytes = (long)(choice.MaxBytes * (seconds + 0.5) / (whole + 0.5)) };
+                bool hardware = Draw(doc, reel, fresh, choice, done, stop, previewSeconds);
+                // Encoders only aim at a bitrate and can miss it by far.
+                for (int pass = 2; pass <= 5 && choice.MaxBytes > 0 && new FileInfo(fresh).Length is var size && size > choice.MaxBytes; pass++)
+                {
+                    if (choice.Smaller(doc, size, reel.HasSound, hardware, seconds) is not { } next) break;
+                    choice = next;
+                    again?.Invoke(pass);
+                    File.Delete(fresh);
+                    hardware = Draw(doc, reel, fresh, choice, done, stop, previewSeconds);
+                }
+            }
+            stop.ThrowIfCancellationRequested();
+            File.Move(fresh, path, overwrite);
         }
         finally { File.Delete(fresh); }
     }
 
     /// <summary>Whether the frames can be taken over as they were recorded. The sound may still have another volume.</summary>
+    internal static bool CanReuse(PaintDocument doc, Reel reel, ExportChoice choice)
+    {
+        int fps = doc.Film?.Recording?.Fps ?? 30;
+        return choice == new ExportChoice(false, 1, fps) && IsUnchanged(doc, reel);
+    }
+
     static bool IsUnchanged(PaintDocument doc, Reel reel)
     {
-        var film = doc.Film!;
         if (!Path.GetExtension(reel.Path).Equals(".mp4", StringComparison.OrdinalIgnoreCase)) return false;
         // The sound of an opened file only stays as it is when the whole file does.
-        if (!reel.Own && film.Sound != 1) return false;
+        return (reel.Own || doc.Film!.Sound == 1) && HasSamePictures(doc, reel);
+    }
+
+    static bool HasSamePictures(PaintDocument doc, Reel reel)
+    {
+        var film = doc.Film!;
         return film.Parts is [{ Speed: 1, Volume: 1, From: 0 } only] && only.To == film.Length && film.View == new Int32Rect(0, 0, reel.Width, reel.Height)
             && doc.Layers.All(l => l.Paper && l is { Visible: true, Opacity: 1 }) && !(film.ShowClicks && film.Clicks.Length > 0) && !(film.ShowKeys && film.Keys.Length > 0);
+    }
+
+    internal static bool UsesX264(PaintDocument doc, ExportChoice choice) =>
+        X264.Available && !choice.Gif && choice.TargetMbps == 0 && choice.TargetKbps == 0
+        && doc.Film?.Recording is { Codec: VideoCodec.X264 } p && X264.Valid(p.Crf, p.Preset, p.KeyInterval);
+
+    static void SaveX264(PaintDocument doc, Reel reel, string path, ExportChoice choice, Action<double>? done, CancellationToken stop)
+    {
+        var film = doc.Film!;
+        bool reuse = CanReuse(doc, reel, choice);
+        if (reuse && (!reel.Own || !reel.HasSound)) { File.Copy(reel.Path, path); return; }
+        var (width, height) = choice.SizeOf(doc);
+        var plan = film.Recording!.Value with { Width = width, Height = height, Fps = choice.Fps };
+        // A new path avoids touching the source even when audio muxing is cancelled.
+        string video = reuse ? reel.Path : reel.HasSound ? path + ".video.mp4" : path;
+        try
+        {
+            if (!reuse)
+            {
+                int frames = Math.Max(1, (int)Math.Round(film.Duration * choice.Fps));
+                using var writer = X264.Video(video, plan, stop);
+                foreach (var (pixels, at) in Frames(doc, reel, width, height, frames, choice.Fps, stop))
+                {
+                    writer.Write(pixels);
+                    done?.Invoke((at + 1.0) / frames * (reel.HasSound ? .9 : 1));
+                }
+                writer.Finish();
+            }
+            if (reel.HasSound)
+                X264.AddSound(video, path, new SoundFlow(reel, film, 0), (long)Math.Round(film.Duration * SoundTrack.Rate), stop);
+            done?.Invoke(1);
+        }
+        finally { if (!reuse && reel.HasSound) File.Delete(video); }
+    }
+
+    /// <summary>
+    /// Puts the pictures of an opened file into an MP4 as they are, such as those of an MKV, and only makes the sound anew. That takes seconds and costs no quality.
+    /// False when it has to be encoded after all.
+    /// </summary>
+    static bool Repack(PaintDocument doc, Reel reel, string path, ExportChoice choice, CancellationToken stop)
+    {
+        if (reel.Own || choice != ExportChoice.Whole || !Path.GetExtension(path).Equals(".mp4", StringComparison.OrdinalIgnoreCase) || !HasSamePictures(doc, reel)) return false;
+        try
+        {
+            if (!VideoWriter.CanTakeOver(reel.Path)) return false;
+            VideoWriter.AddSound(reel.Path, path, reel.HasSound ? (long)(doc.Film!.Length * SoundTrack.Rate) : 0, (at, block) => { stop.ThrowIfCancellationRequested(); reel.Mix(doc.Film!, at, block); });
+            // Not every file keeps to the rules, and missing pictures would be noticed too late.
+            if (VideoWriter.CountFrames(path) != VideoWriter.CountFrames(reel.Path)) { File.Delete(path); return false; }
+            using var made = new VideoReader(path);
+            made.FrameAt(made.Length / 2);
+            if ((made.Width, made.Height) == (reel.Width, reel.Height) && Math.Abs(made.Length - reel.Length) < 0.15) return true;
+        }
+        catch (Exception e) when (e is COMException or InvalidDataException or ArgumentException or NotSupportedException) { }
+        File.Delete(path);
+        return false;
+    }
+
+    /// <summary>Encodes the video, on the graphics card when that is the better way here. Tells which one it was.</summary>
+    static bool Draw(PaintDocument doc, Reel reel, string path, ExportChoice choice, Action<double>? done, CancellationToken stop, double? previewSeconds)
+    {
+        var (width, height) = choice.SizeOf(doc);
+        var hardware = VideoAcceleration.Select(width, height, choice.Fps, choice.Bitrate(doc, reel), Path.GetExtension(path), stop);
+        try { SaveVideo(doc, reel, path, choice, done, stop, hardware, previewSeconds); }
+        catch (Exception e) when (hardware && e is COMException or ArgumentException)
+        {
+            stop.ThrowIfCancellationRequested();
+            File.Delete(path);
+            SaveVideo(doc, reel, path, choice, done, stop, hardware = false, previewSeconds);
+        }
+        return hardware;
     }
 
     static void SaveAsRecorded(Film film, Reel reel, string path)
@@ -60,15 +210,14 @@ static class FilmExport
         else VideoWriter.AddSound(reel.Path, path, (long)(film.Length * SoundTrack.Rate), (at, block) => reel.Mix(film, at, block));
     }
 
-    static void SaveVideo(PaintDocument doc, Reel reel, string path, ExportChoice choice, Action<double>? done, CancellationToken stop)
+    static void SaveVideo(PaintDocument doc, Reel reel, string path, ExportChoice choice, Action<double>? done, CancellationToken stop, bool hardware, double? previewSeconds)
     {
         var film = doc.Film!;
         var (width, height) = choice.SizeOf(doc);
-        // Enough for sharp text: about 9 Mbit/s for a 1080p screen.
-        int bitrate = (int)Math.Clamp((double)width * height * choice.Fps * 0.15, 1_000_000, 40_000_000);
-        using var writer = VideoWriter.Create(path, width, height, choice.Fps, bitrate, reel.HasSound);
+        int bitrate = choice.Bitrate(doc, reel);
+        using var writer = VideoWriter.Encode(path, width, height, choice.Fps, bitrate, reel.HasSound, hardware, choice.SoundKbps, choice.Quality);
         var flow = new SoundFlow(reel, film, 0);
-        int frames = Math.Max(1, (int)Math.Round(film.Duration * choice.Fps));
+        int frames = Math.Max(1, (int)Math.Round(Math.Min(film.Duration, previewSeconds ?? film.Duration) * choice.Fps));
         foreach (var (pixels, at) in Frames(doc, reel, width, height, frames, choice.Fps, stop))
         {
             writer.Add(pixels, (double)at / choice.Fps, 1.0 / choice.Fps);
@@ -116,7 +265,7 @@ static class FilmExport
         }).ToList();
         try
         {
-            using var reader = new VideoReader(reel.Path);
+            using var reader = new VideoReader(reel.Path, reel.Length, stop);
             var waiting = new Queue<Task<byte[]>>();
             int sent = 0;
             for (int at = 0; at < count; at++)

@@ -21,6 +21,7 @@
     <local:Surface x:Name="Surface" Focusable="True" FocusVisualStyle="{x:Null}"
                    MouseLeftButtonDown="Surface_Down" MouseMove="Surface_Move" MouseLeftButtonUp="Surface_Up" LostMouseCapture="Surface_LostMouse" MouseWheel="Surface_Wheel"/>
 
+    <local:BrushPreview x:Name="BrushRing" Width="{Binding Width, ElementName=Surface}" Height="{Binding Height, ElementName=Surface}"/>
     <Border x:Name="ModeBar" Style="{StaticResource Bar}" FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}" Language="{Binding Script, Source={x:Static local:Lang.Current}}">
       <StackPanel Orientation="Horizontal">
         <StackPanel x:Name="Modes" Orientation="Horizontal" ToggleButton.Checked="Mode_Checked">
@@ -124,23 +125,39 @@
         <Button x:Name="ScrollButton" Style="{StaticResource IconButton}" ToolTip="{local:T 'Scroll down and capture the whole page'}" Click="Scroll_Click">
           <Path Data="M3,1 H15 V17 H3 Z M9,5 V13 M6,10 L9,13 L12,10" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.4"/>
         </Button>
-        <Button x:Name="RecordButton" Style="{StaticResource IconButton}" Content="&#xE714;" ToolTip="{local:T 'Record this area as video'}" Click="Record_Click"/>
+        <Border Style="{StaticResource Divider}"/>
+        <Button x:Name="RecordButton" Style="{StaticResource RecordPill}" Padding="12,0,14,0" ContentTemplate="{StaticResource RecordWord}" Content="{local:T 'Record'}" ToolTip="{local:T 'Record this area as video'}" Click="Record_Click"/>
         <Border Style="{StaticResource Divider}"/>
         <Button Style="{StaticResource IconButton}" Content="&#xE711;" ToolTip="{local:T 'Close', Keys='Esc'}" Click="Close_Click"/>
       </StackPanel>
     </Border>
 
     <Border x:Name="RecordBar" Style="{StaticResource Bar}" FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}" Language="{Binding Script, Source={x:Static local:Lang.Current}}">
-      <StackPanel Orientation="Horizontal">
+      <StackPanel>
+        <Button x:Name="RecordingSettings" HorizontalAlignment="Stretch" Margin="2,1,2,4" Click="RecordingSettings_Click"
+                ToolTip="{local:T 'Recording settings'}" AutomationProperties.Name="{local:T 'Recording settings'}">
+          <StackPanel Orientation="Horizontal" FlowDirection="LeftToRight">
+            <TextBlock Text="&#xE713;" FontFamily="{StaticResource Icons}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+            <TextBlock x:Name="RecordingDetails" FontSize="12" VerticalAlignment="Center"/>
+          </StackPanel>
+        </Button>
+        <StackPanel Orientation="Horizontal">
         <StackPanel x:Name="RecordChoices" Orientation="Horizontal" ToggleButton.Click="RecordChoice_Click">
+          <ToggleButton Style="{StaticResource IconButton}" Tag="Camera" Content="&#xE722;" ToolTip="{local:T 'Webcam'}"/>
           <ToggleButton Style="{StaticResource IconButton}" Tag="Sound" Content="&#xE767;" ToolTip="{local:T 'Record the sound of the computer'}"/>
           <ToggleButton Style="{StaticResource IconButton}" Tag="Microphone" Content="&#xE720;" ToolTip="{local:T 'Record the microphone'}"/>
           <ToggleButton Style="{StaticResource IconButton}" Tag="Clicks" Content="&#xE8B0;" ToolTip="{local:T 'Show clicks'}"/>
           <ToggleButton Style="{StaticResource IconButton}" Tag="Keys" Content="&#xE765;" ToolTip="{local:T 'Show shortcuts, but never what you type'}"/>
         </StackPanel>
         <Border Style="{StaticResource Divider}"/>
-        <Button x:Name="StartButton" Style="{DynamicResource AccentButtonStyle}" Content="{local:T 'Start recording', Keys='Enter'}" Click="Record_Click" Margin="2,0,4,0"/>
+        <Border ToolTip="{local:T 'Stop recording after'}">
+          <TextBlock Text="&#xE916;" FontFamily="{StaticResource Icons}" VerticalAlignment="Center" Margin="4,0"/>
+        </Border>
+        <ComboBox x:Name="StopAfter" Width="96" FlowDirection="LeftToRight" Margin="0,0,6,0"
+                  ToolTip="{local:T 'Stop recording after'}" AutomationProperties.Name="{local:T 'Stop recording after'}"/>
+        <Button x:Name="StartButton" Style="{StaticResource RecordPill}" Padding="12,0,14,0" ContentTemplate="{StaticResource RecordWord}" Content="{local:T 'Start recording', Keys='Enter'}" AutomationProperties.Name="{local:T 'Start recording', Keys='Enter'}" Click="Record_Click" Margin="2,0,4,0"/>
         <Button Style="{StaticResource IconButton}" Content="&#xE711;" ToolTip="{local:T 'Close', Keys='Esc'}" Click="Close_Click"/>
+        </StackPanel>
       </StackPanel>
     </Border>
   </Canvas>

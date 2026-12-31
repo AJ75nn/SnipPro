@@ -58,10 +58,8 @@ sealed partial class EditorWindow : Window
     /// <summary>Set while code updates the controls, so their change events are not taken for user input.</summary>
     bool syncing;
 
-    // What the New button does, and which helpers are shown. All editor windows share both.
+    // What the New button does, and which helpers are shown. All editor windows share both. See also SnipChoice.
     static bool video;
-    static SnipMode snip;
-    static int delay;
     internal static Aids View = Aids.All;
 
     PaintDocument Doc => Paper.Doc;
@@ -71,19 +69,10 @@ sealed partial class EditorWindow : Window
     public bool IsUntouched => blank && !Doc.Dirty && !Paper.HasUncommitted;
     public bool HasUnsavedWork => Doc.Dirty || !kept || Paper.HasUncommitted;
 
-    /// <summary>The window is the small start screen, which only starts snips, until someone wants to edit.</summary>
-    bool small;
-
-    /// <param name="small">Begin as the start screen.</param>
-    public EditorWindow(bool small = false)
+    public EditorWindow()
     {
         syncing = true;
         InitializeComponent();
-        if (small)
-        {
-            (MinWidth, MinHeight, Width, Height, ResizeMode) = (0, 0, 560, 260, ResizeMode.CanMinimize);
-            ShowParts(small: true);
-        }
         foreach (var (name, hex) in PaletteColors)
         {
             var color = (Color)ColorConverter.ConvertFromString(hex);
@@ -128,9 +117,11 @@ sealed partial class EditorWindow : Window
         FilmScroll.SizeChanged += (_, _) => FilmLine.InvalidateMeasure();
         // Another window may have changed what they share.
         Activated += (_, _) => { ShowSnip(); ShowView(); ShowPast(); };
+        SnipChoice.Offer(ModeButton, DelayButton, PlacementMode.Bottom, ShowSnip);
         ShowSnip();
         ShowPast();
         ShowView();
+        BrushRing.Track(Paper, () => BrushDiameter);
         Paper.StatusChanged += ShowStatus;
         Paper.Picked += ShowStyleOf;
         Paper.Hint += text => HintStatus.Text = text;
@@ -171,6 +162,7 @@ sealed partial class EditorWindow : Window
         PickColor(Paper.Color2, true);
         syncing = false;
         ShowShortcut();
+        ShowSnip();
         ShowStroke();
         // The arrows of closed groups change sides with the language, and the rows would not notice that.
         syncing = true;
@@ -180,36 +172,20 @@ sealed partial class EditorWindow : Window
     }
 
     /// <summary>Shows the keys that start a snip.</summary>
-    public void ShowShortcut() => HintStatus.Text = StartText.Text = HotkeyHint;
+    public void ShowShortcut() => HintStatus.Text = HotkeyHint;
 
-    void ShowParts(bool small)
+    /// <summary>Opens the window in the middle of a monitor, and no larger than that.</summary>
+    internal void OpenOn(System.Windows.Forms.Screen screen)
     {
-        this.small = small;
-        foreach (var part in new UIElement[] { AddButton, EditCommands, StatusPart, ToolsPart, SidePart, PaperPart }) part.Visibility = If(!small);
-        FilmPart.Visibility = If(!small && IsVideo);
-        EditButton.Visibility = StartText.Visibility = If(small);
+        var work = screen.WorkingArea;
+        double scale = Native.ScaleAt(work.X + work.Width / 2, work.Y + work.Height / 2);
+        int width = Math.Min((int)(Width * scale), work.Width), height = Math.Min((int)(Height * scale), work.Height);
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        SourceInitialized += (_, _) => Native.Place(this, new Int32Rect(work.X + (work.Width - width) / 2, work.Y + (work.Height - height) / 2, width, height));
     }
 
-    /// <summary>Turns the start screen into the editor, in the middle of the monitor it is on.</summary>
-    public void ShowEditor()
-    {
-        if (!small) return;
-        ShowParts(small: false);
-        var (at, work) = (Native.Bounds(this), System.Windows.Forms.Screen.FromHandle(new WindowInteropHelper(this).Handle).WorkingArea);
-        double scale = Native.ScaleAt(at.X + at.Width / 2, at.Y + at.Height / 2);
-        int width = Math.Min((int)(1280 * scale), work.Width), height = Math.Min((int)(880 * scale), work.Height);
-        Native.Place(this, new Int32Rect(work.X + (work.Width - width) / 2, work.Y + (work.Height - height) / 2, width, height));
-        (MinWidth, MinHeight, ResizeMode) = (1230, 740, ResizeMode.CanResize);
-        ShowDocument();
-        // How far to zoom depends on the room for the paper, which there was none of until now.
-        UpdateLayout();
-        ZoomToShow();
-        Paper.Focus();
-    }
-
-    void EditMode_Click(object sender, RoutedEventArgs e) => ShowEditor();
-
-    static string HotkeyHint => App.HotkeyName == null ? T("Click the tray icon to snip.") : T("Press {0} anywhere to snip", Keys(App.HotkeyName));
+    /// <summary>The keys that start a snip.</summary>
+    internal static string HotkeyHint => App.HotkeyName == null ? T("Click the tray icon to snip.") : T("Press {0} anywhere to snip", Keys(App.HotkeyName));
 
     // ---- Files -------------------------------------------------------------------------------------------------
 
@@ -294,7 +270,7 @@ sealed partial class EditorWindow : Window
         Activate();
         foreach (string file in files)
         {
-            if (IsUntouched) { ShowEditor(); await OpenFile(file); }
+            if (IsUntouched) await OpenFile(file);
             else if (ProjectFile.Is(file) || ProjectFile.IsVideo(file)) App.Current.OpenFiles([file]);
             else
             {
@@ -367,7 +343,7 @@ sealed partial class EditorWindow : Window
         ShowFilm();
         ShowNext();
         SizeStatus.Text = Ltr($"{Doc.Width} × {Doc.Height} px");
-        Title = small ? "SnipPro" : $"{(Doc.Dirty || !kept ? "• " : "")}{(path == null ? reel?.Name ?? T(blank ? "Untitled" : IsVideo ? "Recording" : "Snip") : Path.GetFileName(path))} - SnipPro";
+        Title = $"{(Doc.Dirty || !kept ? "• " : "")}{(path == null ? reel?.Name ?? T(blank ? "Untitled" : IsVideo ? "Recording" : "Snip") : Path.GetFileName(path))} - SnipPro";
         ShowStatus();
     }
 
@@ -490,6 +466,7 @@ sealed partial class EditorWindow : Window
 
     void Tool_Checked(object sender, RoutedEventArgs e)
     {
+        BrushRing.Clear();
         Paper.Tool = (Tool)((FrameworkElement)e.OriginalSource).Tag;
         ShowNext();
         HintStatus.Text = Paper.Tool == Tool.Move ? T("{0}+click or draw a frame to pick several. While dragging, {1} stops snapping and {2} makes a copy", Keys("Shift"), Keys("Ctrl"), Keys("Alt"))
@@ -1087,7 +1064,7 @@ sealed partial class EditorWindow : Window
 
     // ---- Snipping ----------------------------------------------------------------------------------------------
 
-    void Snip_Click(object sender, RoutedEventArgs e) => App.Current.Capture(snip, delay, hideEditors: true, record: video);
+    void Snip_Click(object sender, RoutedEventArgs e) => App.Current.Capture(SnipChoice.Mode, SnipChoice.Delay, hideEditors: true, record: video);
 
     void Menu_Click(object sender, RoutedEventArgs e)
     {
@@ -1098,25 +1075,15 @@ sealed partial class EditorWindow : Window
     }
 
     /// <summary>Adding always takes a picture, even when New is set to record videos.</summary>
-    void AddSnip_Click(object sender, RoutedEventArgs e) => App.Current.Capture(snip, delay, hideEditors: true, addTo: this);
+    void AddSnip_Click(object sender, RoutedEventArgs e) => App.Current.Capture(SnipChoice.Mode, SnipChoice.Delay, hideEditors: true, addTo: this);
 
     /// <summary>Shows on the buttons what New will do.</summary>
     void ShowSnip()
     {
         // Only straight areas can be recorded.
-        if (video && !OverlayWindow.CanRecord(snip)) snip = SnipMode.Rectangle;
+        if (video && !OverlayWindow.CanRecord(SnipChoice.Mode)) SnipChoice.Mode = SnipMode.Rectangle;
         (PhotoButton.IsChecked, VideoButton.IsChecked) = (!video, video);
-        foreach (var item in ModeButton.ContextMenu.Items.OfType<MenuItem>())
-        {
-            var mode = Enum.Parse<SnipMode>((string)item.Tag);
-            item.IsChecked = mode == snip;
-            item.Visibility = If(!video || OverlayWindow.CanRecord(mode));
-            if (mode == snip) ModeIcon.Text = ((TextBlock)item.Icon).Text;
-        }
-        foreach (var item in DelayButton.ContextMenu.Items.OfType<MenuItem>()) item.IsChecked = (string)item.Tag == delay.ToString();
-        NoDelay.Visibility = If(delay == 0);
-        DelayText.Visibility = If(delay > 0);
-        DelayText.Text = Ltr($"{delay} s");
+        SnipChoice.Show(ModeButton, ModeIcon, DelayButton, NoDelay, DelayText, video);
     }
 
     void Media_Click(object sender, RoutedEventArgs e)
@@ -1125,22 +1092,11 @@ sealed partial class EditorWindow : Window
         ShowSnip();
     }
 
-    void Mode_Click(object sender, RoutedEventArgs e)
-    {
-        snip = Enum.Parse<SnipMode>((string)((MenuItem)e.OriginalSource).Tag);
-        ShowSnip();
-    }
-
-    void Delay_Click(object sender, RoutedEventArgs e)
-    {
-        delay = int.Parse((string)((MenuItem)e.OriginalSource).Tag);
-        ShowSnip();
-    }
-
     // ---- Zoom --------------------------------------------------------------------------------------------------
 
     void SetZoom(double value)
     {
+        BrushRing.Clear();
         zoom = Math.Clamp(value, 0.1, 32);
         double scale = zoom / VisualTreeHelper.GetDpi(this).DpiScaleX;
         Paper.LayoutTransform = new ScaleTransform(scale, scale);
@@ -1189,10 +1145,27 @@ sealed partial class EditorWindow : Window
     void Actual_Click(object sender, RoutedEventArgs e) => ZoomCentre(1);
     void Fit_Click(object sender, RoutedEventArgs e) => SetZoom(FitZoom);
 
+    internal double BrushDiameter => Paper.LayoutTransform.Value.M11 * (Paper.Tool switch
+    {
+        Tool.Airbrush => 2 * Imaging.SprayRadius(Paper.StrokeSize),
+        Tool.Pencil or Tool.Brush or Tool.Calligraphy or Tool.Highlighter or Tool.Eraser => Paper.StrokeSize,
+        _ => 0
+    });
+
+    internal bool ResizeStroke(int delta)
+    {
+        if (Paper.Tool is not (Tool.Pencil or Tool.Brush or Tool.Calligraphy or Tool.Highlighter or Tool.Airbrush or Tool.Eraser or Tool.Shape)) return false;
+        SizeSlider.Value = Math.Round(SizeSlider.Value) + Math.Sign(delta);
+        return true;
+    }
+
     void Scroller_Wheel(object sender, MouseWheelEventArgs e)
     {
         if (Keyboard.Modifiers == ModifierKeys.Control) ZoomAt(e.GetPosition(Scroller), zoom * (e.Delta > 0 ? 1.2 : 1 / 1.2));
         else if (Keyboard.Modifiers == ModifierKeys.Shift) Scroller.ScrollToHorizontalOffset(Scroller.HorizontalOffset - e.Delta);
+        else if (Keyboard.Modifiers == ModifierKeys.None && Paper.IsMouseOver && ResizeStroke(e.Delta))
+            BrushRing.ShowSize(e.GetPosition(BrushRing), Paper.StrokeSize,
+                Paper.Tool == Tool.Shape ? Paper.StrokeSize * Paper.LayoutTransform.Value.M11 : BrushDiameter);
         else return;
         e.Handled = true;
     }
@@ -1202,8 +1175,6 @@ sealed partial class EditorWindow : Window
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         base.OnPreviewKeyDown(e);
-        // They would change a picture that nobody sees.
-        if (small) return;
         // Text being typed gets all keys first, except saving.
         bool typing = Keyboard.FocusedElement is TextBoxBase;
         var mods = Keyboard.Modifiers;

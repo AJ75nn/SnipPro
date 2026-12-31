@@ -8,6 +8,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
+    <!-- For the pixels that graphics cards hand over, see ScreenDuplication.cs. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <Version>1.0.0</Version>
@@ -23,5 +25,13 @@
     <Resource Include="app.ico" />
     <EmbeddedResource Include="Languages\*.json" WithCulture="false" LogicalName="SnipPro.Languages.%(Filename)%(Extension)" />
     <InternalsVisibleTo Include="SnipPro.Tests" />
+  </ItemGroup>
+  <!-- Optional, for builds of your own: an FFmpeg with x264, which SnipPro starts as a program of its own. It is under the GPL, so releases come without it. -->
+  <PropertyGroup>
+    <SnipProFFmpeg Condition="'$(SnipProFFmpeg)' == ''">$(MSBuildProjectDirectory)\..\dist\tools\ffmpeg.exe</SnipProFFmpeg>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('$(SnipProFFmpeg)')">
+    <Content Include="$(SnipProFFmpeg)" Link="tools\ffmpeg.exe" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
 </Project>

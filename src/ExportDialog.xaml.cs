@@ -10,12 +10,14 @@ namespace SnipPro;
 /// <summary>Asks how to save a video, saves it, and shows how far it is.</summary>
 sealed partial class ExportDialog : Window
 {
+    static readonly int[] Rates = [0, 1, 2, 4, 6, 8, 12, 20, 40];
     static readonly double[] Sizes = [1, 0.75, 0.5, 0.25];
     // Times in a GIF are whole hundredths of a second, and most programs play anything faster than 20 slowly.
-    static readonly int[] VideoFps = [60, 30, 15], GifFps = [20, 10, 5];
+    static readonly int[] VideoFps = [60, 30, 15, 24, 25, 50, 8], GifFps = [20, 10, 5];
 
     // Kept for the next video.
-    static (int Size, int Fps) video = (0, 1), gif = (2, 1);
+    static (int Size, int Fps) lastVideo = (0, 1), gif = (2, 1);
+    (int Size, int Fps) video = lastVideo;
 
     readonly PaintDocument doc;
     readonly Reel reel;
@@ -29,12 +31,19 @@ sealed partial class ExportDialog : Window
     {
         (this.doc, this.reel) = (doc, reel);
         InitializeComponent();
+        filling = true;
+        RateBox.ItemsSource = Rates.Select(rate => rate == 0 ? T("Automatic") : Ltr($"{rate} Mbps")).ToList();
+        RateBox.SelectedIndex = 0;
+        if (doc.Film?.Recording is { } plan && Array.IndexOf(VideoFps, plan.Fps) is int index && index >= 0)
+            video = (0, index);
+        if (reel.Lossless) ProjectKind.IsChecked = true;
         Fill();
     }
 
     bool Gif => GifKind.IsChecked == true;
 
-    internal ExportChoice Choice => new(Gif, Sizes[Math.Max(0, SizeBox.SelectedIndex)], (Gif ? GifFps : VideoFps)[Math.Max(0, FpsBox.SelectedIndex)]);
+    internal ExportChoice Choice => new(Gif, Sizes[Math.Max(0, SizeBox.SelectedIndex)], (Gif ? GifFps : VideoFps)[Math.Max(0, FpsBox.SelectedIndex)],
+        Gif ? 0 : Rates[RateBox.SelectedIndex]);
 
     void Fill()
     {
@@ -44,7 +53,25 @@ sealed partial class ExportDialog : Window
         (SizeBox.SelectedIndex, FpsBox.SelectedIndex) = Gif ? gif : video;
         filling = false;
         Options.IsEnabled = ProjectKind.IsChecked != true;
+        RateRow.Visibility = VideoKind.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        ShowNote();
+    }
+
+    void ShowNote()
+    {
         double length = doc.Film!.Duration;
+        if (VideoKind.IsChecked == true && (Choice.TargetMbps > 0 || doc.Film.Recording != null))
+        {
+            if (FilmExport.UsesX264(doc, Choice) && doc.Film.Recording is { } recording)
+            {
+                Note.Text = Ltr($"x264 · CRF {recording.Crf} · {recording.Preset}") + "  " + T("Size depends on motion.");
+                return;
+            }
+            double megabytes = (Choice.Bitrate(doc, reel) / 8 + (reel.HasSound ? 24000 : 0)) * length / 1_000_000;
+            string codec = FilmExport.CanReuse(doc, reel, Choice) ? doc.Film.Recording?.CodecName ?? "H.264" : "H.264";
+            Note.Text = Ltr(codec + " · ") + T("Estimated size: {0} MB", Ltr($"{megabytes:0.##}"));
+            return;
+        }
         Note.Text = ProjectKind.IsChecked == true ? T("The project holds the whole recording, also what you cut out or covered.")
             : Gif && length > ExportChoice.LongestGif ? T("Only the first {0} seconds are saved. A longer GIF would be too large to share.", ExportChoice.LongestGif)
             : "";
@@ -55,7 +82,13 @@ sealed partial class ExportDialog : Window
     void Option_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (filling) return;
-        if (Gif) gif = (SizeBox.SelectedIndex, FpsBox.SelectedIndex); else video = (SizeBox.SelectedIndex, FpsBox.SelectedIndex);
+        ShowNote();
+        if (Gif) gif = (SizeBox.SelectedIndex, FpsBox.SelectedIndex);
+        else
+        {
+            video = (SizeBox.SelectedIndex, FpsBox.SelectedIndex);
+            if (doc.Film?.Recording == null) lastVideo = video;
+        }
     }
 
     async void Save_Click(object sender, RoutedEventArgs e)

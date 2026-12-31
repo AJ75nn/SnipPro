@@ -65,6 +65,36 @@ static partial class Tests
         return clip;
     }
 
+    /// <summary>
+    /// Five seconds of blue at four frames a second, white from 2 to 3 seconds. It is in fragments, as programs write it that must not lose all when they crash,
+    /// and says nowhere how long it is. Windows can't write such files, so this one is from ffmpeg: color=c=blue:s=64x64:r=4:d=5 with a white drawbox, libx264 without
+    /// B-frames, -movflags frag_keyframe+empty_moov+default_base_moof+skip_trailer.
+    /// </summary>
+    static byte[] Endless() => Convert.FromBase64String("""
+        AAAAHGZ0eXBpc281AAACAGlzbzVpc282bXA0MQAAAsttb292AAAAbG12aGQAAAAAAAAAAAAAAAAAAAPoAAAAAAABAAABAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAAAAA
+        AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAB8nRyYWsAAABcdGtoZAAAAAMAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAQAAA
+        AEAAAAAAAY5tZGlhAAAAIG1kaGQAAAAAAAAAAAAAAAAAAEAAAAAAAFXEAAAAAAAtaGRscgAAAAAAAAAAdmlkZQAAAAAAAAAAAAAAAFZpZGVvSGFuZGxlcgAAAAE5bWluZgAAABR2bWhkAAAAAQAAAAAAAAAAAAAA
+        JGRpbmYAAAAcZHJlZgAAAAAAAAABAAAADHVybCAAAAABAAAA+XN0YmwAAACtc3RzZAAAAAAAAAABAAAAnWF2YzEAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAQABAAEgAAABIAAAAAAAAAAEMTGF2YyBsaWJ4MjY0
+        AAAAAAAAAAAAAAAAAAAAAAAAAAAY//8AAAA3YXZjQwFkAAr/4QAZZ2QACqxMIiE2AiAAAAMAIAAAAwEB4kTCMAEAB2joQwRLIsD9+PgAAAAAEHBhc3AAAAABAAAAAQAAABBzdHRzAAAAAAAAAAAAAAAQc3RzYwAA
+        AAAAAAAAAAAAFHN0c3oAAAAAAAAAAAAAAAAAAAAQc3RjbwAAAAAAAAAAAAAAKG12ZXgAAAAgdHJleAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAAAAAD11ZHRhAAAANW1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAG1k
+        aXJhcHBsAAAAAAAAAAAAAAAACGlsc3QAAAC4bW9vZgAAABBtZmhkAAAAAAAAAAEAAACgdHJhZgAAABx0ZmhkAAIAOAAAAAEAABAAAAAAKAEBAAAAAAAUdGZkdAEAAAAAAAAAAAAAAAAAAGh0cnVuAAACBQAAABQA
+        AADAAgAAAAAAACgAAAAOAAAAEgAAABMAAAATAAAAFAAAABQAAAAVAAAAKQAAABYAAAAWAAAAFwAAACEAAAAYAAAAGQAAABkAAAAZAAAAGQAAABkAAAAZAAAB7m1kYXQAAAAkZYiCAl/+21vzLKpSiq0ORvowkv1w
+        6sva+BkJt0dEOC4DWD2jAAAACkGaHYgl//6M02AAAAAOQZor8EGTKYQS//6M02EAAAAPQZo5PBB5MpgQS//+jNNgAAAAD0GaSXwQfkymAQS//ozTYQAAABBBmlm8EH+TKYAQS//+jNNhAAAAEEGaafwQf+TKYAEE
+        f/44jcEAAAARQZp4jwQf/kymAAQQ//3xrYEAAAAlQZqInwQf/5MpgABBL8Foa4FNcwG70u9NROVuGVgVffXmqXX9wAAAABJBmpivBB//5MpgAAQS//6M02AAAAASQZqovwQf//kymAAAQS/+jNNhAAAAE0GauM8E
+        H//+TKYAAAQS//6M02AAAAAdQZrI3wQf//+QxoLgCAwfAOgHwdAAAAQS//6M02AAAAAUQZrY7wQf///kymAAAAQS//6M02EAAAAVQZro/wQf///5MpgAAAMAQS/+jNNhAAAAFUGa94IP////JlMAAAMAAgl//ozT
+        YQAAABVBmweCD////yZTAAADAAIJf/6M02AAAAAVQZsXgg////8mUwAAAwACCX/+jNNgAAAAFUGbJ4IP////JlMAAAMAAgj//jiNwQAAABVBmzeCD////yZTAAADAAIIf/3xrYA=
+        """);
+
+    /// <summary>A single frame, which lasts a thirtieth of a second.</summary>
+    static string Moment(string folder, string name = "moment.mp4")
+    {
+        string path = Path.Combine(folder, name);
+        using var writer = VideoWriter.Create(path, ClipWidth, ClipHeight, 30, 1_000_000, sound: false);
+        writer.Add(new byte[ClipWidth * ClipHeight * 4], 0, 1 / 30.0);
+        writer.Finish();
+        return path;
+    }
+
     static short[] Beep(long at, int count, bool on = true) => [.. Enumerable.Range(0, count).SelectMany(i => (short)(on ? 12000 * Math.Sin((at + i) * 2 * Math.PI * 1000 / SoundTrack.Rate) : 0) is var s ? new[] { s, s } : [])];
 
     static Color PixelOf(BitmapSource image, int x, int y) => Imaging.Pixels(image)[y * image.PixelWidth + x] is var p ? Color.FromRgb((byte)(p >> 16), (byte)(p >> 8), (byte)p) : default;
@@ -126,6 +156,10 @@ static partial class Tests
         Same((Parts(cut.Trim(0, true, 9)), Parts(cut.Trim(1, false, 1)), Parts(cut.Trim(1, true, 1)), Parts(cut.Trim(0, false, -4))), ("0-6 6-10x2", "0-3 3-10x2", "0-3 6-6.1x2", "0-3 6-10x2"), "a part ends at its neighbours and at the ends of the recording");
         Same((Parts(cut.CutOff(4, before: true)), Parts(cut.CutOff(4, before: false)), Parts(cut.CutOff(2, before: false))), ("8-10x2", "0-3 6-8x2", "0-2"), "all before or after a moment is cut off");
         Same(Parts(film.Without(0)), "none", "one part always stays");
+        var brief = new Film(0.03, 640, 360, [], []);
+        Same((Parts(brief.Trim(0, true, 0.01)), Parts(brief.Trim(0, true, 9)), Parts(brief.Trim(0, false, 0.02)), Parts(brief.Trim(0, false, -4))), ("0-0.03", "0-0.03", "0-0.03", "0-0.03"), "a video that is too short to trim stays whole");
+        var tight = film with { Parts = [new Part(0, 3), new Part(3, 3.06), new Part(3.06, 10)] };
+        Same((Parts(tight.Trim(1, true, 3.01)), Parts(tight.Trim(1, false, 3.05))), ("0-3 3-3.06 3.06-10", "0-3 3-3.06 3.06-10"), "and so does a short part between its neighbours");
 
         // Zooms.
         var area = new Rect(0, 0, 640, 360);
@@ -209,30 +243,30 @@ static partial class Tests
         doc.Add(new Mark { Tool = Tool.Text, Text = "Hi", Points = [new Point(10, 10)] });
         doc.SetTimes(1, 1, 2);
         var line = new Timeline();
-        // 4 seconds on 824 pixels: 200 for each, after 12 on the left.
-        LayOut(new Grid { Children = { line } }, new Size(826, 300));
+        // 4 seconds on 832 pixels: 200 for each, after 16 on the left.
+        LayOut(new Grid { Children = { line } }, new Size(834, 300));
         line.Load(doc, reel);
-        LayOut((FrameworkElement)line.Parent, new Size(826, 300));
+        LayOut((FrameworkElement)line.Parent, new Size(834, 300));
         double sought = -1;
         int picked = -1;
         line.Sought += s => line.Position = sought = s;
         line.Picked += p => picked = p;
         void Pull(double x, double y, double by, bool free = true) { line.Press(new Point(x, y)); line.MoveTo(new Point(x + by, y), free); line.Release(); }
         string Times() => FormattableString.Invariant($"{doc.Layers[1].From:0.00}-{doc.Layers[1].To:0.00}");
-        line.Press(new Point(412, 40));
+        line.Press(new Point(416, 40));
         line.Release();
         Same(Math.Round(sought, 2), 2.0, "a click goes to that moment");
-        const double bar = 20 + 44 + 24 + 4 + 10;
+        const double bar = 26 + 44 + 24 + 4 + 10;
         Pull(300, bar, 100);
         Same((Times(), picked), ("1.50-2.50", 1), "a bar is moved and picked");
-        Pull(313, bar, -80);
+        Pull(317, bar, -80);
         Same(Times(), "1.10-2.50", "its beginning");
-        Pull(511, bar, 40);
+        Pull(515, bar, 40);
         Same(Times(), "1.10-2.70", "its end");
         Pull(400, bar, 1);
         Same(Times(), "1.10-2.70", "a shaky click changes nothing");
         line.Position = 3;
-        Pull(551, bar, 57, free: false);
+        Pull(555, bar, 57, free: false);
         Same(Times(), "1.10-3.00", "it snaps to the moment that shows");
         Pull(400, bar, 900);
         Same(Times(), "2.10-4.00", "and stops at the end");
@@ -242,17 +276,67 @@ static partial class Tests
         for (int i = 0; i < 6; i++) doc.Undo();
         Same(Times(), "1.00-2.00", "each drag is one step to undo");
 
-        Pull(12, 50, 200);
+        var bounds = new Size(834, 300);
+        Same((line.LeftEdge, line.RightEdge), (16.0, 816.0), "both handles fit exactly outside the uncut frames");
+        line.Press(new Point(8, 50));
+        line.MoveTo(new Point(108, 50));
+        LayOut((FrameworkElement)line.Parent, bounds);
+        Same((line.LeftEdge, line.RightEdge, line.HeadX), (116.0, 816.0, 116.0), "left grip follows the pointer and the right edge stays fixed during a drag");
+        line.MoveTo(new Point(208, 50));
+        line.Release();
+        LayOut((FrameworkElement)line.Parent, bounds);
         Same((doc.Film!.Parts.Single(), Math.Round(sought, 2)), (new Part(1, 4), 0.0), "the beginning is trimmed, and its frame shows");
-        LayOut((FrameworkElement)line.Parent, new Size(826, 300));
-        // Three seconds now fill the space.
-        Pull(811, 50, -266.5);
+        Same((line.LeftEdge, line.RightEdge), (216.0, 816.0), "left grip stays where released");
+        Pull(824, 50, -200);
+        LayOut((FrameworkElement)line.Parent, bounds);
+        Same((line.LeftEdge, line.RightEdge), (216.0, 616.0), "right grip moves independently");
         Same(Math.Round(doc.Film.Parts.Single().To, 1), 3.0, "the end is trimmed");
+        Pull(416, 40, 0);
+        Same(sought, 1.0, "seeking subtracts the trimmed start");
+        Pull(208, 50, -200);
+        Pull(624, 50, 200);
+        Same((line.LeftEdge, line.RightEdge), (16.0, 816.0), "both handles can restore the source");
+        doc.Undo();
+        Same((line.LeftEdge, line.RightEdge), (16.0, 616.0), "undo restores only the moved edge");
+        doc.SetFilm(doc.Film with { Parts = [new Part(0, 4, 2)] });
+        LayOut((FrameworkElement)line.Parent, bounds);
+        Pull(8, 60, 200);
+        Same((line.LeftEdge, line.RightEdge, doc.Film.Parts[0].From), (216.0, 816.0, 1.0), "double speed still follows the pointer");
         doc.SetFilm(doc.Film with { Parts = [new Part(0, 1), new Part(3, 4)] });
         doc.SetTimes(1, 0.5, 3.5);
-        LayOut((FrameworkElement)line.Parent, new Size(826, 300));
-        Pull(412, bar, 40);
+        LayOut((FrameworkElement)line.Parent, new Size(834, 300));
+        Pull(300, bar, (line.Edges(0).End - line.Edges(0).Start) / 10);
         Same(Times(), "0.60-3.60", "over a cut a bar moves in the time of the finished video");
+        var split = reel.Document().Film!.Split(2)!;
+        doc.SetFilm(split);
+        LayOut((FrameworkElement)line.Parent, bounds);
+        var left = line.Edges(0);
+        var right = line.Edges(1);
+        Check(right.Start - left.End > 32, "a separate pair of grips fits at the cut");
+        double[] Edges() => [line.Edges(0).Start, line.Edges(0).End, line.Edges(1).Start, line.Edges(1).End];
+        foreach (int edge in new[] { 1, 2, 0, 3 })
+        {
+            var expected = Edges();
+            double by = edge % 2 == 0 ? 45 : -45;
+            Pull(expected[edge] + (by > 0 ? -8 : 8), 54, by);
+            LayOut((FrameworkElement)line.Parent, bounds);
+            expected[edge] += by;
+            Check(Edges().Zip(expected).All(pair => Math.Abs(pair.First - pair.Second) < 0.001), $"grip {edge} moves alone");
+        }
+        Check(doc.Film.Parts[0].To < 2 && doc.Film.Parts[1].From > 2, "each side of a split has its own cut");
+        for (int i = 0; i < 4; i++) doc.Undo();
+        Same((line.Edges(0), line.Edges(1)), (left, right), "undo restores all four grips");
+        var three = split.Split(3)!;
+        doc.SetFilm(three.With(1, three.Parts[1] with { Speed = 1.5 }));
+        LayOut((FrameworkElement)line.Parent, bounds);
+        var outer = (line.Edges(0), line.Edges(2));
+        var middle = line.Edges(1);
+        Pull(middle.Start - 8, 60, 25);
+        Pull(middle.End + 8, 60, -35);
+        LayOut((FrameworkElement)line.Parent, bounds);
+        Same((line.Edges(0), line.Edges(2)), outer, "trimming the middle segment leaves both neighbours in place");
+        Check(Math.Abs(line.Edges(1).Start - middle.Start - 25) < 0.001 && Math.Abs(line.Edges(1).End - middle.End + 35) < 0.001,
+            "the middle segment has two independent handles at 1.5x speed");
         line.Load(null, null);
     });
 
@@ -261,6 +345,7 @@ static partial class Tests
     static void VideoFiles() => InFolder(folder =>
     {
         string clip = Clip(folder);
+        Console.WriteLine("H.264 hardware MFTs: " + string.Join(", ", VideoAcceleration.Encoders));
         using (var reader = new VideoReader(clip))
         {
             Same((reader.Width, reader.Height, Math.Round(reader.Length, 1)), (ClipWidth, ClipHeight, 4.0), "the size and length of a video");
@@ -294,6 +379,15 @@ static partial class Tests
         Same(Heard(Saved(f => f with { Parts = [new Part(0, 2, Volume: 0), new Part(2, 4)] })), ("1.0 3.0", "3.0", 4.0), "a part without sound");
         Same(Heard(Saved(f => f with { Sound = 0 })), ("1.0 3.0", "", 4.0), "the whole video without sound");
 
+        var export = new ExportDialog(reel.Document(), reel);
+        Same(export.Choice, ExportChoice.Whole, "automatic export keeps the original recording");
+        ((ComboBox)export.FindName("RateBox")).SelectedIndex = 2;
+        Same(export.Choice.Bitrate(reel.Document()), 2_000_000, "explicit MP4 bitrate");
+        Check(((TextBlock)export.FindName("Note")).Text.Length > 0, "MP4 size estimate");
+        string compressed = Saved(f => f, export.Choice, name: "compressed.mp4");
+        Check(new FileInfo(compressed).Length > 0, "custom bitrate writes a video");
+        var mobile = Saved(f => f, new ExportChoice(false, 1, 30, TargetKbps: 400), name: "mobile.3gp");
+        Same(Heard(mobile), ("1.0 3.0", "1.0 3.0", 4.0), "3GP keeps audio and video in sync");
         string drawn = Saved(f => f, new ExportChoice(false, 0.5, 15), doc =>
         {
             doc.Add(new Mark { Tool = Tool.Shape, Shape = ShapeKind.Rectangle, Color = Colors.Lime, Fill = Colors.Lime, Points = [new Point(200, 100), new Point(300, 160)] });
@@ -332,7 +426,7 @@ static partial class Tests
         double? Opened(Func<double> open) { try { return Math.Round(open(), 3); } catch (InvalidDataException) { return null; } }
         double? Read() => Opened(() => { using var reader = new VideoReader(path); return reader.Length; });
         double? Open() => Opened(() => { using var reel = Reel.Open(path); return reel.Document().Film!.Length; });
-        foreach (var (what, bytes) in new[] { ("nothing", Claiming(clip, 1, 0)), ("less than nothing", Claiming(clip, 30_000, 15_000, late: 30_000)), ("more than a project may hold", Claiming(clip, 1, 1_000_000)), ("a hundred years", Claiming(clip, 1, uint.MaxValue)) })
+        foreach (var (what, bytes) in new[] { ("less than nothing", Claiming(clip, 30_000, 15_000, late: 30_000)), ("more than a project may hold", Claiming(clip, 1, 1_000_000)), ("a hundred years", Claiming(clip, 1, uint.MaxValue)) })
         {
             File.WriteAllBytes(path, bytes);
             Same((Read(), Open()), (null, null), $"a video that lasts {what} is refused");
@@ -346,12 +440,53 @@ static partial class Tests
         Same((Read(), Open(), FlashesIn(path)), (4.0, 4.0, "1.0 3.0"), "a video that begins late counts from its first frame");
         File.WriteAllBytes(path, Claiming(clip, 1, 50_000));
         Same((Read(), Open()), (50_000.0, 50_000.0), "a silent video may be longer than sound can be");
-        using (var writer = VideoWriter.Create(path, ClipWidth, ClipHeight, 30, 1_000_000, sound: false))
-        {
-            writer.Add(new byte[ClipWidth * ClipHeight * 4], 0, 1 / 30.0);
-            writer.Finish();
-        }
+        File.Delete(path);
+        File.Move(Moment(folder), path);
         Same((Read(), Open()), (0.033, 0.033), "a single frame is a video too");
+
+        // What is refused for another reason has to be let go of too.
+        void LetGo(string what, string file)
+        {
+            try { new VideoReader(file).Dispose(); Check(false, $"{what} is refused"); }
+            catch (Exception e) when (e is InvalidDataException or System.Runtime.InteropServices.COMException) { }
+            try { using var alone = new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None); Check(true, "let go of"); }
+            catch (IOException) { Check(false, $"{what} is let go of"); }
+        }
+        string heard = Path.Combine(folder, "sound.wav");
+        using (var track = SoundTrack.Create(heard)) { track.Put(0, Beep(0, 4800)); track.Finish(); }
+        LetGo("sound without a picture", heard);
+        byte[] frames = Endless();
+        string none = Path.Combine(folder, "none.mp4");
+        File.WriteAllBytes(none, frames[..(frames.AsSpan().IndexOf("moof"u8) - 4)]);
+        LetGo("a video without frames", none);
+
+        // Files in fragments often don't say how long they are, although all frames are there.
+        string Whites(params double[] times)
+        {
+            using var reader = new VideoReader(path);
+            return string.Join(" ", times.Select(t => IsWhite(PixelOf(reader.FrameAt(t), reader.Width * 3 / 4, reader.Height * 3 / 4)) ? 1 : 0));
+        }
+        File.WriteAllBytes(path, Claiming(clip, 1, 0));
+        Same((Read(), Open(), FlashesIn(path)), (4.0, 4.0, "1.0 3.0"), "a video that claims to last nothing is as long as its frames");
+        Same(Whites(0, 3.95, 3.05, 0.5, 1.05, 0), "0 0 1 0 1 0", "and shows any of them, though Windows does not jump to a time beyond what it claims");
+        File.WriteAllBytes(path, Claiming(clip, 30_000, 30_000, late: 30_000));
+        Same((Read(), FlashesIn(path)), (4.0, "1.0 3.0"), "so is one that only tells when its last fragment begins");
+        File.WriteAllBytes(path, Endless());
+        Same((Read(), Open(), FlashesIn(path)), (5.0, 5.0, "2.0"), "and one that says nothing about it");
+        Same(Whites(0, 4.9, 2.1, 1.9, 2.9, 0), "0 0 1 0 1 0", "whose frames can be seen in any order too");
+        string taken = Path.Combine(folder, "taken.mp4");
+        VideoWriter.AddSound(path, taken, 0, (_, _) => { });
+        Same((VideoWriter.CountFrames(taken), FlashesIn(taken)), (20, "2.0"), "and taken over as they are, from the first to the last");
+        using (var stop = new CancellationTokenSource())
+        using (var reader = new VideoReader(path, stop: stop.Token))
+        {
+            stop.Cancel();
+            try { reader.FrameAt(4.9); Check(false, "a search for a frame can be stopped"); }
+            catch (OperationCanceledException) { Check(true, "stopped"); }
+        }
+        File.WriteAllBytes(path, Endless()[..^300]);
+        Check(Read() is null or > 0 and < 5, "one that was cut off is refused or shorter");
+        File.Delete(path);
     });
 
     static void SoundTracks() => InFolder(folder =>
@@ -431,13 +566,16 @@ static partial class Tests
             var doc = reel.Document();
             doc.ShowFrame(reel.First, 0.5);
             doc.Add(new Mark { Tool = Tool.Text, Text = "Hello", Points = [new Point(20, 20)] });
-            doc.SetFilm(doc.Film! with { Parts = [new Part(0, 1.5), new Part(2, 4, 2, 0.5)], ShowClicks = true, Clicks = [new Click(1, new Point(5, 6))], Keys = [new KeyPress(2, "Ctrl+C")] });
+            doc.SetFilm(doc.Film! with { Recording = RecordingProfile.Small720.For(320, 180), Parts = [new Part(0, 1.5), new Part(2, 4, 2, 0.5)], ShowClicks = true, Clicks = [new Click(1, new Point(5, 6))], Keys = [new KeyPress(2, "Ctrl+C")] });
             ProjectFile.Save(doc, project, reel);
         }
         Check(ProjectFile.HoldsVideo(project) && !ProjectFile.HoldsVideo(clip), "a project with a video is known as one");
         var (film, loaded) = ProjectFile.LoadVideo(project);
         using (loaded)
         {
+            var savedSettings = new ExportDialog(film, loaded);
+            Same((savedSettings.Choice.Fps, savedSettings.Choice.Bitrate(film)), (24, 1500000), "trimmed project inherits recording settings");
+            savedSettings.Close();
             Same((film.Film!.Duration, film.Film.Parts[1], film.Film.Clicks[0].At, film.Film.Keys[0].Keys, film.Film.ShowClicks), (2.5, new Part(2, 4, 2, 0.5), new Point(5, 6), "Ctrl+C", true), "the cuts are back");
             Same((film.Layers[1].Name, film.Layers[1].From, film.Layers[1].To), ("Hello", 0.5, 3.5), "so are the drawings with their times");
             Same((FlashesIn(loaded.Path), BeepsIn(loaded.Sound), loaded.Name), ("1.0 3.0", "1.0 3.0", "work.snippro"), "and the recording itself");
@@ -494,6 +632,33 @@ static partial class Tests
             throw new InvalidDataException();
         });
         Refused("a missing video", p => { using var zip = System.IO.Compression.ZipFile.Open(p, System.IO.Compression.ZipArchiveMode.Update); zip.GetEntry("video.mp4")!.Delete(); });
+
+        // Any video that opens can be saved and opened again, also one that is shorter than a part may be.
+        string moment = Moment(folder), little = Path.Combine(folder, "little.snippro");
+        void Cut(string path, string video, Func<Film, Film> change)
+        {
+            using var reel = Reel.Open(video);
+            var doc = reel.Document();
+            doc.ShowFrame(reel.First, 0);
+            doc.Add(new Mark { Tool = Tool.Text, Text = "Hello", Points = [new Point(20, 20)] });
+            doc.SetFilm(change(doc.Film!));
+            ProjectFile.Save(doc, path, reel);
+        }
+        Cut(little, moment, f => f);
+        try
+        {
+            (film, var again) = ProjectFile.LoadVideo(little);
+            using (again) Same((film.Film!.Parts.Single(), Math.Round(again.Length, 3), film.Layers.Count), (new Part(0, again.Length), 0.033, 2), "a video of a single frame is saved and opened like any other");
+        }
+        catch (InvalidDataException e) { Check(false, $"a video of a single frame is saved and opened like any other: {e.Message}"); }
+        Refused("only a bit of a single frame", p => Cut(p, moment, f => f with { Parts = [new Part(0, 0.02)] }));
+        Refused("a single frame in two parts", p => Cut(p, moment, f => f with { Parts = [new Part(0, 0.015), new Part(0.015, f.Length)] }));
+        Refused("a single frame backwards", p => Cut(p, moment, f => f with { Parts = [new Part(f.Length, 0)] }));
+        Refused("a part that is too short", p => Cut(p, clip, f => f with { Parts = [new Part(0, 0.04), new Part(2, 4)] }));
+        Refused("a part that ends before it begins", p => Cut(p, clip, f => f with { Parts = [new Part(2, 1)] }));
+        Refused("parts that overlap", p => Cut(p, clip, f => f with { Parts = [new Part(0, 2.5), new Part(2, 4)] }));
+        Refused("a tiny part of a video that is said to be tiny itself", p => Cut(p, clip, f => f with { Length = 0.001, Parts = [new Part(0, 0.001)] }));
+
         try { ProjectFile.Load(project); Check(false, "a video is no picture"); }
         catch (InvalidDataException e) { Check(e.Message.Contains("video"), "and says why"); }
         Check(!Directory.Exists(ImageActions.TempFolder) || Directory.GetDirectories(ImageActions.TempFolder).Length == 0, "nothing is left in the temporary folder");
@@ -749,9 +914,29 @@ static partial class Tests
         var editor = FilmEditor(reel);
         void Back(FrameworkElement view, Size size, string name) => Shot(view, size, $"{folder}/{name}-{theme}.png", (Brush)editor.FindResource("SolidBackgroundFillColorBaseBrush"));
         Wait(400);
+        LayOut((FrameworkElement)editor.Content, new Size(1280, 820));
+        Press(Tree(editor).OfType<Button>().First(b => Equals(b.Content, "\uE9A6")));
         Back((FrameworkElement)editor.Content, new Size(1280, 820), "video");
+        var compressor = new CompressorWindow(reel.Document(), reel);
+        Back((FrameworkElement)compressor.Content, new Size(818, 527), "compressor");
+        var strip = new Timeline();
+        var trimmed = reel.Document();
+        trimmed.SetFilm(trimmed.Film!.Trim(0, false, 0.65).Trim(0, true, 3.4));
+        strip.Load(trimmed, reel);
+        var holder = new Grid { Children = { strip } };
+        LayOut(holder, new Size(920, 108));
+        Wait(200);
+        Back(holder, new Size(920, 108), "trim");
+        var split = reel.Document().Film!.Split(2)!;
+        trimmed.SetFilm(split);
+        LayOut(holder, new Size(920, 108));
+        Back(holder, new Size(920, 108), "split");
+        trimmed.SetFilm(split.Trim(0, true, 1.65).Trim(1, false, 2.25));
+        Back(holder, new Size(920, 108), "split-trim");
+        strip.Load(null, null);
         var tight = FilmEditor(reel);
         Wait(200);
+        Press(Tree(tight).OfType<Button>().First(b => Equals(b.Content, "\uE9A6")));
         Back((FrameworkElement)tight.Content, new Size(editor.MinWidth - 16, editor.MinHeight - 39), "video-small");
         // Only one of them may look after the recording.
         tight.Load(new PaintDocument(screen));
@@ -767,8 +952,21 @@ static partial class Tests
         overlay.BeginByKey(new Point(200, 200));
         overlay.Nudge(new Vector(160, 52), size: true);
         Shot((FrameworkElement)overlay.Content, new Size(1280, 720), $"{folder}/loupe-{theme}.png", Brushes.Black);
-        var bar = new RecordingWindow(new Int32Rect(0, 0, 200, 200));
-        Shot((FrameworkElement)bar.Content, new Size(260, 56), $"{folder}/recording-{theme}.png", bar.Background);
+        // Open while it records, paused with a warning, and folded.
+        foreach (var (name, change) in new (string, Action<RecordingWindow>)[]
+        {
+            ("recording", _ => { }), ("recording-held", bar => { Press(bar.PauseButton); Press(bar.PauseButton); bar.PinButton.IsChecked = true; bar.ShowTrouble(true); }), ("recording-folded", bar => bar.Fold(true)),
+            ("recording-up", bar => { bar.Turn(true); bar.ShowTime(new TimeSpan(1, 29, 50)); }),
+        })
+        {
+            var bar = new RecordingWindow(new Int32Rect(0, 0, 200, 200));
+            var view = (FrameworkElement)bar.Content;
+            LayOut(view, new Size(54, 290));
+            bar.ShowStarted();
+            bar.ShowTime(TimeSpan.FromSeconds(42));
+            change(bar);
+            Shot(view, view.DesiredSize, $"{folder}/{name}-{theme}.png", Brushes.DimGray);
+        }
     }
 
     // ---- What else is new in 1.4 --------------------------------------------------------------------------------

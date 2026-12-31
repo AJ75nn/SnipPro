@@ -18,6 +18,15 @@ sealed record Click(double Time, Point At);
 /// <summary>A shortcut that was pressed during a recording, such as "Ctrl+C".</summary>
 sealed record KeyPress(double Time, string Keys);
 
+enum VideoCodec { H264, Hevc, Av1, Rgb, X264 }
+
+/// <summary>How a video was recorded. It is saved with a project, so that the finished video gets the same quality.</summary>
+readonly record struct RecordingPlan(int Width, int Height, int Fps, int Kbps, VideoCodec Codec, bool Cpu, int Crf = 24, string Preset = "veryfast", int KeyInterval = 250)
+{
+    [JsonIgnore]
+    public string CodecName => Codec switch { VideoCodec.X264 => "x264", VideoCodec.Hevc => "H.265", VideoCodec.Av1 => "AV1", VideoCodec.Rgb => "RGB", _ => "H.264" };
+}
+
 /// <summary>
 /// What makes a document a video. All times are seconds of the recording, not of the finished video. So a drawing stays with what it points at
 /// when something before it is cut out or plays faster.
@@ -30,6 +39,8 @@ sealed record KeyPress(double Time, string Keys);
 [method: JsonConstructor]
 sealed record Film(double Length, Part[] Parts, Int32Rect View, Click[] Clicks, KeyPress[] Keys, bool ShowClicks = false, bool ShowKeys = false, double Sound = 1, double Voice = 1)
 {
+    public RecordingPlan? Recording { get; init; }
+
     /// <summary>The shortest part, and the shortest time of a drawing.</summary>
     public const double Least = 0.1;
     /// <summary>A recording has to be shorter than this, in seconds. That is over eleven days, and only a damaged file claims more.</summary>
@@ -93,9 +104,11 @@ sealed record Film(double Length, Part[] Parts, Int32Rect View, Click[] Clicks, 
     public Film Trim(int part, bool end, double recorded)
     {
         var old = Parts[part];
+        double first = part > 0 ? Parts[part - 1].To : 0, last = part + 1 < Parts.Length ? Parts[part + 1].From : Length;
+        // Where there is less room than the shortest part needs, it takes all there is.
         return With(part, end
-            ? old with { To = Math.Clamp(recorded, old.From + Least, part + 1 < Parts.Length ? Parts[part + 1].From : Length) }
-            : old with { From = Math.Clamp(recorded, part > 0 ? Parts[part - 1].To : 0, old.To - Least) });
+            ? old with { To = Math.Clamp(recorded, Math.Min(old.From + Least, last), last) }
+            : old with { From = Math.Clamp(recorded, first, Math.Max(first, old.To - Least)) });
     }
 
     /// <summary>Leaves out all before or after a time of the finished video. Null when nearly nothing would be left.</summary>

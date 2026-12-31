@@ -16,10 +16,11 @@ sealed class FilmPlayer : IDisposable
     readonly AutoResetEvent wake = new(false);
     readonly Lock gate = new();
     readonly Thread thread;
+    readonly CancellationTokenSource quit = new();
     Film film;
     SoundPlayer? sound;
     double position, started;
-    bool wanted = true, quit;
+    bool wanted = true;
     volatile bool showing;
 
     /// <summary>A frame, its time in the recording, and the time in the finished video.</summary>
@@ -95,7 +96,7 @@ sealed class FilmPlayer : IDisposable
     {
         try
         {
-            using var reader = new VideoReader(reel.Path);
+            using var reader = new VideoReader(reel.Path, reel.Length, quit.Token);
             BitmapSource? last = null;
             while (true)
             {
@@ -104,7 +105,7 @@ sealed class FilmPlayer : IDisposable
                 bool playing, ended;
                 lock (gate)
                 {
-                    if (quit) return;
+                    if (quit.IsCancellationRequested) return;
                     (now, at, playing) = (film, Now(), sound != null);
                     ended = playing && at >= film.Duration;
                     if (!wanted && !playing) at = -1;
@@ -119,20 +120,22 @@ sealed class FilmPlayer : IDisposable
                 if (frame != last || !playing)
                 {
                     showing = true;
-                    ui.BeginInvoke(DispatcherPriority.Render, () => { showing = false; if (!quit) Shown?.Invoke(frame, recorded, at); });
+                    ui.BeginInvoke(DispatcherPriority.Render, () => { showing = false; if (!quit.IsCancellationRequested) Shown?.Invoke(frame, recorded, at); });
                     last = frame;
                 }
                 if (ended) { ui.BeginInvoke(() => { if (Playing && Position >= film.Duration) { Pause(); Ended?.Invoke(); } }); Thread.Sleep(30); }
                 else if (playing) Thread.Sleep(4);
             }
         }
-        catch (Exception e) when (e is COMException or IOException or InvalidDataException) { ui.BeginInvoke(() => { if (!quit) Failed?.Invoke(e.Message); }); }
+        catch (OperationCanceledException) { }
+        catch (Exception e) when (e is COMException or IOException or InvalidDataException) { ui.BeginInvoke(() => { if (!quit.IsCancellationRequested) Failed?.Invoke(e.Message); }); }
     }
 
     public void Dispose()
     {
         Pause();
-        lock (gate) quit = true;
+        // Not only between two frames, or closing the window could wait for a long search.
+        quit.Cancel();
         wake.Set();
         thread.Join();
     }

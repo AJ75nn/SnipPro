@@ -7,7 +7,9 @@ namespace SnipPro;
 static partial class ProjectFile
 {
     /// <summary>What Windows can open as a video.</summary>
-    public static readonly string[] VideoTypes = [".mp4", ".m4v", ".mov", ".wmv", ".avi", ".mkv", ".webm"];
+    public static readonly string[] VideoTypes = [".mp4", ".m4v", ".3gp", ".mov", ".wmv", ".avi", ".mkv", ".webm"];
+
+    internal static IEnumerable<string> ProjectVideoTypes => VideoTypes.Append(LosslessWriter.Extension);
 
     public static bool IsVideo(string path) => VideoTypes.Contains(Path.GetExtension(path).ToLowerInvariant());
 
@@ -23,7 +25,7 @@ static partial class ProjectFile
         catch (InvalidDataException) { return false; }
     }
 
-    static ZipArchiveEntry? VideoIn(ZipArchive zip) => VideoTypes.Select(type => zip.GetEntry(Reel.VideoStem + type)).FirstOrDefault(e => e != null);
+    static ZipArchiveEntry? VideoIn(ZipArchive zip) => ProjectVideoTypes.Select(type => zip.GetEntry(Reel.VideoStem + type)).FirstOrDefault(e => e != null);
 
     /// <summary>Saves a video with everything needed to go on editing it.</summary>
     public static void Save(PaintDocument film, string path, Reel reel)
@@ -84,7 +86,8 @@ static partial class ProjectFile
     {
         var view = film.Film!.View;
         // Subtracted, because a sum with a number from the file can be too large for an int and then counts as negative.
-        if (view.X <= reel.Width - view.Width && view.Y <= reel.Height - view.Height && film.Film.Length <= reel.Length + 1) return (film, reel);
+        // Parts may only be very short when the video itself is, not when the project just says so.
+        if (view.X <= reel.Width - view.Width && view.Y <= reel.Height - view.Height && film.Film.Length <= reel.Length + 1 && film.Film.Length >= Math.Min(Film.Least, reel.Length) / 2) return (film, reel);
         reel.Dispose();
         throw new InvalidDataException(T("The project is damaged."));
     }

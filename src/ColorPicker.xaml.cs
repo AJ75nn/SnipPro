@@ -46,6 +46,57 @@ sealed partial class ColorPicker : Window
         Loaded += (_, _) => { CodeBox.Focus(); CodeBox.SelectAll(); };
     }
 
+    readonly PointerHint preview = new();
+    bool sampling;
+
+    void Screen_Click(object sender, RoutedEventArgs e)
+    {
+        if (!CaptureMouse()) return;
+        sampling = true;
+        Mouse.OverrideCursor = Cursors.Cross;
+        PreviewSample();
+    }
+
+    void PreviewSample()
+    {
+        if (Native.ScreenColor() is Color sample)
+            preview.Show(this, Mouse.GetPosition(this), Hex(sample), sample);
+        else preview.Hide();
+    }
+
+    protected override void OnPreviewMouseMove(MouseEventArgs e)
+    {
+        base.OnPreviewMouseMove(e);
+        if (sampling) PreviewSample();
+    }
+
+    protected override void OnPreviewMouseDown(MouseButtonEventArgs e)
+    {
+        base.OnPreviewMouseDown(e);
+        if (!sampling) return;
+        e.Handled = true;
+        var sample = e.ChangedButton == MouseButton.Left ? Native.ScreenColor() : null;
+        ReleaseMouseCapture();
+        if (sample is Color color) Pick(color);
+    }
+
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        base.OnPreviewKeyDown(e);
+        if (!sampling) return;
+        e.Handled = true;
+        if (e.Key == Key.Escape) ReleaseMouseCapture();
+    }
+
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        if (!sampling) return;
+        sampling = false;
+        Mouse.OverrideCursor = null;
+        preview.Hide();
+    }
+
     internal static string Hex(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
 
     /// <summary>A code such as "#1A2B3C", also without the sign, or null.</summary>

@@ -18,6 +18,10 @@
         <ComboBox x:Name="FpsBox" DockPanel.Dock="Right" Width="190" SelectionChanged="Option_Changed" AutomationProperties.LabeledBy="{Binding ElementName=FpsLabel}"/>
         <TextBlock x:Name="FpsLabel" Text="{local:T 'Pictures per second'}" VerticalAlignment="Center"/>
       </DockPanel>
+      <DockPanel x:Name="RateRow" Margin="0,4">
+        <ComboBox x:Name="RateBox" DockPanel.Dock="Right" Width="190" SelectionChanged="Option_Changed" AutomationProperties.LabeledBy="{Binding ElementName=RateLabel}"/>
+        <TextBlock x:Name="RateLabel" Text="{local:T 'Video bitrate'}" VerticalAlignment="Center"/>
+      </DockPanel>
     </StackPanel>
     <TextBlock x:Name="Note" Style="{StaticResource Small}" TextWrapping="Wrap" MinHeight="34" Margin="0,8,0,0"/>
     <ProgressBar x:Name="Progress" Height="4" Maximum="1" Margin="0,8,0,0" Visibility="Hidden" AutomationProperties.Name="{local:T 'Saving…'}"/>

@@ -43,9 +43,9 @@ sealed partial class EditorWindow
         (player, reel) = (null, video);
         Paper.Playing = false;
         bool film = video != null;
-        FilmPart.Visibility = If(film && !small);
+        FilmPart.Visibility = If(film);
         foreach (var part in new UIElement[] { ResizeButton, RotateButton, LayerTrim, LayerMerge, LayerMergeAll, AddLayerButton }) part.Visibility = If(!film);
-        AddButton.Visibility = If(!film && !small);
+        AddButton.Visibility = If(!film);
         foreach (var button in Tools.Children.OfType<RadioButton>()) button.Visibility = If(button.Tag is Tool.Focus ? film : !film || !PictureTools.Contains((Tool)button.Tag));
         FilmLine.Load(film ? doc : null, video);
         if (!film) return;
@@ -103,6 +103,14 @@ sealed partial class EditorWindow
         PlayButton.Content = playing ? "\uE769" : "\uE768";
     }
 
+    void Compressor_Click(object sender, RoutedEventArgs e)
+    {
+        if (reel == null) return;
+        Stand();
+        Paper.Commit();
+        new CompressorWindow(Doc.Snapshot(), reel) { Owner = this }.ShowDialog();
+    }
+
     void Play_Click(object sender, RoutedEventArgs e)
     {
         if (player == null) return;
@@ -132,7 +140,7 @@ sealed partial class EditorWindow
     void Step(double frames)
     {
         Stand();
-        player?.Seek(FilmLine.Position + frames / 30);
+        player?.Seek(FilmLine.Position + frames / (Doc.Film?.Recording?.Fps ?? 30));
     }
 
     void SetFilm(Film? film, object? gesture = null)
@@ -225,7 +233,7 @@ sealed partial class EditorWindow
         HintStatus.Text = T("Saved");
         if (ProjectFile.Is(file)) path = file;
         // A GIF has no sound and few pictures, and a video saved beside an open project leaves that project as it was. Closing still asks then.
-        else if (path != null || Path.GetExtension(file).Equals(".gif", StringComparison.OrdinalIgnoreCase)) return false;
+        else if (reel?.Lossless == true || path != null || Path.GetExtension(file).Equals(".gif", StringComparison.OrdinalIgnoreCase)) return false;
         if (path != null) Doc.KeepsHidden = Hidden(path);
         kept = true;
         Doc.MarkSaved();

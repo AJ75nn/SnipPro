@@ -56,6 +56,123 @@
     <Setter Property="ToolTipService.ShowOnDisabled" Value="True"/>
     <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}"/>
   </Style>
+  <!-- Everything that records has this red, so nobody takes it for one of the buttons for pictures. -->
+  <SolidColorBrush x:Key="RecordRed" Color="#FF3B30"/>
+  <!-- The corners of the app's icon, around what gets recorded. -->
+  <Geometry x:Key="Viewfinder">M1,5 V1 H5 M13,1 H17 V5 M17,13 V17 H13 M5,17 H1 V13</Geometry>
+  <Style x:Key="IconPath" TargetType="Path">
+    <Setter Property="Stroke" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ButtonBase}}"/>
+    <Setter Property="StrokeThickness" Value="1.4"/>
+    <Setter Property="StrokeLineJoin" Value="Round"/>
+    <!-- Drawings would be mirrored in right-to-left languages, and a right arrow would point left. -->
+    <Setter Property="FlowDirection" Value="LeftToRight"/>
+  </Style>
+  <Style x:Key="Symbol" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource Icons}"/>
+    <Setter Property="FontSize" Value="16"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ButtonBase}}"/>
+  </Style>
+  <Style x:Key="MenuSymbol" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource Icons}"/>
+    <Setter Property="FontSize" Value="15"/>
+  </Style>
+  <ContextMenu x:Key="ModeMenu" x:Shared="False" FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}">
+    <MenuItem Header="{local:T 'Rectangle'}" Tag="Rectangle" IsCheckable="True"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xF407;"/></MenuItem.Icon></MenuItem>
+    <MenuItem Header="{local:T 'Window'}" Tag="Window" IsCheckable="True"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xF7ED;"/></MenuItem.Icon></MenuItem>
+    <MenuItem Header="{local:T 'Full screen'}" Tag="Screen" IsCheckable="True"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xE7F4;"/></MenuItem.Icon></MenuItem>
+    <MenuItem Header="{local:T 'Freeform'}" Tag="Freeform" IsCheckable="True"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xF408;"/></MenuItem.Icon></MenuItem>
+    <MenuItem Header="{local:T 'Several windows or areas'}" Tag="Several" IsCheckable="True"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xE7C4;"/></MenuItem.Icon></MenuItem>
+    <MenuItem Header="{local:T 'Last area'}" Tag="Last" IsCheckable="True"><MenuItem.Icon><TextBlock Style="{StaticResource MenuSymbol}" Text="&#xE8EE;"/></MenuItem.Icon></MenuItem>
+  </ContextMenu>
+  <ContextMenu x:Key="DelayMenu" x:Shared="False" FlowDirection="{Binding Flow, Source={x:Static local:Lang.Current}}">
+    <MenuItem Header="{local:T 'No delay'}" Tag="0" IsCheckable="True"/>
+    <MenuItem Header="{local:T 'In {0} seconds', Keys='3'}" Tag="3" IsCheckable="True"/>
+    <MenuItem Header="{local:T 'In {0} seconds', Keys='5'}" Tag="5" IsCheckable="True"/>
+    <MenuItem Header="{local:T 'In {0} seconds', Keys='10'}" Tag="10" IsCheckable="True"/>
+  </ContextMenu>
+  <!-- The bars that fold into a circle, see Capsule.cs. -->
+  <Style x:Key="CapsuleLine" TargetType="Border">
+    <Setter Property="Background" Value="{DynamicResource DividerStrokeColorDefaultBrush}"/>
+    <Setter Property="Height" Value="1"/>
+    <Setter Property="Margin" Value="13,7"/>
+  </Style>
+  <Style x:Key="CapsuleShell" TargetType="Border">
+    <Setter Property="Background" Value="#F2242426"/>
+    <Setter Property="BorderBrush" Value="#40FFFFFF"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="27"/>
+  </Style>
+  <Style x:Key="CapsuleHead" TargetType="Button">
+    <Setter Property="Width" Value="54"/>
+    <Setter Property="Height" Value="54"/>
+    <Setter Property="FocusVisualStyle">
+      <Setter.Value>
+        <Style>
+          <Setter Property="Control.Template">
+            <Setter.Value><ControlTemplate><Ellipse StrokeThickness="2" Stroke="White"/></ControlTemplate></Setter.Value>
+          </Setter>
+        </Style>
+      </Setter.Value>
+    </Setter>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Grid Background="Transparent">
+            <Ellipse Margin="8">
+              <Ellipse.Fill>
+                <!-- The colors of the app's icon. -->
+                <LinearGradientBrush StartPoint="0.1,0.1" EndPoint="0.8,0.8"><GradientStop Color="#7066FF"/><GradientStop Color="#1FA8FF" Offset="1"/></LinearGradientBrush>
+              </Ellipse.Fill>
+            </Ellipse>
+            <Ellipse x:Name="Glow" Margin="8" Fill="White" Opacity="0"/>
+            <ContentPresenter/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Glow" Property="Opacity" Value="0.18"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <DataTemplate x:Key="RecordWord">
+    <StackPanel Orientation="Horizontal">
+      <Grid Margin="0,0,8,0" VerticalAlignment="Center">
+        <Path Data="{StaticResource Viewfinder}" Stroke="White" StrokeThickness="1.6"/>
+        <Ellipse Width="8" Height="8" Fill="{StaticResource RecordRed}" Margin="0.8,0.8,0,0"/>
+      </Grid>
+      <TextBlock Text="{Binding}" FontFamily="Segoe UI" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+    </StackPanel>
+  </DataTemplate>
+  <Style x:Key="Pill" TargetType="Button">
+    <Setter Property="Height" Value="36"/>
+    <Setter Property="Margin" Value="1"/>
+    <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+    <Setter Property="ToolTipService.InitialShowDelay" Value="300"/>
+    <Setter Property="ToolTipService.ShowOnDisabled" Value="True"/>
+    <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Grid>
+            <Border Background="{TemplateBinding Background}" CornerRadius="20"/>
+            <Border x:Name="Glow" Background="White" Opacity="0" CornerRadius="20"/>
+            <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="False"
+                              TextElement.FontFamily="{StaticResource Icons}" TextElement.FontSize="{TemplateBinding local:Glyph.Size}"/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Glow" Property="Opacity" Value="0.15"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Glow" Property="Opacity" Value="0.3"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.35"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="RecordPill" TargetType="Button" BasedOn="{StaticResource Pill}">
+    <Setter Property="Background" Value="#3DFF3B30"/>
+    <Setter Property="Foreground" Value="White"/>
+  </Style>
   <!-- Lines of text between the corners of a scan frame. -->
   <Geometry x:Key="ScanText">M1,5 V1 H5 M13,1 H17 V5 M17,13 V17 H13 M5,17 H1 V13 M5,6 H13 M5,9 H13 M5,12 H10</Geometry>
   <!-- A capital A with small feet, as in Paint. -->

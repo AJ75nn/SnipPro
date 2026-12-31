@@ -27,7 +27,7 @@ static class Native
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(IntPtr hwnd, uint affinity);
-    [DllImport("user32.dll")] static extern bool GetWindowDisplayAffinity(IntPtr hwnd, out uint affinity);
+    [DllImport("user32.dll")] internal static extern bool GetWindowDisplayAffinity(IntPtr hwnd, out uint affinity);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
     [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr hwnd, int index);
@@ -133,6 +133,15 @@ static class Native
         return 0;
     }
 
+    /// <summary>For the messages of a window that is narrower than Windows wants windows to be (136 pixels).</summary>
+    public static nint AllowNarrow(nint window, int message, nint w, nint l, ref bool handled)
+    {
+        const int getMinMaxInfo = 0x24, minTrackSize = 24;
+        if (message == getMinMaxInfo) Marshal.WriteInt32(l, minTrackSize, 1);
+        // As above, WPF has to read it too.
+        return 0;
+    }
+
     /// <summary>Keeps a window that stays open out of Alt+Tab.</summary>
     public static void HideFromSwitcher(IntPtr hwnd)
     {
@@ -183,6 +192,23 @@ static class Native
         }).ToArray();
         return Imaging.Trim(Imaging.FromPixels(pixels, side, side)) is { } part ? Mark.Picture(part.Image, part.At + new Vector(at.X - side / 2 - screen.X, at.Y - side / 2 - screen.Y)) : null;
     }
+
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr window);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr window, IntPtr context);
+    [DllImport("gdi32.dll")] static extern uint GetPixel(IntPtr context, int x, int y);
+
+    public static System.Windows.Media.Color? ScreenColor() => ScreenColor(Forms.Cursor.Position);
+
+    internal static System.Windows.Media.Color? ScreenColor(Gdi.Point at)
+    {
+        var context = GetDC(IntPtr.Zero);
+        if (context == IntPtr.Zero) return null;
+        try { return FromColorRef(GetPixel(context, at.X, at.Y)); }
+        finally { ReleaseDC(IntPtr.Zero, context); }
+    }
+
+    internal static System.Windows.Media.Color? FromColorRef(uint value) => value == uint.MaxValue ? null :
+        System.Windows.Media.Color.FromRgb((byte)value, (byte)(value >> 8), (byte)(value >> 16));
 
     /// <summary>The rectangle around all monitors. Its origin is negative when a monitor sits left of or above the main one.</summary>
     public static Int32Rect VirtualScreen

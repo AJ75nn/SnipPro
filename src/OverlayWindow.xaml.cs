@@ -103,7 +103,9 @@ sealed partial class OverlayWindow : Window
     public event Action<PaintDocument>? Copied;
     public event Action<SnipMode, int>? DelayRequested;
     /// <summary>The user wants this screen area recorded.</summary>
-    public event Action<Int32Rect>? RecordRequested;
+    public event Action<Int32Rect, TimeSpan?>? RecordRequested;
+    static readonly int[] StopSeconds = [0, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
+    internal TimeSpan? RecordLimit => StopAfter.SelectedIndex > 0 ? TimeSpan.FromSeconds(StopSeconds[StopAfter.SelectedIndex]) : null;
     /// <summary>The user wants this screen area scrolled and captured as one long picture.</summary>
     public event Action<Int32Rect>? ScrollRequested;
 
@@ -121,9 +123,13 @@ sealed partial class OverlayWindow : Window
         this.windows = windows;
         full = new Rect(0, 0, desktop.Width, desktop.Height);
         InitializeComponent();
+        StopAfter.ItemsSource = StopSeconds.Select(seconds => seconds == 0 ? "∞" : TimeSpan.FromSeconds(seconds).ToString(@"hh\:mm\:ss")).ToList();
+        StopAfter.SelectedIndex = 0;
         Root.Width = Surface.Width = desktop.Width;
         Root.Height = Surface.Height = desktop.Height;
         Surface.Paint = PaintSurface;
+        BrushRing.Track(Surface, () => tool is Tool.Brush or Tool.Highlighter && selection.Contains(Mouse.GetPosition(Surface))
+            ? StrokeWidth(tool) : 0);
         AddButton.Visibility = canAdd && !adding ? Visibility.Visible : Visibility.Collapsed;
         AddNowButton.Visibility = adding ? Visibility.Visible : Visibility.Collapsed;
         foreach (var (c, name) in QuickColors.Zip(QuickNames))
@@ -135,7 +141,7 @@ sealed partial class OverlayWindow : Window
             Swatches.Children.Add(swatch);
         }
         foreach (RadioButton b in Modes.Children) b.Visibility = Offers((SnipMode)b.Tag) ? Visibility.Visible : Visibility.Collapsed;
-        foreach (ToggleButton choice in RecordChoices.Children) choice.IsChecked = choice.Tag switch { "Sound" => RecordChoice.Sound, "Microphone" => RecordChoice.Microphone, "Clicks" => RecordChoice.Clicks, _ => RecordChoice.Keys };
+        SyncRecordChoices();
         SetPen(color, size);
         SourceInitialized += (_, _) => Fit();
         DpiChanged += (_, _) => Dispatcher.BeginInvoke(Fit);
@@ -301,7 +307,7 @@ sealed partial class OverlayWindow : Window
 
     void Mode_Checked(object sender, RoutedEventArgs e) => SetMode((SnipMode)((FrameworkElement)e.OriginalSource).Tag);
 
-    void SetMode(SnipMode value)
+    internal void SetMode(SnipMode value)
     {
         if (value == SnipMode.Last)
         {
@@ -349,7 +355,7 @@ sealed partial class OverlayWindow : Window
 
     WindowInfo? WindowAt(Point p) => windows.FirstOrDefault(w => ToLocal(w.Frame).Contains(p));
 
-    void UpdateHover(Point p)
+    internal void UpdateHover(Point p)
     {
         hover = mode is not (SnipMode.Window or SnipMode.Several) ? Rect.Empty : WindowAt(p) is { } window ? ToLocal(window.Frame) : MonitorAt(p).Area;
         Surface.InvalidateVisual();
@@ -513,7 +519,7 @@ sealed partial class OverlayWindow : Window
             default:
                 drag = Drag.Draw;
                 drawing = tool is Tool.Redact ? Mark.Redaction(cover, p) : new Mark { Tool = tool as Tool? ?? Tool.Shape, Shape = tool as ShapeKind? ?? default, Color = color, Points = [p],
-                    Size = tool is Tool.Highlighter ? size * 4 + 6 : size };
+                    Size = StrokeWidth(tool) };
                 break;
         }
     }
@@ -628,9 +634,22 @@ sealed partial class OverlayWindow : Window
         return marks.Exists(m => m.Hit(p, Reach(p) / 2)) ? Cursors.Hand : lasso == null ? Cursors.SizeAll : Cursors.Arrow;
     }
 
+    static double StrokeWidth(object? kind) => kind is Tool.Highlighter ? size * 4 + 6 : size;
+
     void Surface_Wheel(object sender, MouseWheelEventArgs e)
     {
-        if (tool != null || picked >= 0) SetPen(color, Math.Clamp(size + Math.Sign(e.Delta), 1, 40));
+        if (tool is Tool.Redact || (tool == null && picked < 0) || Picked is { IsCover: true } or { IsNumber: true }) return;
+        double next = Math.Clamp(size + Math.Sign(e.Delta), 1, 40);
+        if (next != size) SetPen(color, next);
+        var kind = Picked?.Tool ?? tool;
+        double pixels = kind switch
+        {
+            Tool.Text => TextLook.Size,
+            Tool.Number => 22 + size * 2,
+            _ => StrokeWidth(kind)
+        };
+        BrushRing.ShowSize(e.GetPosition(BrushRing), pixels, kind is Tool.Text or Tool.Number ? 0 : pixels);
+        e.Handled = true;
     }
 
     // ---- Drawings ----------------------------------------------------------------------------------------------
@@ -738,13 +757,26 @@ sealed partial class OverlayWindow : Window
         StartButton.IsEnabled = RecordButton.IsEnabled = ScrollButton.IsEnabled = lasso == null && selection.Width >= Recorder.MinSide && selection.Height >= Recorder.MinSide;
         if (show)
         {
+            if (record) RecordingDetails.Text = RecordingProfile.Current.Summary(ToScreen(selection), RecordChoice.Sound || RecordChoice.Microphone);
             var (area, scale) = MonitorAt(new Point(selection.Right - 1, selection.Bottom - 1));
             foreach (var bar in new[] { ToolBar, actionBar })
             {
                 bar.LayoutTransform = new ScaleTransform(scale, scale);
                 bar.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             }
-            var (tools, actions) = PlaceBars(selection, area, ToolBar.DesiredSize, actionBar.DesiredSize, 8 * scale);
+            // Both bars must fit even on a small display at high DPI. Leave a lane beside the action row.
+            double fit = Math.Min(1, Math.Min(area.Width / (ToolBar.DesiredSize.Width + actionBar.DesiredSize.Width + 12 * scale),
+                area.Height / Math.Max(ToolBar.DesiredSize.Height, actionBar.DesiredSize.Height)));
+            if (fit > 0 && fit < 1)
+            {
+                scale *= fit;
+                foreach (var bar in new[] { ToolBar, actionBar })
+                {
+                    bar.LayoutTransform = new ScaleTransform(scale, scale);
+                    bar.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                }
+            }
+            var (tools, actions) = PlaceBars(selection, area, ToolBar.DesiredSize, actionBar.DesiredSize, 10 * scale);
             Canvas.SetLeft(ToolBar, tools.X);
             Canvas.SetTop(ToolBar, tools.Y);
             Canvas.SetLeft(actionBar, actions.X);
@@ -767,7 +799,25 @@ sealed partial class OverlayWindow : Window
         if (x < monitor.Left) x = Math.Min(sel.Right, monitor.Right) - gap - tools.Width;
         y = Math.Clamp(sel.Bottom - tools.Height, monitor.Top, Math.Max(monitor.Top, monitor.Bottom - tools.Height));
         var t = new Rect(new Point(x, y), tools);
-        if (t.IntersectsWith(a)) t.Y = a.Top - gap - tools.Height >= monitor.Top ? a.Top - gap - tools.Height : a.Bottom + gap;
+        if (t.IntersectsWith(a))
+        {
+            if (a.Top - gap - tools.Height >= monitor.Top) t.Y = a.Top - gap - tools.Height;
+            else if (a.Bottom + gap + tools.Height <= monitor.Bottom) t.Y = a.Bottom + gap;
+            else if (a.Width + gap + t.Width <= monitor.Width)
+            {
+                // Reserve a side lane rather than pushing a tall palette below the display.
+                if (t.Left >= a.Left)
+                {
+                    a.X = Math.Min(a.Left, monitor.Right - t.Width - gap - a.Width);
+                    t.X = a.Right + gap;
+                }
+                else
+                {
+                    a.X = Math.Max(a.Left, monitor.Left + t.Width + gap);
+                    t.X = a.Left - gap - t.Width;
+                }
+            }
+        }
         return (t, a);
     }
 
@@ -780,6 +830,7 @@ sealed partial class OverlayWindow : Window
     public void SetTool(object? value)
     {
         CommitText();
+        BrushRing.Clear();
         tool = value;
         Unpick();
         // The pointer has no tag, so it is lit when there is no tool.
@@ -876,7 +927,7 @@ sealed partial class OverlayWindow : Window
         {
             x.Color = color;
             if (resized && x.IsText) x.Font = TextLook;
-            else if (resized && !x.IsNumber) x.Size = x.Tool == Tool.Highlighter ? size * 4 + 6 : size;
+            else if (resized && !x.IsNumber) x.Size = StrokeWidth(x.Tool);
         }))]);
     }
 
@@ -946,16 +997,33 @@ sealed partial class OverlayWindow : Window
         Finished?.Invoke(picture);
     }
 
+    void SyncRecordChoices()
+    {
+        foreach (ToggleButton choice in RecordChoices.Children) choice.IsChecked = choice.Tag switch { "Sound" => RecordChoice.Sound, "Microphone" => RecordChoice.Microphone, "Camera" => RecordChoice.Camera, "Clicks" => RecordChoice.Clicks, _ => RecordChoice.Keys };
+    }
+
+    void RecordingSettings_Click(object sender, RoutedEventArgs e)
+    {
+        var settings = new SettingsWindow { Owner = this, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.CenterScreen };
+        settings.ShowRecording(ToScreen(selection));
+        settings.ShowDialog();
+        SyncRecordChoices();
+        ShowBars();
+        Surface.Focus();
+    }
+
     void RecordChoice_Click(object sender, RoutedEventArgs e)
     {
         if (e.OriginalSource is not ToggleButton { IsChecked: { } on } choice) return;
         switch (choice.Tag)
         {
+            case "Camera": RecordChoice.Camera = on; break;
             case "Sound": RecordChoice.Sound = on; break;
             case "Microphone": RecordChoice.Microphone = on; break;
             case "Clicks": RecordChoice.Clicks = on; break;
             default: RecordChoice.Keys = on; break;
         }
+        ShowBars();
         // Enter should start the recording and not press this button again.
         Surface.Focus();
     }
@@ -995,8 +1063,9 @@ sealed partial class OverlayWindow : Window
     {
         var area = ToScreen(selection);
         KeepDesktop = true;
+        var limit = RecordLimit;
         CloseTaken();
-        RecordRequested?.Invoke(area);
+        RecordRequested?.Invoke(area, limit);
     }
 
     void Scroll_Click(object sender, RoutedEventArgs e)
