@@ -997,6 +997,8 @@ static partial class Tests
         Wait(900);
         Check(pause.IsVisible, "and open");
         bar.PinButton.IsChecked = false;
+        Press(bar.PinButton);
+        backdrop.Activate();
         Until(() => !pause.IsVisible, "without the pin they fold by themselves when the user works elsewhere");
         Motion.Rest = 600_000;
         bar.Fold(false);

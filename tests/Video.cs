@@ -65,6 +65,36 @@ static partial class Tests
         return clip;
     }
 
+    /// <summary>
+    /// Five seconds of blue at four frames a second, white from 2 to 3 seconds. It is in fragments, as programs write it that must not lose all when they crash,
+    /// and says nowhere how long it is. Windows can't write such files, so this one is from ffmpeg: color=c=blue:s=64x64:r=4:d=5 with a white drawbox, libx264 without
+    /// B-frames, -movflags frag_keyframe+empty_moov+default_base_moof+skip_trailer.
+    /// </summary>
+    static byte[] Endless() => Convert.FromBase64String("""
+        AAAAHGZ0eXBpc281AAACAGlzbzVpc282bXA0MQAAAsttb292AAAAbG12aGQAAAAAAAAAAAAAAAAAAAPoAAAAAAABAAABAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAAAAA
+        AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAB8nRyYWsAAABcdGtoZAAAAAMAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAEAAAAAAQAAA
+        AEAAAAAAAY5tZGlhAAAAIG1kaGQAAAAAAAAAAAAAAAAAAEAAAAAAAFXEAAAAAAAtaGRscgAAAAAAAAAAdmlkZQAAAAAAAAAAAAAAAFZpZGVvSGFuZGxlcgAAAAE5bWluZgAAABR2bWhkAAAAAQAAAAAAAAAAAAAA
+        JGRpbmYAAAAcZHJlZgAAAAAAAAABAAAADHVybCAAAAABAAAA+XN0YmwAAACtc3RzZAAAAAAAAAABAAAAnWF2YzEAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAQABAAEgAAABIAAAAAAAAAAEMTGF2YyBsaWJ4MjY0
+        AAAAAAAAAAAAAAAAAAAAAAAAAAAY//8AAAA3YXZjQwFkAAr/4QAZZ2QACqxMIiE2AiAAAAMAIAAAAwEB4kTCMAEAB2joQwRLIsD9+PgAAAAAEHBhc3AAAAABAAAAAQAAABBzdHRzAAAAAAAAAAAAAAAQc3RzYwAA
+        AAAAAAAAAAAAFHN0c3oAAAAAAAAAAAAAAAAAAAAQc3RjbwAAAAAAAAAAAAAAKG12ZXgAAAAgdHJleAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAAAAAD11ZHRhAAAANW1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAG1k
+        aXJhcHBsAAAAAAAAAAAAAAAACGlsc3QAAAC4bW9vZgAAABBtZmhkAAAAAAAAAAEAAACgdHJhZgAAABx0ZmhkAAIAOAAAAAEAABAAAAAAKAEBAAAAAAAUdGZkdAEAAAAAAAAAAAAAAAAAAGh0cnVuAAACBQAAABQA
+        AADAAgAAAAAAACgAAAAOAAAAEgAAABMAAAATAAAAFAAAABQAAAAVAAAAKQAAABYAAAAWAAAAFwAAACEAAAAYAAAAGQAAABkAAAAZAAAAGQAAABkAAAAZAAAB7m1kYXQAAAAkZYiCAl/+21vzLKpSiq0ORvowkv1w
+        6sva+BkJt0dEOC4DWD2jAAAACkGaHYgl//6M02AAAAAOQZor8EGTKYQS//6M02EAAAAPQZo5PBB5MpgQS//+jNNgAAAAD0GaSXwQfkymAQS//ozTYQAAABBBmlm8EH+TKYAQS//+jNNhAAAAEEGaafwQf+TKYAEE
+        f/44jcEAAAARQZp4jwQf/kymAAQQ//3xrYEAAAAlQZqInwQf/5MpgABBL8Foa4FNcwG70u9NROVuGVgVffXmqXX9wAAAABJBmpivBB//5MpgAAQS//6M02AAAAASQZqovwQf//kymAAAQS/+jNNhAAAAE0GauM8E
+        H//+TKYAAAQS//6M02AAAAAdQZrI3wQf//+QxoLgCAwfAOgHwdAAAAQS//6M02AAAAAUQZrY7wQf///kymAAAAQS//6M02EAAAAVQZro/wQf///5MpgAAAMAQS/+jNNhAAAAFUGa94IP////JlMAAAMAAgl//ozT
+        YQAAABVBmweCD////yZTAAADAAIJf/6M02AAAAAVQZsXgg////8mUwAAAwACCX/+jNNgAAAAFUGbJ4IP////JlMAAAMAAgj//jiNwQAAABVBmzeCD////yZTAAADAAIIf/3xrYA=
+        """);
+
+    /// <summary>A single frame, which lasts a thirtieth of a second.</summary>
+    static string Moment(string folder, string name = "moment.mp4")
+    {
+        string path = Path.Combine(folder, name);
+        using var writer = VideoWriter.Create(path, ClipWidth, ClipHeight, 30, 1_000_000, sound: false);
+        writer.Add(new byte[ClipWidth * ClipHeight * 4], 0, 1 / 30.0);
+        writer.Finish();
+        return path;
+    }
+
     static short[] Beep(long at, int count, bool on = true) => [.. Enumerable.Range(0, count).SelectMany(i => (short)(on ? 12000 * Math.Sin((at + i) * 2 * Math.PI * 1000 / SoundTrack.Rate) : 0) is var s ? new[] { s, s } : [])];
 
     static Color PixelOf(BitmapSource image, int x, int y) => Imaging.Pixels(image)[y * image.PixelWidth + x] is var p ? Color.FromRgb((byte)(p >> 16), (byte)(p >> 8), (byte)p) : default;
@@ -126,6 +156,10 @@ static partial class Tests
         Same((Parts(cut.Trim(0, true, 9)), Parts(cut.Trim(1, false, 1)), Parts(cut.Trim(1, true, 1)), Parts(cut.Trim(0, false, -4))), ("0-6 6-10x2", "0-3 3-10x2", "0-3 6-6.1x2", "0-3 6-10x2"), "a part ends at its neighbours and at the ends of the recording");
         Same((Parts(cut.CutOff(4, before: true)), Parts(cut.CutOff(4, before: false)), Parts(cut.CutOff(2, before: false))), ("8-10x2", "0-3 6-8x2", "0-2"), "all before or after a moment is cut off");
         Same(Parts(film.Without(0)), "none", "one part always stays");
+        var brief = new Film(0.03, 640, 360, [], []);
+        Same((Parts(brief.Trim(0, true, 0.01)), Parts(brief.Trim(0, true, 9)), Parts(brief.Trim(0, false, 0.02)), Parts(brief.Trim(0, false, -4))), ("0-0.03", "0-0.03", "0-0.03", "0-0.03"), "a video that is too short to trim stays whole");
+        var tight = film with { Parts = [new Part(0, 3), new Part(3, 3.06), new Part(3.06, 10)] };
+        Same((Parts(tight.Trim(1, true, 3.01)), Parts(tight.Trim(1, false, 3.05))), ("0-3 3-3.06 3.06-10", "0-3 3-3.06 3.06-10"), "and so does a short part between its neighbours");
 
         // Zooms.
         var area = new Rect(0, 0, 640, 360);
@@ -392,7 +426,7 @@ static partial class Tests
         double? Opened(Func<double> open) { try { return Math.Round(open(), 3); } catch (InvalidDataException) { return null; } }
         double? Read() => Opened(() => { using var reader = new VideoReader(path); return reader.Length; });
         double? Open() => Opened(() => { using var reel = Reel.Open(path); return reel.Document().Film!.Length; });
-        foreach (var (what, bytes) in new[] { ("nothing", Claiming(clip, 1, 0)), ("less than nothing", Claiming(clip, 30_000, 15_000, late: 30_000)), ("more than a project may hold", Claiming(clip, 1, 1_000_000)), ("a hundred years", Claiming(clip, 1, uint.MaxValue)) })
+        foreach (var (what, bytes) in new[] { ("less than nothing", Claiming(clip, 30_000, 15_000, late: 30_000)), ("more than a project may hold", Claiming(clip, 1, 1_000_000)), ("a hundred years", Claiming(clip, 1, uint.MaxValue)) })
         {
             File.WriteAllBytes(path, bytes);
             Same((Read(), Open()), (null, null), $"a video that lasts {what} is refused");
@@ -406,12 +440,53 @@ static partial class Tests
         Same((Read(), Open(), FlashesIn(path)), (4.0, 4.0, "1.0 3.0"), "a video that begins late counts from its first frame");
         File.WriteAllBytes(path, Claiming(clip, 1, 50_000));
         Same((Read(), Open()), (50_000.0, 50_000.0), "a silent video may be longer than sound can be");
-        using (var writer = VideoWriter.Create(path, ClipWidth, ClipHeight, 30, 1_000_000, sound: false))
-        {
-            writer.Add(new byte[ClipWidth * ClipHeight * 4], 0, 1 / 30.0);
-            writer.Finish();
-        }
+        File.Delete(path);
+        File.Move(Moment(folder), path);
         Same((Read(), Open()), (0.033, 0.033), "a single frame is a video too");
+
+        // What is refused for another reason has to be let go of too.
+        void LetGo(string what, string file)
+        {
+            try { new VideoReader(file).Dispose(); Check(false, $"{what} is refused"); }
+            catch (Exception e) when (e is InvalidDataException or System.Runtime.InteropServices.COMException) { }
+            try { using var alone = new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None); Check(true, "let go of"); }
+            catch (IOException) { Check(false, $"{what} is let go of"); }
+        }
+        string heard = Path.Combine(folder, "sound.wav");
+        using (var track = SoundTrack.Create(heard)) { track.Put(0, Beep(0, 4800)); track.Finish(); }
+        LetGo("sound without a picture", heard);
+        byte[] frames = Endless();
+        string none = Path.Combine(folder, "none.mp4");
+        File.WriteAllBytes(none, frames[..(frames.AsSpan().IndexOf("moof"u8) - 4)]);
+        LetGo("a video without frames", none);
+
+        // Files in fragments often don't say how long they are, although all frames are there.
+        string Whites(params double[] times)
+        {
+            using var reader = new VideoReader(path);
+            return string.Join(" ", times.Select(t => IsWhite(PixelOf(reader.FrameAt(t), reader.Width * 3 / 4, reader.Height * 3 / 4)) ? 1 : 0));
+        }
+        File.WriteAllBytes(path, Claiming(clip, 1, 0));
+        Same((Read(), Open(), FlashesIn(path)), (4.0, 4.0, "1.0 3.0"), "a video that claims to last nothing is as long as its frames");
+        Same(Whites(0, 3.95, 3.05, 0.5, 1.05, 0), "0 0 1 0 1 0", "and shows any of them, though Windows does not jump to a time beyond what it claims");
+        File.WriteAllBytes(path, Claiming(clip, 30_000, 30_000, late: 30_000));
+        Same((Read(), FlashesIn(path)), (4.0, "1.0 3.0"), "so is one that only tells when its last fragment begins");
+        File.WriteAllBytes(path, Endless());
+        Same((Read(), Open(), FlashesIn(path)), (5.0, 5.0, "2.0"), "and one that says nothing about it");
+        Same(Whites(0, 4.9, 2.1, 1.9, 2.9, 0), "0 0 1 0 1 0", "whose frames can be seen in any order too");
+        string taken = Path.Combine(folder, "taken.mp4");
+        VideoWriter.AddSound(path, taken, 0, (_, _) => { });
+        Same((VideoWriter.CountFrames(taken), FlashesIn(taken)), (20, "2.0"), "and taken over as they are, from the first to the last");
+        using (var stop = new CancellationTokenSource())
+        using (var reader = new VideoReader(path, stop: stop.Token))
+        {
+            stop.Cancel();
+            try { reader.FrameAt(4.9); Check(false, "a search for a frame can be stopped"); }
+            catch (OperationCanceledException) { Check(true, "stopped"); }
+        }
+        File.WriteAllBytes(path, Endless()[..^300]);
+        Check(Read() is null or > 0 and < 5, "one that was cut off is refused or shorter");
+        File.Delete(path);
     });
 
     static void SoundTracks() => InFolder(folder =>
@@ -557,6 +632,33 @@ static partial class Tests
             throw new InvalidDataException();
         });
         Refused("a missing video", p => { using var zip = System.IO.Compression.ZipFile.Open(p, System.IO.Compression.ZipArchiveMode.Update); zip.GetEntry("video.mp4")!.Delete(); });
+
+        // Any video that opens can be saved and opened again, also one that is shorter than a part may be.
+        string moment = Moment(folder), little = Path.Combine(folder, "little.snippro");
+        void Cut(string path, string video, Func<Film, Film> change)
+        {
+            using var reel = Reel.Open(video);
+            var doc = reel.Document();
+            doc.ShowFrame(reel.First, 0);
+            doc.Add(new Mark { Tool = Tool.Text, Text = "Hello", Points = [new Point(20, 20)] });
+            doc.SetFilm(change(doc.Film!));
+            ProjectFile.Save(doc, path, reel);
+        }
+        Cut(little, moment, f => f);
+        try
+        {
+            (film, var again) = ProjectFile.LoadVideo(little);
+            using (again) Same((film.Film!.Parts.Single(), Math.Round(again.Length, 3), film.Layers.Count), (new Part(0, again.Length), 0.033, 2), "a video of a single frame is saved and opened like any other");
+        }
+        catch (InvalidDataException e) { Check(false, $"a video of a single frame is saved and opened like any other: {e.Message}"); }
+        Refused("only a bit of a single frame", p => Cut(p, moment, f => f with { Parts = [new Part(0, 0.02)] }));
+        Refused("a single frame in two parts", p => Cut(p, moment, f => f with { Parts = [new Part(0, 0.015), new Part(0.015, f.Length)] }));
+        Refused("a single frame backwards", p => Cut(p, moment, f => f with { Parts = [new Part(f.Length, 0)] }));
+        Refused("a part that is too short", p => Cut(p, clip, f => f with { Parts = [new Part(0, 0.04), new Part(2, 4)] }));
+        Refused("a part that ends before it begins", p => Cut(p, clip, f => f with { Parts = [new Part(2, 1)] }));
+        Refused("parts that overlap", p => Cut(p, clip, f => f with { Parts = [new Part(0, 2.5), new Part(2, 4)] }));
+        Refused("a tiny part of a video that is said to be tiny itself", p => Cut(p, clip, f => f with { Length = 0.001, Parts = [new Part(0, 0.001)] }));
+
         try { ProjectFile.Load(project); Check(false, "a video is no picture"); }
         catch (InvalidDataException e) { Check(e.Message.Contains("video"), "and says why"); }
         Check(!Directory.Exists(ImageActions.TempFolder) || Directory.GetDirectories(ImageActions.TempFolder).Length == 0, "nothing is left in the temporary folder");

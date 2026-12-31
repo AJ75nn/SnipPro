@@ -265,7 +265,7 @@ static class FilmExport
         }).ToList();
         try
         {
-            using var reader = new VideoReader(reel.Path);
+            using var reader = new VideoReader(reel.Path, reel.Length, stop);
             var waiting = new Queue<Task<byte[]>>();
             int sent = 0;
             for (int at = 0; at < count; at++)

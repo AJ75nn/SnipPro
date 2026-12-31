@@ -8,9 +8,13 @@ namespace SnipPro;
 /// <summary>Reads the frames of a video as pictures. Going forward is fast; going back starts again at the key frame before. For one thread at a time.</summary>
 sealed class VideoReader : IDisposable
 {
-    readonly IMFSourceReader reader = null!;
     readonly LosslessReader? lossless;
+    readonly string path;
+    readonly CancellationToken stop;
     readonly int stride, frameHeight;
+    IMFSourceReader reader = null!;
+    /// <summary>Windows can't jump to a time in this file, only read it from the beginning on. That is so for videos without a list of their frames, as browsers record them.</summary>
+    bool straight;
     /// <summary>The frame that shows, and the one that takes its place.</summary>
     (IMFSample Sample, double Time)? current, next;
     BitmapSource? picture;
@@ -23,10 +27,13 @@ sealed class VideoReader : IDisposable
     /// <summary>In seconds.</summary>
     public double Length { get; }
 
+    /// <param name="length">How long it is, if that is known already. Some files have to be read as a whole to find out.</param>
+    /// <param name="stop">Ends a search for a frame, which can take minutes in a file without a list of its frames.</param>
     /// <exception cref="COMException">Windows can't read this file.</exception>
     /// <exception cref="InvalidDataException">It is damaged or empty.</exception>
-    public VideoReader(string path)
+    public VideoReader(string path, double? length = null, CancellationToken stop = default)
     {
+        (this.path, this.stop) = (path, stop);
         if (Path.GetExtension(path) == LosslessWriter.Extension)
         {
             lossless = new LosslessReader(path);
@@ -34,27 +41,88 @@ sealed class VideoReader : IDisposable
             return;
         }
         Mf.Start();
-        var switches = Mf.Switches(Mf.Converts);
-        Mf.MFCreateSourceReaderFromURL(path, switches, out reader);
-        reader.SetStreamSelection(Mf.AllStreams, false);
-        reader.SetStreamSelection(Mf.VideoStream, true);
-        Mf.MFCreateMediaType(out var wanted);
-        wanted.SetGUID(Mf.MajorType, Mf.Video);
-        wanted.SetGUID(Mf.Subtype, Mf.Rgb32);
-        reader.SetCurrentMediaType(Mf.VideoStream, 0, wanted);
-        (Width, Height, stride, frameHeight) = Shape();
-        if (Width is < 1 or > PaintDocument.MaxSide || Height is < 1 or > PaintDocument.MaxSide || Math.Abs((long)stride) < Width * 4L || Math.Abs((long)stride) * frameHeight > int.MaxValue) throw Damaged();
-        reader.GetPresentationAttribute(Mf.WholeFile, Mf.Duration, out var length);
-        Mf.Free(wanted);
-        Mf.Free(switches);
-        next = Read() ?? throw new InvalidDataException(T("The video is empty."));
-        late = next.Value.Time;
-        next = (next.Value.Sample, 0);
-        Length = length.Value / Mf.Second - late;
-        if (Length is > 0 and < Film.Longest) return;
-        // Who asked for it gets nothing to dispose, so the file would stay open.
-        Dispose();
-        throw Damaged();
+        reader = Open(path, unpack: true);
+        try
+        {
+            (Width, Height, stride, frameHeight) = Shape();
+            if (Width is < 1 or > PaintDocument.MaxSide || Height is < 1 or > PaintDocument.MaxSide || Math.Abs((long)stride) < Width * 4L || Math.Abs((long)stride) * frameHeight > int.MaxValue) throw Damaged();
+            next = Read() ?? throw new InvalidDataException(T("The video is empty."));
+            late = next.Value.Time;
+            next = (next.Value.Sample, 0);
+            Length = length ?? End() - late;
+            if (Length is not (> 0 and < Film.Longest)) throw Damaged();
+        }
+        catch
+        {
+            // Who asked for it gets nothing to dispose, so the file would stay open.
+            Dispose();
+            throw;
+        }
+    }
+
+    /// <param name="unpack">Gives plain pixels. Without it the frames come as they are in the file, which is many times as fast.</param>
+    internal static IMFSourceReader Open(string path, bool unpack)
+    {
+        var switches = unpack ? Mf.Switches(Mf.Converts) : null;
+        IMFSourceReader? made = null;
+        IMFMediaType? wanted = null;
+        try
+        {
+            Mf.MFCreateSourceReaderFromURL(path, switches, out made);
+            made.SetStreamSelection(Mf.AllStreams, false);
+            made.SetStreamSelection(Mf.VideoStream, true);
+            if (!unpack) return made;
+            Mf.MFCreateMediaType(out wanted);
+            wanted.SetGUID(Mf.MajorType, Mf.Video);
+            wanted.SetGUID(Mf.Subtype, Mf.Rgb32);
+            made.SetCurrentMediaType(Mf.VideoStream, 0, wanted);
+            return made;
+        }
+        catch
+        {
+            Mf.Free(made);
+            throw;
+        }
+        finally
+        {
+            Mf.Free(wanted);
+            Mf.Free(switches);
+        }
+    }
+
+    /// <summary>When the video ends, in the time of the file.</summary>
+    double End()
+    {
+        double claimed = reader.GetPresentationAttribute(Mf.WholeFile, Mf.Duration, out var end) == 0 ? end.Value / Mf.Second : 0;
+        // Files that are written in fragments, so that a crash does not cost all of them, may say nothing. Or Windows takes the beginning of the last fragment for the end, which is no time at all when there is only one.
+        return claimed == 0 || Math.Abs(claimed - late) < 0.001 ? EndOfFrames() : claimed;
+    }
+
+    /// <summary>When the last frame ends. This reads the whole file but unpacks nothing, so an hour takes a few seconds.</summary>
+    double EndOfFrames()
+    {
+        var packed = Open(path, unpack: false);
+        try
+        {
+            double end = 0;
+            // A few false bytes can promise billions of frames. All together they can't be larger than the file, and each needs some bytes for its place and time.
+            for (long left = 2 * new FileInfo(path).Length; left > 0; left -= 8)
+            {
+                packed.ReadSample(Mf.VideoStream, 0, out _, out int flags, out long time, out var sample);
+                if (sample != null)
+                {
+                    if (sample.GetSampleDuration(out long stays) != 0) stays = 0;
+                    sample.GetTotalLength(out int size);
+                    Mf.Free(sample);
+                    end = Math.Max(end, (time + (double)stays) / Mf.Second);
+                    left -= size;
+                }
+                if ((flags & Mf.Broken) != 0) break;
+                if ((flags & Mf.EndOfStream) != 0) return end;
+            }
+            throw Damaged();
+        }
+        finally { Mf.Free(packed); }
     }
 
     static InvalidDataException Damaged() => new(T("The video is damaged."));
@@ -98,7 +166,7 @@ sealed class VideoReader : IDisposable
     {
         // Rounded times must not show the frame before.
         time += 0.0005;
-        if (current is { } now && (time < now.Time || !ended && time > now.Time + 3) || current == null && ended) Seek(time);
+        if (current is { } now && (time < now.Time || !ended && !straight && time > now.Time + 3) || current == null && ended) Seek(time);
         if (current == null) (current, next, picture) = (next ?? Read() ?? throw new InvalidDataException(T("The video is empty.")), null, null);
         while (true)
         {
@@ -111,16 +179,25 @@ sealed class VideoReader : IDisposable
 
     void Seek(double time)
     {
+        straight = straight || reader.SetCurrentPosition(Guid.Empty, PropVariant.Of((long)((Math.Clamp(time, 0, Math.Max(0, Length - 0.001)) + late) * Mf.Second))) != 0;
+        if (straight)
+        {
+            // After a jump that failed, some files give no more frames at all.
+            // shortcut: every way back unpacks the video from its beginning again, which gets slow after some minutes. Copy it into a file with a list of its frames if anyone edits long ones.
+            var again = Open(path, unpack: true);
+            Mf.Free(reader);
+            reader = again;
+        }
         Mf.Free(current?.Sample);
         Mf.Free(next?.Sample);
         (current, next, picture, ended) = (null, null, null, false);
-        reader.SetCurrentPosition(Guid.Empty, PropVariant.Of((long)((Math.Clamp(time, 0, Math.Max(0, Length - 0.001)) + late) * Mf.Second)));
     }
 
     (IMFSample, double)? Read()
     {
         while (!ended)
         {
+            stop.ThrowIfCancellationRequested();
             reader.ReadSample(Mf.VideoStream, 0, out _, out int flags, out long time, out var sample);
             ended = (flags & Mf.EndOfStream) != 0;
             // After an error every further read gives the same error, without an end.
@@ -354,14 +431,14 @@ sealed class VideoWriter : IDisposable
     public static void AddSound(string from, string to, long samples, Action<long, short[]> sound)
     {
         Mf.Start();
-        Mf.MFCreateSourceReaderFromURL(from, null, out var reader);
+        (long[], long)? decode;
+        var reader = VideoReader.Open(from, unpack: false);
         // Left to the garbage collector it would keep the file of the user open.
-        try
-        {
-            reader.SetStreamSelection(Mf.AllStreams, false);
-            reader.SetStreamSelection(Mf.VideoStream, true);
-            AddSound(reader, to, samples, sound, DecodeTimes(reader));
-        }
+        try { decode = DecodeTimes(reader); }
+        finally { Mf.Free(reader); }
+        // Opened again, because Windows can't go back to the beginning of every file.
+        reader = VideoReader.Open(from, unpack: false);
+        try { AddSound(reader, to, samples, sound, decode); }
         finally { Mf.Free(reader); }
     }
 
@@ -383,7 +460,6 @@ sealed class VideoWriter : IDisposable
             told = sample.GetUINT64(Mf.DecodeTime, out _) == 0;
             Mf.Free(sample);
         }
-        reader.SetCurrentPosition(Guid.Empty, PropVariant.Of(0L));
         if (told || shown.Zip(shown.Skip(1)).All(p => p.First < p.Second)) return null;
         // The same times in order. Frames show so much later that none does before it is decoded.
         var times = shown.Order().ToArray();

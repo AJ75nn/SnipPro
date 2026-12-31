@@ -86,7 +86,8 @@ static partial class ProjectFile
     {
         var view = film.Film!.View;
         // Subtracted, because a sum with a number from the file can be too large for an int and then counts as negative.
-        if (view.X <= reel.Width - view.Width && view.Y <= reel.Height - view.Height && film.Film.Length <= reel.Length + 1) return (film, reel);
+        // Parts may only be very short when the video itself is, not when the project just says so.
+        if (view.X <= reel.Width - view.Width && view.Y <= reel.Height - view.Height && film.Film.Length <= reel.Length + 1 && film.Film.Length >= Math.Min(Film.Least, reel.Length) / 2) return (film, reel);
         reel.Dispose();
         throw new InvalidDataException(T("The project is damaged."));
     }

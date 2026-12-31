@@ -86,7 +86,7 @@ sealed class Timeline : FrameworkElement
         void Tell(Action show) => dispatcher.BeginInvoke(DispatcherPriority.Background, () => { if (!stop.IsCancellationRequested) { show(); InvalidateVisual(); } });
         try
         {
-            using (var reader = new VideoReader(video.Path))
+            using (var reader = new VideoReader(video.Path, video.Length, stop))
             {
                 double step = Math.Max(0.5, video.Length / 40);
                 for (double at = 0; at < video.Length && !stop.IsCancellationRequested; at += step)
@@ -102,7 +102,7 @@ sealed class Timeline : FrameworkElement
             Tell(() => peaks = loud);
         }
         // The video was closed meanwhile, or can't be read. Then the player says so.
-        catch (Exception e) when (e is COMException or IOException or InvalidDataException or ObjectDisposedException) { }
+        catch (Exception e) when (e is COMException or IOException or InvalidDataException or ObjectDisposedException or OperationCanceledException) { }
     }
 
     /// <summary>The moment of the finished video that shows, in seconds.</summary>
