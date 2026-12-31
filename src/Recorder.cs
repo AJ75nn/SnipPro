@@ -39,6 +39,8 @@ sealed class Recorder(Int32Rect area, string path, RecordClock? time = null, Tim
     internal Webcam? Camera { get; set; }
     internal Func<Task>? BeforeStart { get; set; }
     internal bool Stopping => stopping;
+    /// <inheritdoc cref="ScreenCopy.Pictures"/>
+    internal (int New, int Missed)? Pictures { get; private set; }
     public TimeSpan Elapsed => TimeSpan.FromSeconds(clock.Now);
 
     /// <summary>Where a point of the screen is in the video, or null when it is beside it.</summary>
@@ -96,9 +98,9 @@ sealed class Recorder(Int32Rect area, string path, RecordClock? time = null, Tim
     public async Task Run()
     {
         // Otherwise Windows rounds every wait up to 16 milliseconds, and every few pictures one is missing.
-        ScreenCopy.timeBeginPeriod(1);
+        ScreenCopy.FineTimer(true);
         try { await Record(); }
-        finally { ScreenCopy.timeEndPeriod(1); }
+        finally { ScreenCopy.FineTimer(false); }
     }
 
     async Task Record()
@@ -235,6 +237,7 @@ sealed class Recorder(Int32Rect area, string path, RecordClock? time = null, Tim
     byte[] Grab(ScreenCopy screen, Gdi.Bitmap? scaled = null)
     {
         screen.Take();
+        Pictures = screen.Pictures;
         Native.DrawPointer(screen.Canvas, area.X, area.Y);
         Camera?.Draw(screen.Canvas, width, height);
         screen.Canvas.Flush(Gdi.Drawing2D.FlushIntention.Sync);
@@ -270,8 +273,9 @@ sealed class Recorder(Int32Rect area, string path, RecordClock? time = null, Tim
 }
 
 /// <summary>
-/// Copies an area of the screen into the same memory again and again. Each copy lasts until the monitor shows its next picture, or the one after that.
-/// So with many pictures per second the next copy begins as soon as the one before was read, and not only when it is time for it.
+/// Copies an area of the screen into the same memory again and again, from the graphics cards when they can (<see cref="ScreenDuplication"/>), and through GDI otherwise.
+/// A copy through GDI lasts until the monitor shows its next picture, or the one after that.
+/// So with many pictures per second the next one begins as soon as the one before was read, and not only when it is time for it.
 /// </summary>
 sealed class ScreenCopy : IDisposable
 {
@@ -287,30 +291,48 @@ sealed class ScreenCopy : IDisposable
     [DllImport("gdi32.dll")] static extern bool DeleteDC(nint dc);
     [DllImport("gdi32.dll")] static extern bool BitBlt(nint to, int x, int y, int width, int height, nint from, int fromX, int fromY, uint how);
     [DllImport("gdi32.dll")] internal static extern bool GdiFlush();
-    [DllImport("winmm.dll")] internal static extern int timeBeginPeriod(int milliseconds);
-    [DllImport("winmm.dll")] internal static extern int timeEndPeriod(int milliseconds);
+    [DllImport("winmm.dll")] static extern int timeBeginPeriod(int milliseconds);
+    [DllImport("winmm.dll")] static extern int timeEndPeriod(int milliseconds);
+    [DllImport("kernel32.dll")] static extern bool SetProcessInformation(nint process, int kind, int[] state, int size);
+
+    /// <summary>Lets waits end within a millisecond, or leaves them to Windows again.</summary>
+    internal static void FineTimer(bool on)
+    {
+        const int thisProcess = -1, powerThrottling = 4, ignoreTimer = 4;
+        // Windows 11 would not keep to it while all windows of SnipPro are covered. Windows 10 does not know this switch and always keeps to it.
+        if (on) SetProcessInformation(thisProcess, powerThrottling, [1, ignoreTimer, 0], 12);
+        _ = on ? timeBeginPeriod(1) : timeEndPeriod(1);
+    }
 
     /// <summary>A copy that was made longer ago than this shows what was there before a pause.</summary>
     static readonly TimeSpan Fresh = TimeSpan.FromMilliseconds(60);
+    /// <summary>How long to wait before asking the graphics cards again, and how often. They need a moment after the resolution changed.</summary>
+    static readonly TimeSpan Again = TimeSpan.FromSeconds(0.5);
+    const int Tries = 10;
 
     readonly int x, y, width, height;
+    readonly bool upsideDown;
     readonly nint memory, section, before;
     readonly Thread copier;
     readonly SemaphoreSlim wanted = new(0), ready = new(0);
     volatile bool ended;
     bool copied, ahead;
-    long when;
+    long when, lost;
+    int tries;
+    ScreenDuplication? cards;
 
     /// <summary>For drawing on top of the copy.</summary>
     public Gdi.Graphics Canvas { get; }
     /// <summary>The copy as rows of BGRA pixels, and how many bytes that are.</summary>
     public nint Pixels { get; }
     public int Length => width * height * 4;
+    /// <summary>How many new pictures came from the graphics cards, and how many were missed. Null when the last copy came through GDI.</summary>
+    internal (int New, int Missed)? Pictures { get; private set; }
 
     /// <param name="upsideDown">The bottom row comes first in <see cref="Pixels"/>.</param>
     public ScreenCopy(int x, int y, int width, int height, bool upsideDown = false)
     {
-        (this.x, this.y, this.width, this.height) = (x, y, width, height);
+        (this.x, this.y, this.width, this.height, this.upsideDown) = (x, y, width, height, upsideDown);
         nint screen = GetDC(0);
         memory = CreateCompatibleDC(screen);
         section = CreateDIBSection(screen, new Header { Size = 40, Width = width, Height = upsideDown ? height : -height, Planes = 1, Bits = 32 }, 0, out nint pixels, 0, 0);
@@ -344,6 +366,8 @@ sealed class ScreenCopy : IDisposable
     /// <summary>Begins with the next copy while the recording waits for its time. <see cref="Pixels"/> must be left alone from then on until <see cref="Take"/>.</summary>
     public void TakeAhead()
     {
+        // Those of the graphics cards are quick enough to be made at their moment.
+        if (Pictures != null) return;
         ahead = true;
         wanted.Release();
     }
@@ -354,9 +378,14 @@ sealed class ScreenCopy : IDisposable
     void Copy()
     {
         nint screen = GetDC(0);
+        cards = ScreenDuplication.Open(new(x, y, width, height));
+        // Cards that can't do it now won't be able to later either, and asking them takes long enough to lose pictures.
+        tries = cards == null ? 0 : Tries;
         for (wanted.Wait(); !ended; wanted.Wait())
         {
-            copied = BitBlt(memory, 0, 0, width, height, screen, x, y, 0x00CC0020);
+            bool quick = CopyFromCards();
+            Pictures = quick ? cards!.Pictures : null;
+            copied = quick || BitBlt(memory, 0, 0, width, height, screen, x, y, 0x00CC0020);
             GdiFlush();
             when = Stopwatch.GetTimestamp();
             if (!copied)
@@ -366,7 +395,28 @@ sealed class ScreenCopy : IDisposable
             }
             ready.Release();
         }
+        cards?.Dispose();
         ReleaseDC(0, screen);
+    }
+
+    unsafe bool CopyFromCards()
+    {
+        // While Windows asks for a password GDI can't read the screen either. Only after that it is worth another try.
+        if (cards == null && copied && tries > 0 && Stopwatch.GetElapsedTime(lost) > Again)
+        {
+            tries--;
+            lost = Stopwatch.GetTimestamp();
+            cards = ScreenDuplication.Open(new(x, y, width, height));
+        }
+        try { return cards != null && cards.Read((byte*)Pixels, upsideDown); }
+        catch (COMException)
+        {
+            cards!.Dispose();
+            cards = null;
+            lost = Stopwatch.GetTimestamp();
+            if (Pictures != null) tries = Tries;
+            return false;
+        }
     }
 
     public void Dispose()

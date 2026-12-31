@@ -183,6 +183,241 @@ static partial class Tests
         }
     });
 
+    static unsafe void ScreenSource()
+    {
+        // What a card sends for a monitor that is turned is put upright. The whole monitor and a part of it, both ways up.
+        var desk = Noise(48, 27);
+        for (int turns = 0; turns < 4; turns++)
+        {
+            var sent = turns == 0 ? desk : Imaging.Transform(desk, new RotateTransform(-90 * turns));
+            foreach (var part in new System.Drawing.Rectangle[] { new(0, 0, 48, 27), new(5, 3, 20, 11) })
+                foreach (bool upsideDown in new[] { false, true })
+                {
+                    var from = ScreenDuplication.Find(part, new(48, 27), turns);
+                    // The rows of a card are longer than the picture.
+                    var box = Imaging.Pixels(Imaging.Crop(sent, new Int32Rect(from.Left, from.Top, from.Right - from.Left, from.Bottom - from.Top)));
+                    int wide = from.Right - from.Left, pitch = wide + 7;
+                    var rows = new int[pitch * (from.Bottom - from.Top)];
+                    for (int i = 0; i < box.Length; i++) rows[i / wide * pitch + i % wide] = box[i];
+                    var got = new int[part.Width * part.Height];
+                    fixed (int* source = rows, target = got)
+                        ScreenDuplication.Write((byte*)source, pitch * 4, turns, (byte*)(upsideDown ? target + (part.Height - 1) * part.Width : target), (upsideDown ? -4 : 4) * part.Width, part.Width, part.Height);
+                    var wanted = Imaging.Pixels(Imaging.Crop(desk, new Int32Rect(part.X, part.Y, part.Width, part.Height)));
+                    if (upsideDown) wanted = [.. wanted.Chunk(part.Width).Reverse().SelectMany(row => row)];
+                    Check(got.SequenceEqual(wanted), $"{part} of a monitor turned {turns * 90} degrees{(upsideDown ? ", upside down" : "")}");
+                }
+        }
+
+        // Windows can take the screen away at any time. GDI goes on then, until the card is back.
+        bool Quick(ScreenCopy copy)
+        {
+            for (int i = 0; i < 40; i++)
+            {
+                Check(copy.Take(), "the screen can be read");
+                if (copy.Pictures != null) return true;
+                Thread.Sleep(50);
+            }
+            return false;
+        }
+        using (var copy = new ScreenCopy(0, 0, 64, 64))
+        {
+            if (!Quick(copy)) { Console.WriteLine("note: the graphics card can't be asked for the screen here"); return; }
+            using (var other = new ScreenCopy(0, 0, 64, 64)) Check(other.Take() && other.Pictures == null, "a monitor that is being read already is copied with GDI");
+            try
+            {
+                ScreenDuplication.Away = true;
+                Check(copy.Take() && copy.Pictures == null, "GDI goes on when the card stops");
+            }
+            finally { ScreenDuplication.Away = false; }
+            Check(Quick(copy), "and the card goes on when it can");
+        }
+        using (var next = new ScreenCopy(0, 0, 64, 64)) Check(Quick(next), "nothing is left behind that keeps the next recording from the card");
+        // Beside all monitors there is nothing to see, and pictures from before must not stay there.
+        var left = System.Windows.Forms.Screen.AllScreens.MinBy(s => s.Bounds.X)!.Bounds;
+        using var edge = new ScreenCopy(left.X - 32, left.Y, 64, 64);
+        Quick(edge);
+        for (int i = 0; i < edge.Length; i += 4) System.Runtime.InteropServices.Marshal.WriteInt32(edge.Pixels, i, 0x5A5A5A);
+        edge.Take();
+        Check(Enumerable.Range(0, 64 * 64).Where(i => i % 64 < 32).All(i => (System.Runtime.InteropServices.Marshal.ReadInt32(edge.Pixels, i * 4) & 0xFFFFFF) == 0), "it is black beside the monitors");
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetLastInputInfo(int[] info);
+
+    /// <summary>Whether somebody has used the mouse or the keyboard within some seconds.</summary>
+    static bool Busy(double seconds)
+    {
+        int[] info = [8, 0];
+        return !GetLastInputInfo(info) || unchecked(Environment.TickCount - info[1]) < seconds * 1000;
+    }
+
+    // Opt-in, for a computer nobody uses at the moment: it shows two small windows in a corner. One counts in black and white squares, so that each picture of a video tells which one it is.
+    // The other one is red and hidden from recordings, except from the last one, which shows that it would be seen.
+    static void RecordMotion() => InFolder(folder =>
+    {
+        const int side = 24, bits = 10, redSide = 60;
+        if (Busy(60)) { Check(false, "somebody is working here, nothing was shown"); return; }
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        Window Small(Brush back) => new() { WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, ShowActivated = false, Topmost = true, Background = back, WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0, Width = 50, Height = 50 };
+        const double length = 2;
+        // They are looked at once the windows are gone.
+        List<(string Path, Int32Rect Area, Int32Rect Corner, Recorder Recorder, int Shown)> taken = [];
+        foreach (var screen in System.Windows.Forms.Screen.AllScreens)
+        {
+            var at = new Int32Rect(screen.Bounds.X, screen.Bounds.Y, screen.Bounds.Width, screen.Bounds.Height);
+            var corner = new Int32Rect(screen.WorkingArea.Right - 320, screen.WorkingArea.Bottom - 80, bits * side, side);
+            var squares = Enumerable.Range(0, bits).Select(_ => new System.Windows.Shapes.Rectangle()).ToArray();
+            var row = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1 };
+            foreach (var one in squares) row.Children.Add(one);
+            Window counting = Small(Brushes.White), hidden = Small(Brushes.Red);
+            counting.Content = row;
+            counting.Show();
+            hidden.Show();
+            Native.Place(counting, corner);
+            Native.Place(hidden, new Int32Rect(corner.X + corner.Width + 5, corner.Y - 20, redSide, redSide));
+            int number = 0;
+            void Count(object? sender, EventArgs e)
+            {
+                number++;
+                for (int i = 0; i < bits; i++) squares[i].Fill = (number >> i & 1) != 0 ? Brushes.Black : Brushes.White;
+            }
+            CompositionTarget.Rendering += Count;
+            Wait(300);
+            try
+            {
+                foreach (var (area, profile) in new[] { (at, new RecordingProfile(1080, 60, 0)), (at, new RecordingProfile(0, 60, 0, VideoCodec.Rgb, true)), (Native.VirtualScreen, new RecordingProfile(0, 60, 0)), (Native.VirtualScreen, new RecordingProfile(0, 30, 0)) })
+                {
+                    if (Busy(1)) { Check(false, "stopped, because somebody came back"); return; }
+                    string path = Path.Combine(folder, Guid.NewGuid() + (profile.Codec == VideoCodec.Rgb ? LosslessWriter.Extension : ".mp4"));
+                    var recorder = new Recorder(area, path, limit: TimeSpan.FromSeconds(length), profile: profile);
+                    Native.SetWindowDisplayAffinity(new System.Windows.Interop.WindowInteropHelper(hidden).Handle, profile.Fps == 30 ? 0 : Native.ExcludeFromCapture);
+                    int begun = 0;
+                    recorder.BeforeStart = () => { begun = number; return Task.CompletedTask; };
+                    var run = Task.Run(recorder.Run);
+                    while (!run.IsCompleted) Wait(20);
+                    run.GetAwaiter().GetResult();
+                    taken.Add((path, area, corner, recorder, number - begun));
+                }
+            }
+            finally
+            {
+                CompositionTarget.Rendering -= Count;
+                counting.Close();
+                hidden.Close();
+            }
+        }
+        foreach (var (path, area, corner, recorder, shown) in taken)
+        {
+            int red = 0, fps = recorder.Plan.Fps, count = (int)(length * fps);
+            var seen = new HashSet<int>();
+            using var reader = new VideoReader(path);
+            double scale = reader.Width / (double)area.Width;
+            Int32Rect Place(int x, int y, int width, int height) => new((int)((x - area.X) * scale), (int)((y - area.Y) * scale), (int)(width * scale), (int)(height * scale));
+            for (int k = 0; k < count; k++)
+            {
+                var picture = reader.FrameAt((k + 0.5) / fps);
+                var part = Place(corner.X, corner.Y, corner.Width, side);
+                var pixels = Imaging.Pixels(Imaging.Crop(picture, part));
+                seen.Add(Enumerable.Range(0, bits).Sum(i => (pixels[part.Height / 2 * part.Width + (int)((i + 0.5) * side * scale)] & 255) < 128 ? 1 << i : 0));
+                if (k % 30 == 0)
+                    red += Imaging.Pixels(Imaging.Crop(picture, Place(corner.X + corner.Width + 5, corner.Y - 20, redSide, redSide))).Count(p => (p >> 16 & 255) > 200 && (p >> 8 & 255) < 60 && (p & 255) < 60);
+            }
+            Console.WriteLine($"{area} counting at {corner.X}, {recorder.Plan.CodecName} at {fps}: {seen.Count} different pictures of {count}, the window made about {shown}, from the cards (new, missed): {recorder.Pictures?.ToString() ?? "none"}, {red} red pixels");
+            Check(recorder.Pictures != null && red > 0 == (fps == 30), "hidden windows stay out");
+            // The beats of the monitor and of the recording are not quite the same, so a few come twice. The lossless project lost some more when this was measured, 106 to 118 of 120 were left.
+            if (recorder.Plan.Codec == VideoCodec.H264) Check(seen.Count >= count * 0.9, "the pictures are new ones");
+        }
+    });
+
+    // Opt-in. Whether recordings get all the pictures they ask for. A still screen has no new ones, so something should move.
+    static void RecordRates() => InFolder(folder =>
+    {
+        var screens = System.Windows.Forms.Screen.AllScreens;
+        // As the recorder does, or each wait takes until the next tick of Windows.
+        ScreenCopy.FineTimer(true);
+        foreach (var screen in screens)
+        {
+            var at = screen.Bounds;
+            using var copy = new ScreenCopy(at.X, at.Y, at.Width, at.Height);
+            var times = new List<double>();
+            for (int i = 0; i < 60; i++)
+            {
+                long begun = System.Diagnostics.Stopwatch.GetTimestamp();
+                copy.Take();
+                times.Add(System.Diagnostics.Stopwatch.GetElapsedTime(begun).TotalMilliseconds);
+                if (copy.Pictures == null) Console.WriteLine($"copy {i + 1} is from GDI");
+                Thread.Sleep(15);
+            }
+            // The same place through GDI, which is all that is left while the card is being read. Once nothing changes there for a moment, both are equal.
+            var (one, two) = (new int[at.Width * at.Height], new int[at.Width * at.Height]);
+            int same = 0;
+            using (var other = new ScreenCopy(at.X, at.Y, at.Width, at.Height))
+            {
+                for (int i = 0; i < 10; i++)
+                {
+                    copy.Take();
+                    other.Take();
+                    System.Runtime.InteropServices.Marshal.Copy(copy.Pixels, one, 0, one.Length);
+                    System.Runtime.InteropServices.Marshal.Copy(other.Pixels, two, 0, two.Length);
+                    same = Math.Max(same, one.Zip(two).Count(p => (p.First & 0xFFFFFF) == (p.Second & 0xFFFFFF)));
+                }
+                Check(other.Pictures == null && copy.Pictures != null, "one from each source");
+            }
+            using (var writer = new LosslessWriter(Path.Combine(folder, Guid.NewGuid() + LosslessWriter.Extension), at.Width, at.Height))
+            {
+                var bytes = new byte[one.Length * 4];
+                Buffer.BlockCopy(one, 0, bytes, 0, bytes.Length);
+                long begun = System.Diagnostics.Stopwatch.GetTimestamp();
+                writer.Add(bytes, 0);
+                Console.WriteLine($"a whole picture of the lossless project takes {System.Diagnostics.Stopwatch.GetElapsedTime(begun).TotalMilliseconds:0} ms to write");
+            }
+            Console.WriteLine($"{100.0 * same / one.Length:0.00} % of the pixels are as GDI has them");
+            // SnipPro draws the pointer itself, so it must not be there yet. GDI leaves it out.
+            var mouse = System.Windows.Forms.Cursor.Position;
+            if (at.Contains(mouse))
+                Console.WriteLine($"around the pointer {Enumerable.Range(0, one.Length).Count(i => Math.Abs(i % at.Width + at.X - mouse.X) < 40 && Math.Abs(i / at.Width + at.Y - mouse.Y) < 40 && (one[i] & 0xFFFFFF) != (two[i] & 0xFFFFFF))} pixels are different");
+            Console.WriteLine($"{screen.DeviceName} {at}: {copy.Pictures?.ToString() ?? "no"} new pictures from the card, first copy {times[0]:0.0} ms, second {times[1]:0.0} ms, median {times.Order().ElementAt(30):0.0} ms, longest later {times.Skip(5).Max():0.0} ms");
+        }
+        ScreenCopy.FineTimer(false);
+        var first = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
+        var main = new Int32Rect(first.X, first.Y, first.Width, first.Height);
+        var full = new RecordingProfile(1080, 60, 0);
+        List<(Int32Rect Area, RecordingProfile Profile, int Runs, int Missing)> all = [.. screens.Select(s => (new Int32Rect(s.Bounds.X, s.Bounds.Y, s.Bounds.Width, s.Bounds.Height), full, 5, 5))];
+        all.Add((main, new RecordingProfile(1080, 30, 0), 1, 1));
+        all.Add((Native.VirtualScreen, new RecordingProfile(0, 30, 0), 5, 1));
+        all.Add((Native.VirtualScreen, new RecordingProfile(0, 60, 0), 2, 10));
+        // How many these get depends on the processor and the card, so it is only told.
+        all.Add((main, full with { Codec = VideoCodec.Hevc }, 1, 180));
+        all.Add((main, full with { Cpu = true }, 1, 180));
+        if (X264.Available) all.Add((main, full with { Codec = VideoCodec.X264, Cpu = true }, 1, 180));
+        foreach (var (area, profile, runs, missing) in all)
+            for (int run = 0; run < runs; run++)
+            {
+                string path = Path.Combine(folder, Guid.NewGuid() + ".mp4");
+                var recorder = new Recorder(area, path, limit: TimeSpan.FromSeconds(3), profile: profile);
+                Task.Run(recorder.Run).GetAwaiter().GetResult();
+                int frames = VideoWriter.CountFrames(path), wanted = 3 * profile.Fps;
+                Console.WriteLine($"{area} {recorder.Plan.CodecName}{(profile.Cpu ? " on the processor" : "")} {recorder.Plan.Width}x{recorder.Plan.Height}: {frames} of {wanted}, {recorder.Pictures?.ToString() ?? "none"} new from the cards");
+                File.Delete(path);
+                Check(recorder.Pictures != null && frames >= wanted - missing, "recording gets its pictures");
+            }
+    });
+
+    // Opt-in. What an interruption costs, as when Windows asks for a password: the card is gone for a moment, and has to be asked again.
+    static void RecordBreak() => InFolder(folder =>
+    {
+        var first = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
+        string broken = Path.Combine(folder, "broken.mp4");
+        var recorder = new Recorder(new Int32Rect(first.X, first.Y, first.Width, first.Height), broken, limit: TimeSpan.FromSeconds(3), profile: new RecordingProfile(1080, 60, 0));
+        var going = Task.Run(recorder.Run);
+        while (recorder.Elapsed.TotalSeconds < 1 && !going.IsCompleted) Thread.Sleep(5);
+        ScreenDuplication.Away = true;
+        Thread.Sleep(200);
+        ScreenDuplication.Away = false;
+        going.GetAwaiter().GetResult();
+        Console.WriteLine($"with an interruption: {VideoWriter.CountFrames(broken)} of 180");
+        Check(recorder.Pictures != null, "the card is used again");
+    });
+
     // Opt-in. Measures the actual tiny MP4 and an exact native RGB project in a disposable folder.
     static void SizeProbe() => InFolder(folder =>
     {

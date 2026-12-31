@@ -33,9 +33,9 @@ static partial class Tests
         // The user's own settings, past snips and unsaved work stay out of it.
         string own = $@"Software\SnipPro self-check {Environment.ProcessId}", folder = Directory.CreateTempSubdirectory("SnipPro").FullName;
         (Lang.SettingsKey, ImageActions.TempFolder, PastSnips.Folder) = (@"HKEY_CURRENT_USER\" + own, Path.Combine(folder, "temp"), Path.Combine(folder, "past"));
-        if (only is ["live workflow"])
+        if (only is ["live workflow"] or ["record motion"])
         {
-            try { LiveWorkflow(); }
+            try { if (only is ["record motion"]) RecordMotion(); else LiveWorkflow(); }
             finally
             {
                 Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(own, false);
@@ -58,7 +58,7 @@ static partial class Tests
             ("undo", UndoRedo), ("picture", WholePicture), ("turning", Turning), ("layers", Layers), ("filling", Filling), ("canvas", CanvasPieces), ("elements", Elements),
             ("together", Together), ("groups", Groups), ("order", Order), ("snapping", Snapping), ("guides", Guides), ("panel", Panel), ("start screen", StartScreen), ("snip bar", SnipBar), ("last area", LastArea), ("angles", Angles), ("breaks", LineBreaks), ("areas", Areas), ("edges", CanvasEdges), ("pasting", Pasting), ("instant", Instant), ("handling", Handling), ("numbers", Numbers), ("collage", Collage), ("files", Files), ("projects", Projects), ("overlay", Overlay), ("overlay drawings", OverlayDrawings), ("pieces", Pieces), ("cards", Cards), ("card time", CardTime), ("handed out", HandedOut), ("settings", Settings), ("pins", Pins), ("redact", Redact),
             ("films", Films), ("film document", FilmDocument), ("timeline", TimelineMouse), ("compression", Compression), ("x264", X264Workflow), ("lossless", Lossless), ("video files", VideoFiles), ("video lengths", VideoLengths), ("sound tracks", SoundTracks), ("video projects", VideoProjects), ("recovery", Recovering), ("noted keys", NotedKeys), ("video window", VideoWindow), ("past snips", Past), ("links", Links), ("exact", Exact),
-            ("stitching", Stitching), ("ocr", Ocr), ("recording", Recording), ("print key", PrintKey), ("shortcut", ChosenKeys), ("messages", Messages), ("colors", PickedColors), ("tray", Tray), ("translations", Translations), ("store package", StorePackage), ("every text", EveryText), ("languages", Languages), ("fonts", ReadableFonts), ("right to left", RightToLeft),
+            ("stitching", Stitching), ("ocr", Ocr), ("recording", Recording), ("screen source", ScreenSource), ("print key", PrintKey), ("shortcut", ChosenKeys), ("messages", Messages), ("colors", PickedColors), ("tray", Tray), ("translations", Translations), ("store package", StorePackage), ("every text", EveryText), ("languages", Languages), ("fonts", ReadableFonts), ("right to left", RightToLeft),
         })
             try { if (only == null || only.Contains(name)) test(); }
             catch (Exception e) { failures++; Console.WriteLine($"FAILED: {name}: {e.GetType().Name} {e.Message}\n{string.Join("\n", (e.StackTrace ?? "").Split('\n').Where(l => l.Contains("SnipPro")))}"); }
@@ -66,6 +66,8 @@ static partial class Tests
         if (only is ["size probe"]) SizeProbe();
         if (only is ["codec lab"]) CodecLab();
         if (only is ["record presets"]) RecordPresets();
+        if (only is ["record rates"]) RecordRates();
+        if (only is ["record break"]) RecordBreak();
         if (only is ["encoder probe"]) EncoderProbe();
         if (shots != null)
         {

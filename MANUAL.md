@@ -133,7 +133,7 @@ When the disk is almost full, SnipPro ends the recording and keeps it. When the 
 |---|---|
 | Small file | Up to 1080p with 30 pictures per second, 1.5 Mbps. The one with 720p has 24 pictures |
 | Balanced | Up to 1080p with 30 pictures per second, 4 Mbps. Chosen at first |
-| High quality | Up to 1440p with 30 pictures per second, 8 Mbps. You can ask for 50 or 60 pictures, but Windows often hands over fewer |
+| High quality | Up to 1440p with 30 pictures per second, 8 Mbps. You can ask for 50 or 60 pictures. On a screen with HDR switched on Windows often hands over fewer |
 | Tiny file | Up to 360p with 8 pictures per second. Small text gets hard to read |
 | Lossless project | Every pixel as it was on the screen. Save it as a SnipPro project to keep it that way; an MP4 is made from it when you want one |
 
