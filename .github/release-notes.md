@@ -1,11 +1,13 @@
-### New since 1.6.0
+### New in 1.6.1
 
-- The start window has one round button for Capture or Record, folds into a small icon that you can drag anywhere, and shows webcam, sound and microphone when you record.
-- Recordings of a desktop are often much smaller than before and as sharp or sharper. They also run more smoothly: one monitor at 30 pictures per second loses none.
-- Choose the recording quality, from tiny files to every pixel without loss. A countdown comes first, and the bar shows the size so far and the free space.
+- SnipPro opens as a slim upright bar: the white button takes a picture, the red one records a video. Click the circle to fold the bar into it, drag it anywhere, or pin it so that it stays open.
+- While you record, the controls are the same kind of bar, and never in the video. **Record** has a red button of its own below a selected area.
+- Recordings of a desktop are often much smaller than before and as sharp or sharper. They also run more smoothly, up to a real 60 pictures per second.
+- Choose the recording quality, from tiny files to every pixel without loss. A countdown comes first. Point at the time to see the size so far and the free space.
 - **Video Compressor**: enter how large the file may get, and SnipPro finds the settings that fit.
 - An MKV or MOV with H.264 becomes an MP4 within seconds, without any loss.
 - The settings have tabs, with Save and Cancel.
+- Videos of a single frame, and those from browsers and other programs that don't say how long they are, open now.
 
 ### New in 1.6.0
 
