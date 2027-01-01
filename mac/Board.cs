@@ -33,6 +33,8 @@ sealed class Board : Decorator, ICustomHitTest
     int handle;
     /// <summary>Holds the text box while something is typed.</summary>
     readonly Canvas paper = new();
+    Point? preview;
+    readonly Avalonia.Threading.DispatcherTimer hidePreview = new() { Interval = TimeSpan.FromMilliseconds(850) };
 
     /// <summary>A <see cref="SnipPro.Tool"/> or <see cref="ShapeKind"/>; null picks and moves.</summary>
     public object? Tool { get; private set; }
@@ -53,7 +55,38 @@ sealed class Board : Decorator, ICustomHitTest
         Focusable = true;
         FocusAdorner = null;
         Child = paper;
+        hidePreview.Tick += (_, _) => ClearPreview();
+        PointerExited += (_, _) => ClearPreview();
+        PointerPressed += (_, _) => ClearPreview();
+        PointerMoved += (_, e) =>
+        {
+            if (preview == null) return;
+            preview = PixelAt(e);
+            InvalidateVisual();
+        };
+        PointerWheelChanged += (_, e) =>
+        {
+            if (drag != Drag.None || e.Delta.Y == 0 || (Tool == null && Picked == null)) return;
+            SetPen(Color, Thickness + Math.Sign(e.Delta.Y));
+            e.Handled = true;
+            if (PreviewDiameter == 0) return;
+            preview = PixelAt(e);
+            hidePreview.Stop();
+            hidePreview.Start();
+            InvalidateVisual();
+        };
         Doc = doc;
+    }
+
+    internal double PreviewDiameter => Tool is SnipPro.Tool.Brush or SnipPro.Tool.Highlighter
+        ? PenSize(Tool is SnipPro.Tool.Highlighter) : 0;
+
+    void ClearPreview()
+    {
+        if (preview == null) return;
+        hidePreview.Stop();
+        preview = null;
+        InvalidateVisual();
     }
 
     public PaintDocument Doc
@@ -102,6 +135,12 @@ sealed class Board : Decorator, ICustomHitTest
         if (cut) dc.Pop();
         Over?.Invoke(dc);
         if (entry == null) Picked?.DrawHandles(dc, Px);
+        if (preview is { } p && PreviewDiameter > 0 && (Area == null || Area.FillContains(p)))
+        {
+            double r = PreviewDiameter / 2;
+            dc.DrawEllipse(null, new Pen(Brushes.Black, 3 * Px), p, r, r);
+            dc.DrawEllipse(null, new Pen(Brushes.White, Px), p, r, r);
+        }
     }
 
     // ---- Mouse -------------------------------------------------------------------------------------------------

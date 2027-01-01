@@ -4,7 +4,9 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 arch=$1
-version=${2:-1.0.0}
+case "$arch" in arm64|x64) ;; *) echo "Expected arm64 or x64" >&2; exit 1 ;; esac
+version=${2:-$(dotnet msbuild SnipPro.Mac.csproj -getProperty:Version -nologo)}
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
 out=../dist/mac-$arch
 app=$out/SnipPro.app/Contents
 rm -rf "$out"
@@ -14,6 +16,8 @@ dotnet publish SnipPro.Mac.csproj -c Release -r "osx-$arch" --self-contained -p:
 clang -O2 -Wall -Werror -arch "${arch/x64/x86_64}" -mmacosx-version-min=14.0 start.c -o "$app/MacOS/SnipPro"
 sed "s/VERSION/$version/" Info.plist > "$app/Info.plist"
 plutil -lint "$app/Info.plist"
+test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "$version"
+lipo "$app/MacOS/SnipPro" -verify_arch "${arch/x64/x86_64}"
 
 for size in 16 32 128; do
   sips -z $size $size ../docs/img/icon.png --out "$out/SnipPro.iconset/icon_${size}x$size.png" > /dev/null
@@ -28,3 +32,4 @@ iconutil -c icns "$out/SnipPro.iconset" -o "$app/Resources/SnipPro.icns"
 codesign --force --deep --options runtime --entitlements SnipPro.entitlements --sign - "$out/SnipPro.app"
 codesign --verify --deep "$out/SnipPro.app"
 ditto -c -k --keepParent "$out/SnipPro.app" "../dist/SnipPro-mac-$arch.zip"
+unzip -tq "../dist/SnipPro-mac-$arch.zip"

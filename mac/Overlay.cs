@@ -86,7 +86,6 @@ sealed class Overlay : Window
         board.PointerReleased += (_, _) => Release();
         // Another program took the mouse, so the button release will never arrive here.
         board.PointerCaptureLost += (_, _) => Release();
-        board.PointerWheelChanged += (_, e) => { if (board.Tool != null || board.Picked != null) board.SetPen(Board.Color, Board.Thickness + Math.Sign(e.Delta.Y)); };
         SetMode(mode, tell: false);
         Opened += (_, _) => { Activate(); board.Focus(); };
     }

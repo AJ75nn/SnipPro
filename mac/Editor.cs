@@ -34,10 +34,26 @@ sealed class Editor : Window
             Ui.Button("area", T("Hide this window and snip the screen"), () => SnipRequested?.Invoke()), Ui.Button("folder", Tip("Open", "Ctrl+O"), Open), Ui.Button("save", T("Save ({0}). Save as: {1}", Keys("Ctrl+S"), Keys("Ctrl+Shift+S")), () => Save(false)), Ui.Button("copy", Tip("Copy", "Ctrl+C"), Copy),
             Ui.Divider(), Ui.Button("undo", Tip("Undo", "Ctrl+Z"), board.Undo), Ui.Button("redo", Tip("Redo", "Ctrl+Shift+Z"), board.Redo), Ui.Button("bin", Tip("Delete", "Del"), board.Delete), status,
         } };
+        Button fold = null!;
+        fold = Ui.Button(new Avalonia.Controls.Shapes.Ellipse
+        {
+            Width = 18, Height = 18, Fill = new Avalonia.Media.SolidColorBrush(0xFF8956F6)
+        }, T("Collapse"), ToggleTools);
+        void ToggleTools()
+        {
+            top.IsVisible = tools.IsVisible = !tools.IsVisible;
+            string label = T(tools.IsVisible ? "Collapse" : "Show all the tools for drawing and editing");
+            ToolTip.SetTip(fold, label);
+            Avalonia.Automation.AutomationProperties.SetName(fold, label);
+        }
+        fold.HorizontalAlignment = HorizontalAlignment.Left;
+        fold.VerticalAlignment = VerticalAlignment.Top;
+        fold.Margin = new(4);
+        top.Margin = new(46, 4, 4, 4);
         DockPanel.SetDock(top, Dock.Top);
         DockPanel.SetDock(tools, Dock.Left);
         var desk = new Border { Background = new Avalonia.Media.SolidColorBrush(0x18808080), ClipToBounds = true, Child = view };
-        Content = new DockPanel { Children = { top, tools, desk } };
+        Content = new Grid { Children = { new DockPanel { Children = { top, tools, desk } }, fold } };
 
         desk.PointerPressed += (_, _) => { board.CommitText(); board.Unpick(); board.Focus(); };
         board.PointerPressed += (_, e) =>

@@ -407,6 +407,15 @@ static partial class Tests
             editor.Show();
             Settle();
             var board = editor.Board;
+            Push(editor, "Collapse");
+            Check(!editor.GetVisualDescendants().OfType<SnipPro.ToolBar>().Single().IsVisible, "fold the editor");
+            Push(editor, "Show all the tools for drawing and editing");
+            Check(editor.GetVisualDescendants().OfType<SnipPro.ToolBar>().Single().IsVisible, "restore the editor");
+            board.SetTool(Tool.Brush);
+            Same(board.PreviewDiameter, Board.Thickness * 2, "Retina brush diameter");
+            board.SetTool(Tool.Highlighter);
+            Same(board.PreviewDiameter, (Board.Thickness * 4 + 6) * 2, "Retina highlighter diameter");
+            board.SetTool(null);
             Same((Math.Round(board.Px, 2), editor.Title), (2, $"{Path.GetFileNameWithoutExtension(path)} – SnipPro"), "a small picture is shown in its real size");
             Point On(double x, double y) => (Point)board.TranslatePoint(new(x, y), editor)!.Value;
             // The square has no outline to grab, but it is filled.
