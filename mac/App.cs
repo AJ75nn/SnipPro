@@ -37,6 +37,19 @@ sealed class App : Application
     Window? card, past;
     bool restoreBar, bound;
     TrayIcon? icon;
+    (Rect Display, Rect Area, double Scale)? lastArea;
+    void Shortcut(int action)
+    {
+        switch (action)
+        {
+            case 0: Capture(SnipMode.Window); break;
+            case 1: Capture(SnipMode.Screen); break;
+            case 2: Capture(SnipMode.Rectangle, reuse:true); break;
+            case 3: Capture(SnipMode.Rectangle, extract:false); break;
+            case 4: Capture(SnipMode.Rectangle, extract:true); break;
+            default: Capture(Preferences.Current.Mode); break;
+        }
+    }
 
     public override void Initialize()
     {
@@ -63,7 +76,7 @@ sealed class App : Application
             };
             Preferences.Current = Preferences.Load();
             Lang.Use(Preferences.Current.Locale);
-            bound = Mac.Hotkey(() => Dispatcher.UIThread.Post(() => Capture(Preferences.Current.Mode)));
+            bound = Mac.Hotkey(action => Dispatcher.UIThread.Post(() => Shortcut(action)));
             CreateTray(bound);
             Dispatcher.UIThread.Post(() =>
             {
@@ -88,11 +101,15 @@ sealed class App : Application
             menu.Add(item);
         }
         // The menu needs a moment to fade out, or it is still in the shot.
-        void Snip(string text, SnipMode mode) => Item(text, () => DispatcherTimer.RunOnce(() => Capture(mode), TimeSpan.FromMilliseconds(300)));
         Item(hotkey ? $"{T("New snip")}  {Preferences.Current.Shortcut}" : T("New snip"),
             () => DispatcherTimer.RunOnce(() => Capture(Preferences.Current.Mode), TimeSpan.FromMilliseconds(300)));
-        Snip(T("Snip a window"), SnipMode.Window);
-        Snip(T("Snip the full screen"), SnipMode.Screen);
+        for (int i=0; i<Preferences.Actions.Length; i++)
+        {
+            int action = i;
+            char key = Preferences.Current.OtherKeys[i];
+            Item(T(Preferences.Actions[i]) + (hotkey && key != '-' ? $"  ⇧⌘{key}" : ""),
+                () => DispatcherTimer.RunOnce(() => Shortcut(action),TimeSpan.FromMilliseconds(300)));
+        }
         Item(T("Open editor"), () => { if (editors.LastOrDefault() is { } open) open.Activate(); else Open(PaintDocument.Blank(1200, 800)); });
         Item("SnipPro", ShowBar);
         Item(T("Past snips"), ShowPast);
@@ -130,7 +147,7 @@ sealed class App : Application
         settings = new Settings(p =>
         {
             var old = Preferences.Current;
-            if (old.Shortcut != p.Shortcut)
+            if (old.Shortcut != p.Shortcut || old.OtherKeys != p.OtherKeys)
             {
                 if (!Mac.Bind(p)) throw new InvalidOperationException($"{T("Change shortcut")} — {p.Shortcut}");
                 bound = true;
@@ -202,7 +219,7 @@ sealed class App : Application
     // ---- Snips -------------------------------------------------------------------------------------------------
 
     /// <summary>Freezes every display and opens the overlays.</summary>
-    internal async void Capture(SnipMode mode, bool hideEditors = false, Editor? addTo = null)
+    internal async void Capture(SnipMode mode, bool hideEditors = false, Editor? addTo = null, bool reuse = false, bool? extract = null)
     {
         if (busy || overlays.Count > 0) return;
         busy = true;
@@ -231,7 +248,14 @@ sealed class App : Application
             var displays = Mac.Displays();
             var pictures = await Task.WhenAll(displays.Select(Mac.Grab));
             // The one under the pointer comes last, so it gets the keys.
-            foreach (var (display, picture) in displays.Zip(pictures).OrderBy(d => d.First.Contains(pointer))) Show(display, picture, windows, mode, addTo, pointer);
+            foreach (var (display, picture) in displays.Zip(pictures).OrderBy(d => reuse && lastArea != null ? d.First == lastArea.Value.Display : d.First.Contains(pointer)))
+            {
+                Show(display, picture, windows, mode, addTo, pointer);
+                var overlay = overlays[^1];
+                overlay.ExtractOnEnter = extract;
+                if (reuse && lastArea is { } last && last.Display == display && last.Scale == picture.PixelWidth / display.Width)
+                    overlay.Select(last.Area);
+            }
             if (mode == SnipMode.Screen) overlays[^1].SelectAll();
         }
         catch { CloseOverlays(); throw; }
@@ -254,6 +278,7 @@ sealed class App : Application
         if (addTo == null) overlay.EditRequested += snip => Open(snip);
         overlay.Completed += (snip, copied) =>
         {
+            lastArea = (display,overlay.SelectedArea,scale);
             if (addTo != null && editors.Contains(addTo))
             {
                 addTo.Board.Add(Mark.Picture(snip.Flatten(), default), true);

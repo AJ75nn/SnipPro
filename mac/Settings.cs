@@ -8,7 +8,7 @@ using Avalonia.Platform.Storage;
 
 namespace SnipPro;
 
-sealed class Settings : Window
+sealed partial class Settings : Window
 {
     internal static readonly string[] Sections = ["General", "Shortcuts", "Snips", "Cards", "Videos", "Rulers, guides and snapping"];
     internal readonly StackPanel[] Pages = Sections.Select(name => new StackPanel
@@ -73,7 +73,11 @@ sealed class Settings : Window
         };
         Pages[0].Children.AddRange([Note("Language"), lang]);
         var reduce = Check(Pages[0], "Reduce motion", p.ReduceMotion);
-        Pages[0].Children.Add(Note(RightToLeft && p.Locale == "fa" ? "زبان پنجره‌های باز در اجرای بعدی تغییر می‌کند." : "Reopen existing windows to see language changes."));
+        Pages[0].Children.Add(Note(Lang.Code == "fa" ? "برای دیدن زبان جدید، پنجره‌های باز را ببندید و دوباره باز کنید." : "Reopen existing windows to see language changes."));
+        Pages[0].Children.Add(Note(Lang.Code == "fa" ? "برای اجرای خودکار، SnipPro را در Login Items اضافه کنید. برای باز کردن پروژه با دوبار کلیک، در Finder از Get Info و Open With استفاده کنید." :
+            "Add SnipPro to Login Items to launch at sign-in. To open projects by double-click, choose SnipPro in Finder under Get Info and Open With."));
+        if (OperatingSystem.IsMacOS()) Pages[0].Children.Add(ActionButton("Open System Settings",() =>
+            System.Diagnostics.Process.Start("/usr/bin/open",["x-apple.systempreferences:com.apple.LoginItems-Settings.extension"])));
         var keys = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".Select(c => c.ToString()).ToArray();
         var key = new ComboBox { ItemsSource = keys, SelectedItem = p.Key, Width = 80 };
         Pages[1].Children.Add(Note("New snip"));
@@ -83,6 +87,15 @@ sealed class Settings : Window
         var shift = Check(row, "⇧", p.Shift);
         row.Children.AddRange([new TextBlock { Text = "⌘", VerticalAlignment = VerticalAlignment.Center }, key]);
         Pages[1].Children.Add(row);
+        var other = new List<ComboBox>();
+        foreach (string action in Preferences.Actions)
+        {
+            var box = new ComboBox { ItemsSource = new[] { T("No shortcut") }.Concat(keys.Select(k => "⇧⌘"+k)).ToArray(),
+                SelectedIndex = Array.IndexOf(keys,p.OtherKeys[other.Count].ToString())+1, Width = 160, FlowDirection = FlowDirection.LeftToRight };
+            other.Add(box);
+            DockPanel.SetDock(box,Dock.Right);
+            Pages[1].Children.Add(new DockPanel { Children = { box,Note(action) } });
+        }
 
         var zoom = Check(Pages[2], "Show the selection magnifier", p.Magnifier);
         var pointer = Check(Pages[2], "Show the mouse pointer in snips", p.Pointer);
@@ -110,8 +123,8 @@ sealed class Settings : Window
         clear.IsVisible = History.Files.Any();
         Pages[2].Children.Add(clear);
         var cards = Check(Pages[3], "Show a card after each snip", p.Cards);
-        Pages[3].Children.Add(Note(p.Locale == "fa" ? "برای کپی، ذخیره یا ویرایش، نشانگر را روی کارت نگه دارید. کارت پس از ۶ ثانیه بسته می‌شود." : "Point at the card to keep it open for copying, saving or editing. It closes after six seconds."));
-        Pages[4].Children.Add(Note(p.Locale == "fa" ? "ضبط ویدئو در این نسخهٔ مک در دسترس نیست." : "Video recording is unavailable in this macOS preview."));
+        Pages[3].Children.Add(Note(Lang.Code == "fa" ? "برای کپی، ذخیره یا ویرایش، نشانگر را روی کارت نگه دارید. کارت پس از ۶ ثانیه بسته می‌شود." : "Point at the card to keep it open for copying, saving or editing. It closes after six seconds."));
+        Func<Preferences, Preferences> video = VideoPage(Pages[4],p);
         var aids = new Dictionary<Aids, CheckBox>();
         foreach (var (flag, label) in new[] { (Aids.Rulers, "Rulers"), (Aids.Guides, "Guides"), (Aids.SnapToObjects, "Snap to other elements"), (Aids.SnapToGuides, "Snap to guides"), (Aids.SnapToPicture, "Snap to picture edges") })
             aids[flag] = Check(Pages[5], label, p.Aids.HasFlag(flag));
@@ -132,14 +145,15 @@ sealed class Settings : Window
             }
             try
             {
-                apply(Preferences.Current with
+                apply(video(Preferences.Current with
                 {
                     Language = Preferences.Languages[lang.SelectedIndex], ReduceMotion = reduce.IsChecked == true,
                     Key = (string)key.SelectedItem!, Control = ctrl.IsChecked == true, Option = option.IsChecked == true, Shift = shift.IsChecked == true,
+                    OtherKeys = string.Concat(other.Select(b => b.SelectedIndex <= 0 ? "-" : keys[b.SelectedIndex-1])),
                     Magnifier = zoom.IsChecked == true, Pointer = pointer.IsChecked == true, Copies = copies.IsChecked == true ? folder : null,
                     History = history.IsChecked == true, Cards = cards.IsChecked == true,
                     Aids = aids.Where(k => k.Value.IsChecked == true).Aggregate(Aids.None, (a, k) => a | k.Key)
-                });
+                }));
                 if (forget) History.Clean(true);
                 Close();
             }
@@ -152,6 +166,7 @@ sealed class Settings : Window
             Children = { ActionButton("Cancel", Close), ActionButton("Save", Save, true) } };
         DockPanel.SetDock(footer, Dock.Bottom);
         var side = Panel(nav);
+        scroll.Padding = new(8,0);
         side.Padding = new(6); side.Width = 202; side.VerticalAlignment = VerticalAlignment.Top;
         side.Margin = new(0,0,10,0);
         var menu = new ScrollViewer { Content = side };

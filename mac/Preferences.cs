@@ -11,6 +11,9 @@ sealed record Preferences
     public static readonly string[] Languages = ["", "en", "ar", "de", "es", "fa", "fr", "hi", "it", "ja", "ko", "pt", "ru", "tr", "zh"];
     public string Language { get; init; } = "";
     public string Key { get; init; } = "2";
+    // One optional Command-Shift key for each additional screenshot action.
+    public string OtherKeys { get; init; } = "-----";
+    public static readonly string[] Actions = ["Snip a window","Snip the full screen","Snip the last area","Get text from the screen","Pin an area of the screen"];
     public bool Shift { get; init; } = true;
     public bool Option { get; init; }
     public bool Control { get; init; }
@@ -25,6 +28,13 @@ sealed record Preferences
     public bool Pinned { get; init; }
     public SnipMode Mode { get; init; }
     public int Delay { get; init; }
+    public RecordingProfile Video { get; init; } = RecordingProfile.Balanced;
+    public bool Microphone { get; init; }
+    public bool SystemAudio { get; init; }
+    public bool Webcam { get; init; }
+    public bool Clicks { get; init; }
+    public bool ShowKeys { get; init; }
+    public bool HardwareExport { get; init; } = true;
     public string Locale => Language == "" ? CultureInfo.CurrentUICulture.TwoLetterISOLanguageName : Language;
 
     public static Preferences Load()
@@ -34,6 +44,8 @@ sealed record Preferences
             var p = JsonSerializer.Deserialize<Preferences>(File.ReadAllBytes(FileName));
             if (p != null && Languages.Contains(p.Language) && p.Key is { Length: 1 } && char.IsAsciiLetterOrDigit(p.Key[0]) && Mac.Keys.Contains(p.Key)
                 && (p.Shift || p.Control || p.Option) && Enum.IsDefined(p.Mode) && p.Delay is 0 or 3 or 5 or 10
+                && p.OtherKeys is { Length: 5 } && p.OtherKeys.All(c => c == '-' || char.IsAsciiLetterOrDigit(c) && Mac.Keys.Contains(c))
+                && p.Video is { Valid: true } && RecordingProfile.ValidX264(p.Video.Crf, p.Video.Preset, p.Video.KeyInterval)
                 && (p.Copies == null || Path.IsPathFullyQualified(p.Copies))) return p;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }

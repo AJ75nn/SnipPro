@@ -149,16 +149,22 @@ static class Mac
 
     /// <summary>macOS keeps calling this, so .NET must not collect it.</summary>
     static EventHandler? hotkey;
-    static nint registration;
-    static string? active;
+    static readonly Dictionary<uint,nint> registrations = [];
+    static Dictionary<uint,int> actions = [];
+    [DllImport(Carbon)] static extern int GetEventParameter(nint e, uint name, uint type, nint actualType, uint size, nint actualSize, out HotkeyId id);
     internal const string Keys = "ASDFHGZXCV BQWERYT123465=97-80]OU[IP LJ'K;\\,/NM.";
     [DllImport(Carbon)] static extern int UnregisterEventHotKey(nint reference);
 
     /// <summary>Calls back on the configured shortcut, initially Shift, Command and 2, in any program. This needs no permission. False when it can't be had.</summary>
-    public static bool Hotkey(Action pressed)
+    public static bool Hotkey(Action<int> pressed)
     {
         const uint keyboard = 0x6B657962 /* 'keyb' */, hotkeyPressed = 5;
-        hotkey = (_, _, _) => { pressed(); return 0; };
+        hotkey = (_, e, _) =>
+        {
+            if (GetEventParameter(e,0x2D2D2D2D,0x686B6964,0,8,0,out var id) == 0 &&
+                id.Signature == 0x536E6970 && actions.TryGetValue(id.Id,out int action)) pressed(action);
+            return 0;
+        };
         if (InstallEventHandler(GetApplicationEventTarget(), hotkey, 1, [new() { Class = keyboard, Kind = hotkeyPressed }], 0, out _) != 0)
         {
             hotkey = null;
@@ -169,13 +175,34 @@ static class Mac
 
     public static bool Bind(Preferences p)
     {
-        if (active == p.Shortcut) return true;
         int key = Keys.IndexOf(p.Key, StringComparison.Ordinal);
         uint flags = 0x100u | (p.Shift ? 0x200u : 0) | (p.Option ? 0x800u : 0) | (p.Control ? 0x1000u : 0);
-        if (hotkey == null || key < 0 || RegisterEventHotKey((uint)key, flags, new() { Signature = 0x536E6970, Id = (uint)key | (flags << 8) }, GetApplicationEventTarget(), 0, out var next) != 0) return false;
-        if (registration != 0) UnregisterEventHotKey(registration);
-        registration = next;
-        active = p.Shortcut;
+        if (hotkey == null || key < 0) return false;
+        var desired = new Dictionary<uint,int> { [(uint)key | (flags << 8)] = -1 };
+        for (int i=0; i<p.OtherKeys.Length; i++)
+        {
+            if (p.OtherKeys[i] == '-') continue;
+            int code = Keys.IndexOf(p.OtherKeys[i]);
+            if (code < 0 || !desired.TryAdd((uint)code | (0x300u << 8),i)) return false;
+        }
+        // Reserve all new combinations before releasing the old ones.
+        var added = new Dictionary<uint,nint>();
+        foreach (uint id in desired.Keys.Except(registrations.Keys))
+        {
+            if (RegisterEventHotKey(id & 255, id >> 8, new() { Signature = 0x536E6970, Id = id }, GetApplicationEventTarget(), 0, out var next) != 0)
+            {
+                foreach (var handle in added.Values) UnregisterEventHotKey(handle);
+                return false;
+            }
+            added[id] = next;
+        }
+        foreach (var id in registrations.Keys.Except(desired.Keys).ToArray())
+        {
+            UnregisterEventHotKey(registrations[id]);
+            registrations.Remove(id);
+        }
+        foreach (var pair in added) registrations.Add(pair.Key,pair.Value);
+        actions = desired;
         return true;
     }
 }

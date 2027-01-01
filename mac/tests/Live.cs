@@ -37,7 +37,8 @@ static partial class Tests
         await Run("/usr/sbin/screencapture", "-x", Path.Combine(folder, "settings.png"));
         prefs.Close();
         Check(bar.IsVisible, "the launcher returns after settings");
-        Check(Mac.Bind(Preferences.Current with { Control = true, Key = "9" }), "register a different shortcut");
+        Check(Mac.Bind(Preferences.Current with { Control = true, Key = "9", OtherKeys = "8----" }), "register a different shortcut");
+        Check(!Mac.Bind(Preferences.Current with { OtherKeys = "2----" }), "duplicate shortcuts are rejected");
         Check(Mac.Bind(Preferences.Current), "restore the capture shortcut");
         var displays = Mac.Displays();
         Console.WriteLine($"displays {string.Join(" | ", displays)}, pointer {Mac.Pointer}, windows {string.Join(" | ", Mac.Windows())}");
@@ -75,9 +76,18 @@ static partial class Tests
         Console.WriteLine($"pressing the keys: {await Run("/usr/bin/osascript", "-e", "tell application \"System Events\" to key code 19 using {command down, shift down}")}");
         await Task.Delay(3000);
         Console.WriteLine(app.overlays.Count > 0 ? "the hotkey works" : "NOTE: the hotkey could not be tried here");
+        if (allowed && Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true") Check(app.overlays.Count > 0, "the registered shortcut starts capture");
         if (app.overlays.Count > 0) Check(!bar.IsVisible, "launcher stays out of the screenshot");
         foreach (var overlay in app.overlays.ToList()) overlay.Close();
         Check(bar.IsVisible, "launcher returns after capture");
+        var sample = PaintDocument.Blank(580,140);
+        sample.Add(new Mark { Tool = Tool.Text, Text = "TEST DOCUMENT", Color = System.Windows.Media.Colors.Black,
+            Font = new TextStyle("Arial",48), Points = [new(20,30)] });
+        var pin = PictureActions.Pin(sample.Flatten());
+        Check(pin.IsVisible && pin.Topmost,"pin a picture");
+        pin.Close();
+        var recognized = await PictureActions.Recognize(Imaging.OnWhite(sample.Flatten()));
+        Check(recognized.Contains("TEST",StringComparison.OrdinalIgnoreCase),$"Vision reads test text: {recognized}");
     }
 
     static async Task<string> Run(string tool, params string[] args)

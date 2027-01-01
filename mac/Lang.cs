@@ -16,11 +16,13 @@ static class Lang
     static Dictionary<string, string> texts = [];
 
     public static bool RightToLeft { get; private set; }
+    public static string Code { get; private set; } = "en";
     public static FlowDirection Flow => RightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
 
     /// <summary>An unknown language gives English.</summary>
     public static void Use(string code)
     {
+        Code = code;
         using var file = typeof(Lang).Assembly.GetManifestResourceStream($"SnipPro.Languages.{code}.json");
         texts = file == null ? [] : JsonSerializer.Deserialize<Dictionary<string, string>>(file)!;
         RightToLeft = file != null && code is "ar" or "fa";

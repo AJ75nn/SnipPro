@@ -14,12 +14,20 @@ sealed record RecordingProfile(int Resolution, int Fps, int Kbps, VideoCodec Cod
     /// <summary>H.264 in all presets: every computer can write it and every program can play it.</summary>
     public static readonly RecordingProfile Windows = new(1080, 30, 0), Small = new(1080, 30, 1500), High = new(1440, 30, 8000), Tiny = new(360, 8, 64, Cpu: true), Small720 = new(720, 24, 1500);
     public static readonly RecordingProfile Obs = new(1080, 30, 0, VideoCodec.X264, true), Lossless = new(0, 15, 0, VideoCodec.Rgb, true);
+#if WINDOWS
     public static RecordingProfile Balanced => X264.Available ? Obs : Windows;
+#else
+    // The Mac profile editor can prepare settings without an installed recorder.
+    public static RecordingProfile Balanced => Obs;
+#endif
     /// <summary>In the order of the list in the settings.</summary>
     public static RecordingProfile[] Presets => [Small, Balanced, High, Tiny, Lossless, Small720];
     public bool Valid => Enum.IsDefined(Codec) && Heights.Contains(Resolution) && Speeds.Contains(Fps) && Rates.Contains(Kbps)
-        && (Codec != VideoCodec.X264 || (Cpu && Kbps == 0 && X264.Valid(Crf, Preset, KeyInterval)));
+        && (Codec != VideoCodec.X264 || (Cpu && Kbps == 0 && ValidX264(Crf, Preset, KeyInterval)));
+    internal static bool ValidX264(int quality, string preset, int interval) =>
+        quality is >= 1 and <= 51 && CpuPresets.Contains(preset) && interval is >= 1 and <= 1000;
 
+#if WINDOWS
     public static RecordingProfile Current
     {
         get
@@ -67,9 +75,12 @@ sealed record RecordingProfile(int Resolution, int Fps, int Kbps, VideoCodec Cod
             (plan.Kbps <= 256 ? T("up to about {0} kB/s", (plan.MBPerMinute(sound) * 1000 / 60).ToString("0.#")) :
                 T("up to about {0} MB/min", plan.MBPerMinute(sound).ToString("0.#"))));
     }
+#endif
 }
 
+#if WINDOWS
 static class RecordingPlans
 {
     public static double MBPerMinute(this RecordingPlan plan, bool sound) => new CompressionBudget(60, sound).Size(plan.Kbps);
 }
+#endif

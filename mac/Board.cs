@@ -10,9 +10,9 @@ namespace SnipPro;
 /// <summary>
 /// The picture and everything drawn on it. One unit is one pixel of the picture; whoever shows it scales it. Used by the overlay and the editor.
 /// </summary>
-sealed class Board : Decorator, ICustomHitTest
+sealed partial class Board : Decorator, ICustomHitTest
 {
-    enum Drag { None, Draw, Move, Resize, Turn, TextWidth, Guide }
+    enum Drag { None, Draw, Move, Resize, Turn, TextWidth, Guide, Marquee, Rub }
     Guide? newGuide;
     List<SnapLine> alignment = [];
     public bool EditorMode;
@@ -70,7 +70,7 @@ sealed class Board : Decorator, ICustomHitTest
         };
         PointerWheelChanged += (_, e) =>
         {
-            if (drag != Drag.None || e.Delta.Y == 0 || (Tool == null && Picked == null)) return;
+            if (drag != Drag.None || e.Delta.Y == 0 || (Tool == null && Picked == null) || Tool is SnipPro.Tool.Select or SnipPro.Tool.Lasso or SnipPro.Tool.Picker or SnipPro.Tool.Fill or Cover) return;
             SetPen(Color, Thickness + Math.Sign(e.Delta.Y));
             e.Handled = true;
             if (PreviewDiameter == 0) return;
@@ -82,8 +82,8 @@ sealed class Board : Decorator, ICustomHitTest
         Doc = doc;
     }
 
-    internal double PreviewDiameter => Tool is SnipPro.Tool.Brush or SnipPro.Tool.Highlighter
-        ? PenSize(Tool is SnipPro.Tool.Highlighter) : 0;
+    internal double PreviewDiameter => Tool is SnipPro.Tool.Brush or SnipPro.Tool.Highlighter or SnipPro.Tool.Pencil or SnipPro.Tool.Calligraphy or SnipPro.Tool.Eraser or SnipPro.Tool.Airbrush
+        ? Tool is SnipPro.Tool.Airbrush ? 2 * Imaging.SprayRadius(PenSize(false)) : PenSize(Tool is SnipPro.Tool.Highlighter) : 0;
 
     void ClearPreview()
     {
@@ -100,6 +100,7 @@ sealed class Board : Decorator, ICustomHitTest
         {
             CommitText();
             if (doc != null) doc.Changed -= Refresh;
+            ResetGesture();
             doc = value;
             doc.Changed += Refresh;
             picked = -1;
@@ -129,7 +130,13 @@ sealed class Board : Decorator, ICustomHitTest
         var layers = new List<Layer>();
         for (int i = 0; i < doc.Layers.Count; i++)
             if (i != retyping) layers.Add(i == picked && moving != null ? doc.Layers[i] with { Mark = moving } : doc.Layers[i]);
-        if (drawing != null) layers.Add(new Layer("", null, drawing));
+        if (drawing != null && (!drawing.IsSpanned || drawing.Points.Count >= 2)) layers.Add(new Layer("", null, drawing));
+        if (working != null)
+        {
+            var pixels = working;
+            if (workingLayer < 0) layers.Add(new Layer("", pixels));
+            else layers[workingLayer] = layers[workingLayer] with { Image = pixels, Mark = null };
+        }
         bool cut = false;
         for (int i = 0; i < layers.Count; i++)
         {
@@ -139,6 +146,7 @@ sealed class Board : Decorator, ICustomHitTest
         if (cut) dc.Pop();
         Over?.Invoke(dc);
         DrawAids(dc);
+        if (Selection != null) dc.DrawGeometry(null, new Pen(Brushes.White, Px) { DashStyle = new DashStyle([3,3],0) }, Selection);
         if (entry == null) Picked?.DrawHandles(dc, Px);
         if (preview is { } p && PreviewDiameter > 0 && (Area == null || Area.FillContains(p)))
         {
@@ -222,6 +230,22 @@ sealed class Board : Decorator, ICustomHitTest
         switch (Tool)
         {
             case null: return false;
+            case SnipPro.Tool.Select or SnipPro.Tool.Lasso:
+                drag = Drag.Marquee;
+                lasso = Tool is SnipPro.Tool.Lasso ? [p] : null;
+                UpdateSelection(p);
+                break;
+            case SnipPro.Tool.Eraser or SnipPro.Tool.Airbrush: return StartRub(p);
+            case SnipPro.Tool.Fill:
+                doc.Fill(p + new Vector(.5,.5), Color, 0);
+                return false;
+            case SnipPro.Tool.Picker:
+                Sample(p);
+                return false;
+            case Cover cover:
+                drawing = Mark.Redaction(cover, p);
+                drag = Drag.Draw;
+                break;
             case SnipPro.Tool.Text:
                 entry = new TextEntry(paper, new Mark { Tool = SnipPro.Tool.Text, Color = Color, Font = TextLook, Points = [p] }, typed =>
                 {
@@ -238,6 +262,12 @@ sealed class Board : Decorator, ICustomHitTest
             default:
                 drag = Drag.Draw;
                 drawing = new Mark { Tool = Tool as Tool? ?? SnipPro.Tool.Shape, Shape = Tool as ShapeKind? ?? default, Color = Color, Points = [p], Size = PenSize(Tool is SnipPro.Tool.Highlighter) };
+                if (drawing.Tool == SnipPro.Tool.Shape)
+                {
+                    drawing.Points.Add(p);
+                    drawing.Fill = Filled ? Color : null;
+                    drawing.Outline = Outline || !Filled;
+                }
                 break;
         }
         return true;
@@ -248,7 +278,7 @@ sealed class Board : Decorator, ICustomHitTest
         : LayerAt(m => Tool switch { null => m.Hit(p, Reach), SnipPro.Tool.Text => m.IsText && m.Hit(p, 0), SnipPro.Tool.Number => m.IsNumber && m.Hit(p, 0), _ => false });
 
     double PenSize(bool highlighter) => (highlighter ? Thickness * 4 + 6 : Thickness) * Density;
-    TextStyle TextLook => new("Segoe UI", (12 + Thickness * 3) * Density);
+    TextStyle TextLook => new(Family, FontSizeOverride ?? (12 + Thickness * 3) * Density, Bold, Italic, Underline);
 
     /// <summary>Mouse moved with the button held.</summary>
     /// <param name="free">Turning does not halt anywhere.</param>
@@ -257,6 +287,8 @@ sealed class Board : Decorator, ICustomHitTest
         var mark = picked >= 0 ? doc.Layers[picked].Mark! : null;
         switch (drag)
         {
+            case Drag.Marquee: UpdateSelection(p); break;
+            case Drag.Rub: Rub(p); break;
             // A shaky click must not shift anything.
             case Drag.Guide: newGuide = newGuide! with { At = newGuide!.Vertical ? p.X : p.Y }; break;
             case Drag.Move:
@@ -279,7 +311,10 @@ sealed class Board : Decorator, ICustomHitTest
             case Drag.Turn: moving = mark!.TurnedByKnob(from, p, shift, free); break;
             // A click makes a text as wide as what is typed, a drag sets the width.
             case Drag.TextWidth: if (p.X - from.X > 20 * Px) entry?.Change(m => m.Wrap = p.X - from.X); break;
-            case Drag.Draw when drawing!.Tool == SnipPro.Tool.Shape: drawing.Points = [drawing.Points[0], shift ? Mark.Constrain(drawing.Points[0], p, drawing.Shape) : p]; break;
+            case Drag.Draw when drawing!.Shape == ShapeKind.Polygon && drawing.Tool == SnipPro.Tool.Shape:
+                if ((drawing.Points[^1] - p).Length >= 4 * Px) drawing.Points.Add(p);
+                break;
+            case Drag.Draw when drawing!.IsSpanned: drawing.Points = [drawing.Points[0], shift ? Mark.Constrain(drawing.Points[0], p, drawing.Shape) : p]; break;
             // Shift keeps freehand strokes straight.
             case Drag.Draw when shift: drawing!.Points = [drawing.Points[0], Mark.Constrain(drawing.Points[0], p, ShapeKind.Line)]; break;
             case Drag.Draw: drawing!.Points.Add(p); break;
@@ -292,6 +327,8 @@ sealed class Board : Decorator, ICustomHitTest
     {
         var was = drag;
         drag = Drag.None;
+        if (was == Drag.Rub) FinishRub();
+        if (was == Drag.Marquee && lasso is { Count: < 3 }) ClearSelection();
         alignment = [];
         if (newGuide is { } guide)
         {
@@ -308,7 +345,18 @@ sealed class Board : Decorator, ICustomHitTest
         if (drawing is { } drawn)
         {
             drawing = null;
-            if (drawn.Tool != SnipPro.Tool.Shape) Add(drawn, pick: false);
+            if (!drawn.IsSpanned) Add(drawn, pick: false);
+            else if (drawn.Shape == ShapeKind.Polygon)
+            {
+                drawn.Points = drawn.Points.Distinct().ToList();
+                if (drawn.Points.Count >= 3) Add(drawn, pick: true);
+            }
+            else if (drawn.Shape == ShapeKind.Curve && (drawn.Points[1]-drawn.Points[0]).Length >= 3*Px)
+            {
+                var v = drawn.Points[1] - drawn.Points[0];
+                drawn.Points.Add(drawn.Points[0] + new Vector(v.X/2 + v.Y/4,v.Y/2 - v.X/4));
+                Add(drawn, pick: true);
+            }
             // It shows its grips at once, so it can be corrected without another tool.
             else if (drawn.Points.Count > 1 && (drawn.Points[1] - drawn.Points[0]).Length >= 3 * Px) Add(drawn, pick: true);
             // Just a click: nothing was drawn, but it can pick what is there.
@@ -391,6 +439,7 @@ sealed class Board : Decorator, ICustomHitTest
 
     public void Delete()
     {
+        if (Selection != null) { ClearPixels(); return; }
         if (picked < 0) return;
         doc.ActiveIndex = picked;
         Unpick();
@@ -402,6 +451,7 @@ sealed class Board : Decorator, ICustomHitTest
     void Step(Action step)
     {
         CommitText();
+        ResetGesture();
         Unpick();
         step();
     }
@@ -410,6 +460,7 @@ sealed class Board : Decorator, ICustomHitTest
     public void SetTool(object? tool)
     {
         CommitText();
+        ResetGesture();
         Tool = tool;
         Unpick();
         if (tool is SnipPro.Tool.Number) Numbers.Restart();

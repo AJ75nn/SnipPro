@@ -14,6 +14,8 @@ mkdir -p "$app/Resources" "$out/SnipPro.iconset"
 
 dotnet publish SnipPro.Mac.csproj -c Release -r "osx-$arch" --self-contained -p:DebugType=none -p:Version="$version" -o "$app/MacOS"
 clang -O2 -Wall -Werror -arch "${arch/x64/x86_64}" -mmacosx-version-min=14.0 start.c -o "$app/MacOS/SnipPro"
+clang -O2 -Wall -Werror -fobjc-arc -arch "${arch/x64/x86_64}" -mmacosx-version-min=14.0 recognize.m -framework Vision -framework Foundation -o "$app/MacOS/SnipProVision"
+lipo "$app/MacOS/SnipProVision" -verify_arch "${arch/x64/x86_64}"
 sed "s/VERSION/$version/" Info.plist > "$app/Info.plist"
 plutil -lint "$app/Info.plist"
 test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "$version"

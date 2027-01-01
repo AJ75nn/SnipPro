@@ -22,6 +22,22 @@ static class Ui
     {
         ["mark"] = "M2,6 V2 H6 M18,14 V18 H14 M6,18 H2 V14 M16,2 L18,4 L10,12 L6,14 L8,10 Z",
         ["add"] = "M10,3 V17 M3,10 H17",
+        ["select"] = "M2,7 V3 H6 M9,3 H11 M14,3 H18 V7 M18,10 V11 M18,14 V17 H14 M11,17 H9 M6,17 H2 V14 M2,11 V10",
+        ["pencil"] = "M3,13 L14,2 L18,6 L7,17 L2,18 Z M11,5 L15,9 M3,13 L7,17",
+        ["nib"] = "M2,18 L5,7 L13,4 L16,7 L13,15 Z M2,18 L8,12 M12,3 L17,8 M8,11 A1,1 0 1 0 10,11 A1,1 0 1 0 8,11",
+        ["spray"] = "M3,9 H11 V18 H3 Z M5,9 V5 H9 V9 M12,5 H13 M16,3 H17 M16,7 H17 M18,5 H19",
+        ["eraser"] = "M2,12 L12,2 L18,8 L9,17 H7 Z M6,8 L12,14 M8,17 H18",
+        ["fill"] = "M2,10 L10,2 L17,9 L9,17 Z M4,8 H16 M5,2 L10,7 M17,13 Q13,18 17,18 Q20,18 17,13",
+        ["dropper"] = "M3,14 L11,6 L14,9 L6,17 L2,18 Z M9,4 L16,11 M12,6 L16,2 L18,4 L14,8",
+        ["shapes"] = "M2,2 H11 V11 H2 Z M13,8 A5,5 0 1 1 8,13",
+        ["cover"] = "M2,6 H18 V14 H2 Z M3,10 H17 M3,8 H17 M3,12 H17",
+        ["focus"] = "M7,2 H2 V7 M13,2 H18 V7 M18,13 V18 H13 M2,13 V18 H7 M6,10 A4,4 0 1 0 14,10 A4,4 0 1 0 6,10",
+        ["crop"] = "M5,2 V15 H18 M2,5 H15 V18 M8,12 L18,2",
+        ["resize"] = "M3,10 V17 H10 M10,3 H17 V10 M3,17 L17,3",
+        ["rotate"] = "M3,9 A7,7 0 1 1 6,16 M3,3 V9 H9",
+        ["zoom"] = "M2,8 A6,6 0 1 0 14,8 A6,6 0 1 0 2,8 M12,12 L18,18 M5,8 H11 M8,5 V11",
+        ["minus"] = "M3,10 H17",
+        ["type"] = "M2,15 L7,3 L12,15 M4,11 H10 M13,10 Q18,7 18,12 V16 M18,12 Q12,12 13,15 Q14,17 18,15",
         ["new"] = "M4,2 H12 L16,6 V18 H4 Z M12,2 V6 H16",
         ["layers"] = "M2,6 L10,2 L18,6 L10,10 Z M2,10 L10,14 L18,10 M2,14 L10,18 L18,14",
         ["up"] = "M4,13 L10,7 L16,13",
@@ -103,7 +119,7 @@ static class Ui
 }
 
 /// <summary>Tools, colours and thickness for a <see cref="Board"/>.</summary>
-sealed class ToolBar : UserControl
+sealed partial class ToolBar : UserControl
 {
     static readonly (Color Color, string Name)[] QuickColors =
     [
@@ -152,7 +168,9 @@ sealed class ToolBar : UserControl
         tools.Children.Add(Ui.Button(chip, T("Color and thickness"), () => ShowPalette(!palette.IsVisible)));
         tools.Children.Add(Ui.Button("undo", Tip("Undo", "Ctrl+Z"), board.Undo));
 
-        Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { palette, tools } };
+        var strip = new StackPanel { Orientation = Orientation.Horizontal, Children = { palette, tools } };
+        if (board.EditorMode) strip.Children.Add(MoreTools());
+        Content = strip;
         slider.ValueChanged += (_, e) => { if (!syncing) board.SetPen(Board.Color, Math.Round(e.NewValue)); };
         next.TextChanged += (_, _) => { if (!syncing) board.Numbers.Set(next.Text ?? ""); };
         board.Changed += Sync;
@@ -169,7 +187,7 @@ sealed class ToolBar : UserControl
     {
         syncing = true;
         // The pointer has no tag, so it is lit when there is no tool.
-        foreach (var b in tools.Children.OfType<ToggleButton>()) b.IsChecked = Equals(b.Tag, board.Tool);
+        foreach (var b in tools.Children.OfType<ToggleButton>().Concat(extra.Children.OfType<ToggleButton>())) b.IsChecked = Equals(b.Tag, board.Tool);
         chip.Background = new SolidColorBrush(Board.Color).Native;
         slider.Value = Board.Thickness;
         sizeText.Text = T("Thickness: {0}", $"{Board.Thickness:0}");
@@ -246,7 +264,7 @@ static class ImageActions
 
     public static async Task<bool> SaveTo(Window owner, PaintDocument picture, string path)
     {
-        // Redacted areas can't be drawn here yet, but projects from Windows have them.
+        // Redacted areas, including ones in projects from Windows, need an explicit choice before saving editable content.
         var here = (path.ToUpperInvariant(), picture.CoverCount);
         bool keep = false;
         if (ProjectFile.Is(path) && picture.KeepsHidden != here && picture.HidesContent)

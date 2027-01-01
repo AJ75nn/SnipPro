@@ -9,7 +9,7 @@ namespace SnipPro;
 /// <summary>
 /// A picture that is open for more drawing. Groups, hidden layers and other project data survive edits.
 /// </summary>
-sealed class Editor : Window
+sealed partial class Editor : Window
 {
     readonly Board board;
     readonly ToolBar tools;
@@ -59,6 +59,7 @@ sealed class Editor : Window
         top.Children.Insert(top.Children.Count - 1, Ui.Button("layers", T("Layers"), () => layers.IsVisible = layersOpen = !layers.IsVisible));
         top.Children.Insert(top.Children.Count - 1, Ui.Button("history", T("Past snips"), () => PastRequested?.Invoke()));
         top.Children.Insert(top.Children.Count - 1, Ui.Button("settings", T("Settings"), () => Configure?.Invoke(0)));
+        AddPictureTools(top);
         var photo = (Button)top.Children[0];
         photo.Content = Ui.Picture("camera");
         photo.Background = Avalonia.Media.Brushes.White;
@@ -85,12 +86,14 @@ sealed class Editor : Window
         top.Margin = default;
         header = Settings.Panel(new ScrollViewer { Content = top, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
         header.Margin = new(48,4,4,4); header.Padding = new(5,3);
-        side = Settings.Panel(tools);
+        side = Settings.Panel(new ScrollViewer { Content = tools, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
         side.Padding = new(2); side.Margin = new(4); side.VerticalAlignment = VerticalAlignment.Top;
         DockPanel.SetDock(header, Dock.Top);
         DockPanel.SetDock(side, Dock.Left);
         DockPanel.SetDock(layers, Dock.Right);
-        var desk = new Border { Background = new Avalonia.Media.SolidColorBrush(0x18808080), ClipToBounds = true, Child = view };
+        viewport.Content = view;
+        SetZoom(0);
+        var desk = new Border { Background = new Avalonia.Media.SolidColorBrush(0x18808080), ClipToBounds = true, Child = viewport };
         Content = new Grid { Children = { new DockPanel { Children = { header, side, layers, desk } }, fold } };
 
         desk.PointerPressed += (_, _) => { board.CommitText(); board.Unpick(); board.Focus(); };
@@ -131,7 +134,9 @@ sealed class Editor : Window
     void Fit()
     {
         board.Density = RenderScaling;
-        (view.MaxWidth, view.MaxHeight) = (board.Doc.Width / RenderScaling, board.Doc.Height / RenderScaling);
+        double ratio = (zoom == 0 ? 1 : zoom)/RenderScaling;
+        (view.MaxWidth, view.MaxHeight) = (board.Doc.Width * ratio, board.Doc.Height * ratio);
+        if (zoom > 0) (view.Width,view.Height) = (view.MaxWidth,view.MaxHeight);
         if (view.Bounds.Width <= 0) return;
         double px = board.Doc.Width / view.Bounds.Width;
         if (Math.Abs(px - board.Px) < 1e-6) return;
@@ -173,7 +178,7 @@ sealed class Editor : Window
     async void Copy()
     {
         board.CommitText();
-        await ImageActions.Copy(this, board.Doc.Flatten());
+        await ImageActions.Copy(this, board.CopyPixels());
         status.Text = T("Copied the picture");
     }
 
@@ -229,12 +234,24 @@ sealed class Editor : Window
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
-        if (e.Handled || board.IsTyping || tools.IsTyping) return;
+        if (e.Handled || board.IsTyping || tools.IsTyping || e.Source is TextBox) return;
         bool command = e.KeyModifiers.HasFlag(KeyModifiers.Meta), shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         e.Handled = true;
         switch (e.Key)
         {
-            case Key.Escape: board.Unpick(); break;
+            case Key.Escape: board.ClearSelection(); board.Unpick(); break;
+            case Key.A when command: board.SelectAll(); break;
+            case Key.X when command: Cut(); break;
+            case Key.D when command: board.TransformPicture(doc => doc.DuplicateLayer()); break;
+            case Key.D0 when command: SetZoom(0); break;
+            case Key.OemPlus or Key.Add when command: ZoomBy(1.25); break;
+            case Key.OemMinus or Key.Subtract when command: ZoomBy(.8); break;
+            case Key.B when !command: board.SetTool(Tool.Brush); break;
+            case Key.P when !command: board.SetTool(Tool.Pencil); break;
+            case Key.E when !command: board.SetTool(Tool.Eraser); break;
+            case Key.I when !command: board.SetTool(Tool.Picker); break;
+            case Key.T when !command: board.SetTool(Tool.Text); break;
+            case Key.M when !command: board.SetTool(Tool.Select); break;
             case Key.Delete or Key.Back: board.Delete(); break;
             case Key.O when command: Open(); break;
             case Key.N when command: NewRequested?.Invoke(); break;

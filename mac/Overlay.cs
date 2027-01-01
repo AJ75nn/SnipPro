@@ -41,6 +41,8 @@ sealed class Overlay : Window
     public event Action<PaintDocument>? EditRequested;
     public event Action<PaintDocument, bool>? Completed;
     public Point? PointerAt;
+    internal Rect SelectedArea => selection;
+    internal bool? ExtractOnEnter;
     Point? lens;
     /// <summary>An area is being picked here, so those on other displays are off.</summary>
     public event Action? Started;
@@ -68,6 +70,7 @@ sealed class Overlay : Window
         actionBar = Ui.Bar(new StackPanel { Orientation = Orientation.Horizontal, FlowDirection = Flow, Children =
         {
             Ui.Button("open", Tip("Open in editor", "Ctrl+E"), Edit), Ui.Button("copy", Tip("Copy ({0} or {1})", "Ctrl+C|Enter"), Copy), Ui.Button("save", Tip("Save", "Ctrl+S"), Save),
+            Ui.Button("pin",T("Pin to the screen"),() => Extract(true)), Ui.Button("text",T("Get text from picture"),() => Extract(false)),
             Ui.Divider(), Ui.Button("close", Tip("Close", "Esc"), Close),
         } });
         tools.Resized += ShowBars;
@@ -335,6 +338,16 @@ sealed class Overlay : Window
 
     // ---- Actions -----------------------------------------------------------------------------------------------
 
+    void Extract(bool pin)
+    {
+        if (selection.IsEmpty) return;
+        var picture = Compose();
+        Close();
+        if (pin) PictureActions.Pin(picture.Flatten());
+        else PictureActions.Read(picture.Flatten());
+        Completed?.Invoke(picture,false);
+    }
+
     void Edit()
     {
         if (selection.IsEmpty) return;
@@ -380,6 +393,7 @@ sealed class Overlay : Window
         {
             case Key.Escape: if (!board.Unpick()) Close(); break;
             case Key.Delete or Key.Back: board.Delete(); break;
+            case Key.Enter when ExtractOnEnter is { } pin: Extract(pin); break;
             case Key.Enter: Copy(); break;
             case Key.C when command: Copy(); break;
             case Key.S when command: Save(); break;

@@ -19,6 +19,8 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: dotnet run --project mac/tests -c Release
+      - name: Build on-device text recognition for live tests
+        run: clang -O2 -Wall -Werror -fobjc-arc -mmacosx-version-min=14.0 mac/recognize.m -framework Vision -framework Foundation -o mac/tests/bin/Release/net10.0/SnipProVision
       - name: Try the overlay, the clipboard and the hotkey for real
         if: always()
         timeout-minutes: 3

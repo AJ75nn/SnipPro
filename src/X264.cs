@@ -11,7 +11,7 @@ sealed class X264 : IDisposable
     static readonly string Tool = Path.Combine(AppContext.BaseDirectory, "tools", "ffmpeg.exe");
     public static bool Available => File.Exists(Tool);
     public static bool Valid(int quality, string preset, int interval) =>
-        quality is >= 1 and <= 51 && RecordingProfile.CpuPresets.Contains(preset) && interval is >= 1 and <= 1000;
+        RecordingProfile.ValidX264(quality, preset, interval);
 
     readonly Process process;
     readonly Task<string> errors;

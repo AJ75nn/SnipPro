@@ -30,6 +30,7 @@ static partial class Tests
         foreach (var (name, test) in new (string, Action)[]
         {
             ("settings", SettingsAndHistory),
+            ("editor tools", EditorTools),
             ("boxes", Boxes), ("fill", Fill), ("filling", Filling), ("eraser", Eraser), ("marks", Marks), ("shapes", AllShapes), ("undo", UndoRedo), ("picture", WholePicture), ("turning", Turning),
             ("layers", Layers), ("collage", Collage), ("projects", Projects), ("redacted areas", Redacted), ("covered projects", CoveredProjects), ("files", MacFiles), ("toolbars", Toolbars), ("text direction", TextDirection), ("snipping", Snipping), ("windows", PickingWindows), ("typing", Typing), ("displays", Displays), ("editor", Editing), ("texts", Texts),
         })
@@ -468,6 +469,69 @@ static partial class Tests
 
     // ---- Pictures to look at -----------------------------------------------------------------------------------
 
+    static void EditorTools()
+    {
+        var doc = new PaintDocument(Desktop(80,60));
+        var board = new Board(doc) { EditorMode = true };
+        var start = Board.Color;
+        var thickness = Board.Thickness;
+        void Stroke(object tool)
+        {
+            board.SetTool(tool);
+            board.Press(new(10,10));
+            board.MoveTo(new(60,40));
+            board.MoveTo(new(40,80));
+            board.Release();
+        }
+        foreach (var shape in Enum.GetValues<ShapeKind>())
+        {
+            Stroke(shape);
+            Check(doc.Marks.Single().Shape == shape && Imaging.Pixels(doc.Flatten()).Length == 160*120, $"draw {shape}");
+            board.Undo();
+        }
+        foreach (var tool in new[] { Tool.Pencil, Tool.Calligraphy, Tool.Airbrush, Tool.Brush, Tool.Highlighter })
+        {
+            Stroke(tool);
+            Same(doc.Marks.Single().Tool,tool,$"draw {tool}");
+            board.Undo();
+        }
+        foreach (var cover in Enum.GetValues<Cover>())
+        {
+            Stroke(cover);
+            Check(doc.Marks.Single().IsCover && doc.HidesContent && doc.Flatten().PixelWidth == 160,$"cover {cover}");
+            board.Undo();
+        }
+        Stroke(Tool.Select);
+        Same((board.CopyPixels().PixelWidth,board.CopyPixels().PixelHeight),(31,71),"selection includes both endpoints");
+        board.Crop(false);
+        Same((doc.Width,doc.Height),(31,71),"crop the image");
+        board.Undo();
+        Stroke(Tool.Lasso);
+        Check(board.Selection != null && Imaging.Pixels(board.CopyPixels())[49] == 0, "lasso clips copied pixels");
+        board.SetTool(Tool.Picker);
+        board.Press(new(8,90));
+        Same(Board.Color,Color.FromRgb(0x3A,0x6E,0xA5),"sample picture color");
+        board.SetPen(Colors.Red,10);
+        board.SetTool(Tool.Fill);
+        board.Press(new(8,90));
+        Same(Imaging.Pixels(doc.Flatten())[90*160+8],Imaging.Premultiplied(Colors.Red),"flood fill");
+        board.Undo();
+        var before = Imaging.Pixels(doc.Flatten());
+        var scratch = new WriteableBitmap(doc.Flatten());
+        _ = scratch.Native;
+        Imaging.Erase(scratch,new(12,12),new(15,15),8,0);
+        var shown = Imaging.Render(160,120,dc => dc.DrawImage(scratch,new Rect(0,0,160,120)));
+        Same(Imaging.Pixels(shown)[12*160+12],0,"eraser updates a rendered bitmap");
+        Stroke(Tool.Eraser);
+        Check(!Imaging.Pixels(doc.Flatten()).SequenceEqual(before),"erase an image");
+        board.Undo();
+        Check(Imaging.Pixels(doc.Flatten()).SequenceEqual(before),"undo restores erased pixels");
+        board.TransformPicture(d => d.Turn(Turn.Right));
+        Same((doc.Width,doc.Height),(120,160),"turn image");
+        board.Undo();
+        board.SetPen(start,thickness);
+    }
+
     static void SettingsAndHistory()
     {
         var original = Preferences.Folder;
@@ -500,6 +564,14 @@ static partial class Tests
             }
             settings.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content,"Save")).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             Same(saved,p,"save without changes preserves preferences");
+            var video = new Settings(value => saved = value,4);
+            video.Show(); Settle();
+            var choices = video.Pages[4].GetVisualDescendants().OfType<ComboBox>().ToArray();
+            Same(choices.Length,9,"recording quality and encoder fields");
+            choices[0].SelectedIndex = 3; Settle();
+            video.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content,"Save")).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Same(saved!.Video,RecordingProfile.Tiny,"Windows tiny recording preset");
+            Check(!saved.Webcam && !saved.Microphone && !saved.SystemAudio,"profiles do not enable capture devices");
             var cancel = new Settings(_ => Check(false,"cancel must not apply settings"));
             cancel.Show(); Settle(); Press(cancel, PhysicalKey.Escape);
             Check(!cancel.IsVisible,"escape cancels settings");
@@ -545,6 +617,8 @@ static partial class Tests
             settings.Show(); Settle();
             settings.ShowPage(2); Settle();
             Save(settings, $"{language} settings");
+            settings.ShowPage(4); Settle();
+            Save(settings, $"{language} video");
             settings.Close();
             var launcher = new Launcher(() => {}, () => {}, _ => {});
             launcher.Show(); Settle(); Save(launcher, $"{language} launcher"); launcher.Close();

@@ -40,6 +40,7 @@ namespace System.Windows.Media.Imaging
         ~BitmapSource() { if (pressure > 0) GC.RemoveMemoryPressure(pressure); }
 
         internal AvImaging.Bitmap Native => native.Value;
+        protected bool HasNative => native.IsValueCreated;
         public int PixelWidth { get; }
         public int PixelHeight { get; }
         public double DpiX => 96;
@@ -121,11 +122,30 @@ namespace System.Windows.Media.Imaging
     {
         readonly int[] pixels;
         public WriteableBitmap(BitmapSource source) : this(PixelsOf(source), source.PixelWidth, source.PixelHeight) { }
-        WriteableBitmap(int[] pixels, int width, int height) : base(width, height, () => ToNative(pixels, width, height)) => this.pixels = pixels;
+        WriteableBitmap(int[] pixels, int width, int height) : base(width, height, () =>
+        {
+            var bitmap = new AvImaging.WriteableBitmap(new(width,height),new(96,96),Av.Platform.PixelFormat.Bgra8888,AlphaFormat.Premul);
+            Update(bitmap,pixels,width,new(0,0,width,height));
+            return bitmap;
+        }) => this.pixels = pixels;
+
+        // After the first render, upload only the touched rows of each stroke.
+        static void Update(AvImaging.WriteableBitmap target, int[] source, int width, Int32Rect r)
+        {
+            using var frame = target.Lock();
+            for (int y = r.Y; y < r.Y + r.Height; y++)
+                Marshal.Copy(source,y*width+r.X,frame.Address + y*frame.RowBytes + r.X*4,r.Width);
+        }
 
         public override void CopyPixels(int[] to, int stride, int offset) => pixels.CopyTo(to, 0);
         public void CopyPixels(Int32Rect r, int[] to, int stride, int offset) { for (int y = 0; y < r.Height; y++) Array.Copy(pixels, (r.Y + y) * PixelWidth + r.X, to, y * r.Width, r.Width); }
-        public void WritePixels(Int32Rect r, int[] from, int stride, int offset) { for (int y = 0; y < r.Height; y++) Array.Copy(from, y * r.Width, pixels, (r.Y + y) * PixelWidth + r.X, r.Width); }
+        public void WritePixels(Int32Rect r, int[] from, int stride, int offset)
+        {
+            if (r.X < 0 || r.Y < 0 || r.Width < 0 || r.Height < 0 || r.X > PixelWidth-r.Width || r.Y > PixelHeight-r.Height)
+                throw new ArgumentOutOfRangeException(nameof(r));
+            for (int y = 0; y < r.Height; y++) Array.Copy(from, offset + y * (stride/4), pixels, (r.Y + y) * PixelWidth + r.X, r.Width);
+            if (HasNative) Update((AvImaging.WriteableBitmap)Native,pixels,PixelWidth,r);
+        }
     }
 
     // ---- Files -------------------------------------------------------------------------------------------------
