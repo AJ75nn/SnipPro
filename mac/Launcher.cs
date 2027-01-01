@@ -26,6 +26,14 @@ sealed class Launcher : Window
         RequestedThemeVariant = ThemeVariant.Dark;
         Topmost = true; ShowInTaskbar = false; ShowActivated = false; CanResize = false;
         Width = 54; SizeToContent = SizeToContent.Height;
+        bool placed = false;
+        Opened += (_, _) =>
+        {
+            if (placed || Screens.ScreenFromWindow(this) is not { } screen) return;
+            placed = true;
+            var work = screen.WorkingArea;
+            Position = new(work.Right - (int)(72 * RenderScaling), work.Y + Math.Max(0,(work.Height - (int)(414 * RenderScaling))/2));
+        };
         var root = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
         var shell = Ui.Bar(root);
         shell.Padding = default; shell.CornerRadius = new(27);

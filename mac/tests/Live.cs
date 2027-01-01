@@ -28,12 +28,15 @@ static partial class Tests
         if (app.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop) throw new InvalidOperationException("Desktop lifetime required");
         var bar = desktop.Windows.OfType<Launcher>().Single();
         Check(bar.IsVisible && bar.Bounds.Width >= 50, "the floating launcher opens");
+        await Run("/usr/sbin/screencapture", "-x", Path.Combine(folder, "launcher.png"));
         app.Configure(2);
         var prefs = desktop.Windows.OfType<Settings>().Single();
         await Task.Delay(500);
         Check(prefs.IsVisible && prefs.Pages[2].Bounds.Width > 0, "the snip settings are visible");
+        Check(!bar.IsVisible, "the launcher cannot cover settings");
         await Run("/usr/sbin/screencapture", "-x", Path.Combine(folder, "settings.png"));
         prefs.Close();
+        Check(bar.IsVisible, "the launcher returns after settings");
         Check(Mac.Bind(Preferences.Current with { Control = true, Key = "9" }), "register a different shortcut");
         Check(Mac.Bind(Preferences.Current), "restore the capture shortcut");
         var displays = Mac.Displays();

@@ -125,6 +125,8 @@ sealed class App : Application
     internal void Configure(int page)
     {
         if (settings != null) { settings.ShowPage(page); settings.Activate(); return; }
+        bool bringBack = launcher?.IsVisible == true;
+        launcher?.Hide();
         settings = new Settings(p =>
         {
             var old = Preferences.Current;
@@ -146,7 +148,15 @@ sealed class App : Application
             CreateTray(bound);
             foreach (var editor in editors) editor.Board.InvalidateVisual();
         }, page);
-        settings.Closed += (_, _) => settings = null;
+        settings.Closed += (_, _) =>
+        {
+            settings = null;
+            if (bringBack)
+            {
+                if (busy || overlays.Count != 0) restoreBar = true;
+                else ShowBar();
+            }
+        };
         settings.Show();
         settings.Activate();
     }
