@@ -12,7 +12,11 @@ namespace SnipPro;
 /// </summary>
 sealed class Board : Decorator, ICustomHitTest
 {
-    enum Drag { None, Draw, Move, Resize, Turn, TextWidth }
+    enum Drag { None, Draw, Move, Resize, Turn, TextWidth, Guide }
+    Guide? newGuide;
+    List<SnapLine> alignment = [];
+    public bool EditorMode;
+    Aids Aids => EditorMode ? Preferences.Current.Aids : Aids.None;
 
     // Kept between snips, so the next one starts with the same pen.
     public static Color Color { get; private set; } = Color.FromRgb(0xFF, 0x3B, 0x30);
@@ -106,7 +110,7 @@ sealed class Board : Decorator, ICustomHitTest
     void Refresh()
     {
         (Width, Height) = (doc.Width, doc.Height);
-        if (picked >= doc.Layers.Count) picked = -1;
+        if (picked >= doc.Layers.Count || picked >= 0 && !doc.Layers[picked].Free) picked = -1;
         InvalidateVisual();
         Changed?.Invoke();
     }
@@ -134,6 +138,7 @@ sealed class Board : Decorator, ICustomHitTest
         }
         if (cut) dc.Pop();
         Over?.Invoke(dc);
+        DrawAids(dc);
         if (entry == null) Picked?.DrawHandles(dc, Px);
         if (preview is { } p && PreviewDiameter > 0 && (Area == null || Area.FillContains(p)))
         {
@@ -141,6 +146,42 @@ sealed class Board : Decorator, ICustomHitTest
             dc.DrawEllipse(null, new Pen(Brushes.Black, 3 * Px), p, r, r);
             dc.DrawEllipse(null, new Pen(Brushes.White, Px), p, r, r);
         }
+    }
+
+    void DrawAids(DrawingContext dc)
+    {
+        if (Aids == Aids.None) return;
+        var cyan = new Pen(new SolidColorBrush(Color.FromRgb(0, 176, 255)), Px);
+        void DrawGuide(Guide g)
+        {
+            if (g.Vertical) dc.DrawLine(cyan, new(g.At,0), new(g.At,Height));
+            else dc.DrawLine(cyan, new(0,g.At), new(Width,g.At));
+        }
+        if (Aids.HasFlag(Aids.Guides)) foreach (var g in doc.Guides) DrawGuide(g);
+        if (newGuide != null) DrawGuide(newGuide);
+        foreach (var line in alignment) dc.DrawLine(cyan, line.From, line.To);
+        if (!Aids.HasFlag(Aids.Rulers)) return;
+        double span = 16 * Px, step = 10;
+        while (step < 8 * Px) step *= 2;
+        var bg = new SolidColorBrush(Color.FromArgb(210,32,32,34));
+        dc.DrawRectangle(bg, null, new Rect(0,0,Width,span));
+        dc.DrawRectangle(bg, null, new Rect(0,span,span,Math.Max(0,Height-span)));
+        var pen = new Pen(Brushes.White, Px);
+        for (int i = 1; i * step < Math.Max(Width,Height); i++)
+        {
+            double x = i * step, start = (i % 5 == 0 ? 4 : 11) * Px;
+            if (x < Width) dc.DrawLine(pen, new(x,start), new(x,span));
+            if (x < Height) dc.DrawLine(pen, new(start,x), new(span,x));
+        }
+    }
+
+    Snapper Snapper()
+    {
+        double[] Stops(bool vertical, double length) => [
+            .. Aids.HasFlag(Aids.SnapToPicture) ? new[] { 0, length/2, length } : [],
+            .. Aids.HasFlag(Aids.Guides | Aids.SnapToGuides) ? doc.Guides.Where(g => g.Vertical == vertical).Select(g => g.At) : []];
+        var boxes = Aids.HasFlag(Aids.SnapToObjects) ? doc.Layers.Where((l,i) => i != picked && l.Visible && l.Mark != null).Select(l => l.Mark!.Bounds) : [];
+        return new Snapper([..boxes], Stops(true,Width), Stops(false,Height), doc.Area.Size, 6 * Px);
     }
 
     // ---- Mouse -------------------------------------------------------------------------------------------------
@@ -161,6 +202,12 @@ sealed class Board : Decorator, ICustomHitTest
     public bool Press(Point p, int clicks = 1)
     {
         from = p;
+        if (Tool == null && Aids.HasFlag(Aids.Rulers | Aids.Guides) && Math.Min(p.X,p.Y) < 16*Px)
+        {
+            drag = Drag.Guide;
+            newGuide = p.X < 16*Px ? new(true,p.X) : new(false,p.Y);
+            return true;
+        }
         if (Picked is { } mark && (handle = mark.HandleAt(p, Px)) >= 0) { drag = handle == Box.Knob ? Drag.Turn : Drag.Resize; return true; }
 
         int hit = GrabAt(p);
@@ -211,8 +258,24 @@ sealed class Board : Decorator, ICustomHitTest
         switch (drag)
         {
             // A shaky click must not shift anything.
-            case Drag.Move: if (moving != null || (p - from).Length >= 3 * Px) moving = mark!.Moved(p - from); break;
-            case Drag.Resize: moving = mark!.DragHandle(handle, p - from, shift); break;
+            case Drag.Guide: newGuide = newGuide! with { At = newGuide!.Vertical ? p.X : p.Y }; break;
+            case Drag.Move:
+                if (moving == null && (p - from).Length < 3 * Px) break;
+                moving = mark!.Moved(p - from);
+                alignment = [];
+                if (!free && Aids != Aids.None)
+                {
+                    (var by, alignment) = Snapper().Move(moving.Bounds);
+                    moving = moving.Moved(by);
+                }
+                break;
+            case Drag.Resize:
+                var delta = p - from;
+                alignment = [];
+                if (!free && Aids != Aids.None && !mark!.HasPointHandles && mark.Angle == 0 && handle < Box.Grips.Length)
+                    (delta, alignment) = Snapper().Resize(mark.Bounds, handle, delta, mark.KeepsRatio(shift));
+                moving = mark!.DragHandle(handle, delta, shift);
+                break;
             case Drag.Turn: moving = mark!.TurnedByKnob(from, p, shift, free); break;
             // A click makes a text as wide as what is typed, a drag sets the width.
             case Drag.TextWidth: if (p.X - from.X > 20 * Px) entry?.Change(m => m.Wrap = p.X - from.X); break;
@@ -229,6 +292,12 @@ sealed class Board : Decorator, ICustomHitTest
     {
         var was = drag;
         drag = Drag.None;
+        alignment = [];
+        if (newGuide is { } guide)
+        {
+            newGuide = null;
+            if (guide.At >= 16 * Px) doc.SetGuides([..doc.Guides,guide]);
+        }
         if (moving is { } moved)
         {
             moving = null;
@@ -269,11 +338,21 @@ sealed class Board : Decorator, ICustomHitTest
     void Pick(int index)
     {
         picked = index;
+        if (EditorMode) doc.ActiveIndex = index;
         var mark = doc.Layers[index].Mark!;
         Color = mark.Color;
         if (mark is { IsText: false, IsNumber: false, Image: null, Tool: not SnipPro.Tool.Highlighter }) Thickness = Math.Clamp(Math.Round(mark.Size / Density), 1, 40);
         InvalidateVisual();
         Changed?.Invoke();
+    }
+
+    public void SelectLayer(int index)
+    {
+        CommitText();
+        Unpick();
+        doc.ActiveIndex = index;
+        if (doc.Layers[index].Free) Pick(index);
+        else Changed?.Invoke();
     }
 
     /// <summary>False when nothing was picked. A key can do this while the mouse holds the element. The rest of that drag then does nothing.</summary>

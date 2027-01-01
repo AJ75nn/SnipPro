@@ -20,6 +20,19 @@ static class Ui
     // The same drawings as on the website, in a field of 20 × 20.
     static readonly Dictionary<string, string> Icons = new()
     {
+        ["mark"] = "M2,6 V2 H6 M18,14 V18 H14 M6,18 H2 V14 M16,2 L18,4 L10,12 L6,14 L8,10 Z",
+        ["add"] = "M10,3 V17 M3,10 H17",
+        ["new"] = "M4,2 H12 L16,6 V18 H4 Z M12,2 V6 H16",
+        ["layers"] = "M2,6 L10,2 L18,6 L10,10 Z M2,10 L10,14 L18,10 M2,14 L10,18 L18,14",
+        ["up"] = "M4,13 L10,7 L16,13",
+        ["down"] = "M4,7 L10,13 L16,7",
+        ["lock"] = "M4,9 H16 V18 H4 Z M6,9 V6 A4,4 0 0 1 14,6 V9",
+        ["camera"] = "M2,6 H6 L8,3 H12 L14,6 H18 V17 H2 Z M7,11 A3,3 0 1 0 13,11 A3,3 0 1 0 7,11",
+        ["video"] = "M2,5 H12 V15 H2 Z M12,9 L18,5 V15 L12,11",
+        ["delay"] = "M10,2 A8,8 0 1 0 10,18 A8,8 0 1 0 10,2 M10,5 V10 L14,12",
+        ["settings"] = "M2,5 H6 M10,5 H18 M2,15 H10 M14,15 H18 M8,3 A2,2 0 1 0 8,7 A2,2 0 1 0 8,3 M12,13 A2,2 0 1 0 12,17 A2,2 0 1 0 12,13",
+        ["pin"] = "M6,3 H14 L13,10 L16,13 H4 L7,10 Z M10,13 V18",
+        ["history"] = "M2,3 V8 H7 M2,8 A8,8 0 1 1 3,14 M10,6 V10 L14,12",
         ["pointer"] = "M4,2.5 L16,10 L10.6,11.2 L8,16.5 Z",
         ["brush"] = "M17,3 L9.5,11 M9.5,11 C7.5,10 5,11.5 5,13.5 C5,15.5 4,16.5 2.5,17 C5.5,17.8 10,17 10.5,13.5 C10.6,12.5 10.2,11.6 9.5,11 Z",
         ["line"] = "M3,17 L17,3",
@@ -46,7 +59,7 @@ static class Ui
 
     static T Prepare<T>(T button, object content, string tip) where T : Button
     {
-        (button.Width, button.Height, button.Margin, button.Padding, button.CornerRadius) = (36, 36, new(1), default, new(6));
+        (button.Width, button.Height, button.Margin, button.Padding, button.CornerRadius) = (36, 36, new(1), default, new(18));
         (button.Background, button.BorderThickness, button.Content) = (Avalonia.Media.Brushes.Transparent, default, content);
         (button.HorizontalContentAlignment, button.VerticalContentAlignment) = (HorizontalAlignment.Center, VerticalAlignment.Center);
         // Shortcuts belong to the picture, so buttons that are clicked do not take the keys.
@@ -57,7 +70,7 @@ static class Ui
         return button;
     }
 
-    static Path Picture(string icon)
+    internal static Path Picture(string icon)
     {
         // Bars of right-to-left languages would mirror it.
         var path = new Path { FlowDirection = FlowDirection.LeftToRight, Data = Icon(icon), Width = 20, Height = 20, StrokeThickness = 1.5, StrokeJoin = Avalonia.Media.PenLineJoin.Round, StrokeLineCap = Avalonia.Media.PenLineCap.Round };

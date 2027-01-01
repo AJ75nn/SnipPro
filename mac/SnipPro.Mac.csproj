@@ -20,6 +20,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="*.cs" />
+    <Compile Include="..\src\Snapping.cs" LinkBase="Shared" />
     <!-- The same files as in the Windows app. Wpf.cs has the WPF types they use. -->
     <Compile Include="..\src\Drawing.cs;..\src\PaintDocument.cs;..\src\Film.cs;..\src\Imaging.cs;..\src\ProjectFile.cs" LinkBase="Shared" />
     <EmbeddedResource Include="..\src\Languages\*.json" WithCulture="false" LogicalName="SnipPro.Languages.%(Filename)%(Extension)" />

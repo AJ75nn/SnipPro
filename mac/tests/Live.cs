@@ -12,6 +12,7 @@ static partial class Tests
     public static int Live(string folder)
     {
         Directory.CreateDirectory(folder);
+        Preferences.Folder = Path.Combine(Path.GetTempPath(), $"SnipPro-live-{Guid.NewGuid():N}");
         return SnipPro.Program.Build().AfterSetup(_ => Dispatcher.UIThread.Post(async () =>
         {
             try { await TryEverything((App)Application.Current!, folder); }
@@ -24,6 +25,17 @@ static partial class Tests
     static async Task TryEverything(App app, string folder)
     {
         await Task.Delay(1000);
+        if (app.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop) throw new InvalidOperationException("Desktop lifetime required");
+        var bar = desktop.Windows.OfType<Launcher>().Single();
+        Check(bar.IsVisible && bar.Bounds.Width >= 50, "the floating launcher opens");
+        app.Configure(2);
+        var prefs = desktop.Windows.OfType<Settings>().Single();
+        await Task.Delay(500);
+        Check(prefs.IsVisible && prefs.Pages[2].Bounds.Width > 0, "the snip settings are visible");
+        await Run("/usr/sbin/screencapture", "-x", Path.Combine(folder, "settings.png"));
+        prefs.Close();
+        Check(Mac.Bind(Preferences.Current with { Control = true, Key = "9" }), "register a different shortcut");
+        Check(Mac.Bind(Preferences.Current), "restore the capture shortcut");
         var displays = Mac.Displays();
         Console.WriteLine($"displays {string.Join(" | ", displays)}, pointer {Mac.Pointer}, windows {string.Join(" | ", Mac.Windows())}");
         Check(displays.Length > 0 && displays[0] is { X: 0, Y: 0, Width: > 0, Height: > 0 }, "the main display is the first and starts at 0,0");
@@ -60,7 +72,9 @@ static partial class Tests
         Console.WriteLine($"pressing the keys: {await Run("/usr/bin/osascript", "-e", "tell application \"System Events\" to key code 19 using {command down, shift down}")}");
         await Task.Delay(3000);
         Console.WriteLine(app.overlays.Count > 0 ? "the hotkey works" : "NOTE: the hotkey could not be tried here");
+        if (app.overlays.Count > 0) Check(!bar.IsVisible, "launcher stays out of the screenshot");
         foreach (var overlay in app.overlays.ToList()) overlay.Close();
+        Check(bar.IsVisible, "launcher returns after capture");
     }
 
     static async Task<string> Run(string tool, params string[] args)

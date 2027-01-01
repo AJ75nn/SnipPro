@@ -77,6 +77,7 @@ namespace System.Windows
         public static Rect Intersect(Rect a, Rect b) => a.IntersectsWith(b)
             ? new(new Point(Math.Max(a.Left, b.Left), Math.Max(a.Top, b.Top)), new Point(Math.Min(a.Right, b.Right), Math.Min(a.Bottom, b.Bottom))) : Empty;
         public static Rect Offset(Rect r, Vector by) => r with { X = r.X + by.X, Y = r.Y + by.Y };
+        public void Offset(Vector by) => this = Offset(this, by);
         public void Inflate(double x, double y) => this = new(X - x, Y - y, Width + 2 * x, Height + 2 * y);
         public static Rect Inflate(Rect r, double x, double y) { r.Inflate(x, y); return r; }
 

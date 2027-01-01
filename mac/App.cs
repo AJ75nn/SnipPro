@@ -32,11 +32,19 @@ sealed class App : Application
     /// <summary>Editors that are out of the way until the snip is done.</summary>
     List<Editor> hidden = [];
     bool busy;
+    Launcher? launcher;
+    Settings? settings;
+    Window? card, past;
+    bool restoreBar, bound;
+    TrayIcon? icon;
 
     public override void Initialize()
     {
         Name = "SnipPro";
-        Styles.Add(new FluentTheme());
+        var theme = new FluentTheme();
+        theme.Palettes[Avalonia.Styling.ThemeVariant.Light] = new ColorPaletteResources { Accent = Avalonia.Media.Color.Parse("#6462F0") };
+        theme.Palettes[Avalonia.Styling.ThemeVariant.Dark] = new ColorPaletteResources { Accent = Avalonia.Media.Color.Parse("#6462F0") };
+        Styles.Add(theme);
         // Without one, the menu of the app offers to tell about Avalonia.
         NativeMenu.SetMenu(this, []);
     }
@@ -53,8 +61,15 @@ sealed class App : Application
                 CloseOverlays();
                 _ = Message.Ask(null, T("Something went wrong: {0}", e.Exception.Message), T("OK"));
             };
-            bool hotkey = Mac.Hotkey(() => Dispatcher.UIThread.Post(() => Capture(SnipMode.Rectangle)));
-            CreateTray(hotkey);
+            Preferences.Current = Preferences.Load();
+            Lang.Use(Preferences.Current.Locale);
+            bound = Mac.Hotkey(() => Dispatcher.UIThread.Post(() => Capture(Preferences.Current.Mode)));
+            CreateTray(bound);
+            Dispatcher.UIThread.Post(() =>
+            {
+                ShowBar();
+                History.Clean();
+            });
             if (this.TryGetFeature<IActivatableLifetime>() is { } activation) activation.Activated += (_, e) =>
             {
                 if (e is FileActivatedEventArgs files) foreach (var file in files.Files) if (file.TryGetLocalPath() is { } path) OpenFile(path);
@@ -74,15 +89,96 @@ sealed class App : Application
         }
         // The menu needs a moment to fade out, or it is still in the shot.
         void Snip(string text, SnipMode mode) => Item(text, () => DispatcherTimer.RunOnce(() => Capture(mode), TimeSpan.FromMilliseconds(300)));
-        Snip(hotkey ? $"{T("New snip")}  {Keys("Ctrl+Shift+2")}" : T("New snip"), SnipMode.Rectangle);
+        Item(hotkey ? $"{T("New snip")}  {Preferences.Current.Shortcut}" : T("New snip"),
+            () => DispatcherTimer.RunOnce(() => Capture(Preferences.Current.Mode), TimeSpan.FromMilliseconds(300)));
         Snip(T("Snip a window"), SnipMode.Window);
         Snip(T("Snip the full screen"), SnipMode.Screen);
         Item(T("Open editor"), () => { if (editors.LastOrDefault() is { } open) open.Activate(); else Open(PaintDocument.Blank(1200, 800)); });
+        Item("SnipPro", ShowBar);
+        Item(T("Past snips"), ShowPast);
+        Item(T("Settings"), () => Configure(0));
         menu.Add(new NativeMenuItemSeparator());
         Item(T("Exit"), Exit);
-        var tray = new TrayIcon { Icon = MenuBarIcon(), ToolTipText = "SnipPro", Menu = menu };
+        if (icon != null) { icon.Menu = menu; return; }
+        var tray = icon = new TrayIcon { Icon = MenuBarIcon(), ToolTipText = "SnipPro", Menu = menu };
         MacOSProperties.SetIsTemplateIcon(tray, true);
         TrayIcon.SetIcons(this, [tray]);
+    }
+
+    void ShowBar()
+    {
+        if (launcher == null)
+        {
+            launcher = new Launcher(() => Capture(Preferences.Current.Mode, true), () => Open(PaintDocument.Blank(1200,800)), Configure);
+            launcher.ChoicesChanged += UpdateChoices;
+            launcher.Closed += (_, _) => launcher = null;
+        }
+        if (!launcher.IsVisible) launcher.Show();
+    }
+
+    void UpdateChoices()
+    {
+        launcher?.Refresh();
+        foreach (var editor in editors) editor.RefreshChoices();
+    }
+
+    internal void Configure(int page)
+    {
+        if (settings != null) { settings.ShowPage(page); settings.Activate(); return; }
+        settings = new Settings(p =>
+        {
+            var old = Preferences.Current;
+            if (old.Shortcut != p.Shortcut)
+            {
+                if (!Mac.Bind(p)) throw new InvalidOperationException($"{T("Change shortcut")} — {p.Shortcut}");
+                bound = true;
+            }
+            try { p.Save(); }
+            catch { bound = Mac.Bind(old); throw; }
+            if (old.Language != p.Language)
+            {
+                Lang.Use(p.Locale);
+                bool visible = launcher?.IsVisible == true;
+                launcher?.Close();
+                launcher = null;
+                if (visible) ShowBar();
+            }
+            CreateTray(bound);
+            foreach (var editor in editors) editor.Board.InvalidateVisual();
+        }, page);
+        settings.Closed += (_, _) => settings = null;
+        settings.Show();
+        settings.Activate();
+    }
+
+    void ShowPast()
+    {
+        past?.Close();
+        History.Clean();
+        var list = new StackPanel { Spacing = 6, Margin = new(14) };
+        past = new Window { Title = T("Past snips"), Width = 420, Height = 480, FlowDirection = Flow, Content = new ScrollViewer { Content = list } };
+        foreach (var file in History.Files)
+        {
+            var b = Settings.ActionButton(file.LastWriteTime.ToString("G"), () => { OpenFile(file.FullName); past?.Close(); });
+            b.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
+            list.Children.Add(b);
+        }
+        if (list.Children.Count == 0) list.Children.Add(Settings.ActionButton("Keep past snips", () => Configure(2)));
+        past.Closed += (_, _) => past = null;
+        past.Show();
+    }
+
+    async void Completed(PaintDocument picture, bool copied)
+    {
+        try { History.Keep(picture, copied); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        { await Message.Ask(null, $"{T("Could not save the picture.")}\n{e.Message}", T("OK")); }
+        if (!Preferences.Current.Cards) return;
+        card?.Close();
+        var preview = new SnipCard(picture, () => Open(picture));
+        card = preview;
+        preview.Closed += (_, _) => { if (card == preview) card = null; };
+        preview.Show();
     }
 
     /// <summary>A black drawing that macOS colours to suit the menu bar.</summary>
@@ -96,12 +192,16 @@ sealed class App : Application
     // ---- Snips -------------------------------------------------------------------------------------------------
 
     /// <summary>Freezes every display and opens the overlays.</summary>
-    internal async void Capture(SnipMode mode, bool hideEditors = false)
+    internal async void Capture(SnipMode mode, bool hideEditors = false, Editor? addTo = null)
     {
         if (busy || overlays.Count > 0) return;
         busy = true;
         try
         {
+            restoreBar = launcher?.IsVisible == true;
+            launcher?.Hide();
+            card?.Close();
+            if (!hideEditors && restoreBar) await Task.Delay(200);
             if (hideEditors)
             {
                 hidden = [.. editors.Where(w => w.IsVisible && w.WindowState != WindowState.Minimized)];
@@ -109,6 +209,7 @@ sealed class App : Application
                 // They need a moment to fade out, or they are still in the shot.
                 await Task.Delay(250);
             }
+            if (Preferences.Current.Delay > 0) await Task.Delay(TimeSpan.FromSeconds(Preferences.Current.Delay));
             if (!Mac.MayCapture)
             {
                 Mac.AskToCapture();
@@ -120,7 +221,7 @@ sealed class App : Application
             var displays = Mac.Displays();
             var pictures = await Task.WhenAll(displays.Select(Mac.Grab));
             // The one under the pointer comes last, so it gets the keys.
-            foreach (var (display, picture) in displays.Zip(pictures).OrderBy(d => d.First.Contains(pointer))) Show(display, picture, windows, mode);
+            foreach (var (display, picture) in displays.Zip(pictures).OrderBy(d => d.First.Contains(pointer))) Show(display, picture, windows, mode, addTo, pointer);
             if (mode == SnipMode.Screen) overlays[^1].SelectAll();
         }
         catch { CloseOverlays(); throw; }
@@ -131,7 +232,7 @@ sealed class App : Application
         }
     }
 
-    internal void Show(Rect display, BitmapSource picture, List<Rect> windows, SnipMode mode)
+    internal void Show(Rect display, BitmapSource picture, List<Rect> windows, SnipMode mode, Editor? addTo = null, System.Windows.Point? pointer = null)
     {
         double scale = picture.PixelWidth / display.Width;
         var overlay = new Overlay(picture, display.Size, [.. windows.Select(w => new Rect(Math.Round((w.X - display.X) * scale), Math.Round((w.Y - display.Y) * scale), Math.Round(w.Width * scale), Math.Round(w.Height * scale)))], mode);
@@ -140,13 +241,25 @@ sealed class App : Application
         overlay.Started += () => { foreach (var other in overlays) if (other != overlay) other.Clear(); };
         overlay.ModeChanged += value => { foreach (var other in overlays) if (other != overlay) other.SetMode(value, tell: false); };
         overlay.Paused += paused => { foreach (var each in overlays) Mac.Raise(each, !paused); };
-        overlay.EditRequested += snip => Open(snip);
+        if (addTo == null) overlay.EditRequested += snip => Open(snip);
+        overlay.Completed += (snip, copied) =>
+        {
+            if (addTo != null && editors.Contains(addTo))
+            {
+                addTo.Board.Add(Mark.Picture(snip.Flatten(), default), true);
+                addTo.Activate();
+            }
+            Completed(snip, copied);
+        };
+        if (Preferences.Current.Pointer && pointer is { } p && display.Contains(p))
+            overlay.PointerAt = new((p.X - display.X) * scale, (p.Y - display.Y) * scale);
         overlay.Opened += (_, _) => Mac.Cover(overlay, display);
         overlay.Show();
     }
 
     void ShowEditors()
     {
+        if (restoreBar) { restoreBar = false; ShowBar(); }
         foreach (var editor in hidden) editor.Show();
         hidden = [];
     }
@@ -159,7 +272,12 @@ sealed class App : Application
     {
         var editor = new Editor(picture, path);
         editors.Add(editor);
-        editor.SnipRequested += () => Capture(SnipMode.Rectangle, hideEditors: true);
+        editor.SnipRequested += () => Capture(Preferences.Current.Mode, hideEditors: true);
+        editor.Configure += Configure;
+        editor.ChoicesChanged += UpdateChoices;
+        editor.AddRequested += () => Capture(Preferences.Current.Mode, true, editor);
+        editor.NewRequested += () => Open(PaintDocument.Blank(1200,800));
+        editor.PastRequested += ShowPast;
         editor.Closed += (_, _) => { editors.Remove(editor); if (editors.Count == 0) Mac.ShowInDock(false); };
         Mac.ShowInDock(true);
         editor.Show();

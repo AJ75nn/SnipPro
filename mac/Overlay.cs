@@ -39,6 +39,9 @@ sealed class Overlay : Window
 
     /// <summary>The user wants the snip in the editor, with everything drawn on it still editable.</summary>
     public event Action<PaintDocument>? EditRequested;
+    public event Action<PaintDocument, bool>? Completed;
+    public Point? PointerAt;
+    Point? lens;
     /// <summary>An area is being picked here, so those on other displays are off.</summary>
     public event Action? Started;
     public event Action<SnipMode>? ModeChanged;
@@ -78,11 +81,12 @@ sealed class Overlay : Window
         board.PointerMoved += (_, e) =>
         {
             var p = board.PixelAt(e);
+            lens = p;
             if (drag != Drag.None) { MoveTo(p, e.KeyModifiers.HasFlag(KeyModifiers.Shift), e.KeyModifiers.HasFlag(KeyModifiers.Meta)); return; }
             if (selection.IsEmpty) UpdateHover(p);
             board.Cursor = CursorAt(p);
         };
-        board.PointerExited += (_, _) => { if (selection.IsEmpty) UpdateHover(null); };
+        board.PointerExited += (_, _) => { lens = null; if (selection.IsEmpty) UpdateHover(null); };
         board.PointerReleased += (_, _) => Release();
         // Another program took the mouse, so the button release will never arrive here.
         board.PointerCaptureLost += (_, _) => Release();
@@ -100,6 +104,19 @@ sealed class Overlay : Window
     {
         var (box, shape) = selection.IsEmpty ? (hover, hover.IsEmpty ? null : new RectangleGeometry(hover)) : (selection, SelectionShape());
         dc.DrawGeometry(Dim, null, shape == null ? new RectangleGeometry(full) : new GeometryGroup { Children = { new RectangleGeometry(full), shape } });
+        if (Preferences.Current.Magnifier && mode == SnipMode.Rectangle && (selection.IsEmpty || drag is Drag.Select or Drag.Resize) && lens is { } p)
+        {
+            double r = 44 * scale, gap = 22 * scale, zoom = 6 * scale;
+            var c = new Point(p.X + (p.X + 2*r + gap < full.Width ? 1 : -1) * (gap + r),
+                Math.Clamp(p.Y, r, Math.Max(r, full.Height - r)));
+            var circle = new EllipseGeometry(new Rect(c.X-r,c.Y-r,2*r,2*r));
+            dc.PushClip(circle);
+            dc.DrawGeometry(Brushes.Black, null, circle);
+            dc.DrawImage(screen, new Rect(c.X-(p.X+.5)*zoom, c.Y-(p.Y+.5)*zoom, full.Width*zoom, full.Height*zoom));
+            dc.Pop();
+            dc.DrawGeometry(null, new Pen(Brushes.White, 2*scale), circle);
+            dc.DrawRectangle(null, new Pen(Brushes.Black, scale), new Rect(c.X-zoom/2,c.Y-zoom/2,zoom,zoom));
+        }
         if (shape == null) return;
         if (lasso != null) dc.DrawGeometry(null, new Pen(Brushes.White, 1.5 * scale) { DashStyle = new DashStyle([2, 2], 0) }, shape);
         else Box.DrawFrame(dc, box, Math.Max(1, Math.Round(scale)), handles: !selection.IsEmpty && drag != Drag.Select);
@@ -125,7 +142,18 @@ sealed class Overlay : Window
             dc.PushClip(SelectionShape());
             dc.DrawImage(screen, full);
         });
-        return new PaintDocument(cut, board.Doc.Marks.Select(m => m.Moved(-(Vector)selection.TopLeft)));
+        var marks = board.Doc.Marks.Select(m => m.Moved(-(Vector)selection.TopLeft)).ToList();
+        if (PointerAt is { } p && SelectionShape().FillContains(p))
+        {
+            var arrow = Imaging.Render((int)(20*scale), (int)(26*scale), dc =>
+            {
+                Point At(double x, double y) => new(x * scale, y * scale);
+                var path = new PathGeometry([new PathFigure(At(1,1), [new PolyLineSegment([At(1,20),At(6,15),At(10,24),At(14,22),At(10,14),At(17,14)],true)],true)]);
+                dc.DrawGeometry(Brushes.Black, new Pen(Brushes.White, scale), path);
+            });
+            marks.Insert(0, Mark.Picture(arrow, p - (Vector)selection.TopLeft));
+        }
+        return new PaintDocument(cut, marks);
     }
 
     // ---- Picking an area ---------------------------------------------------------------------------------------
@@ -313,13 +341,16 @@ sealed class Overlay : Window
         var picture = Compose();
         Close();
         EditRequested?.Invoke(picture);
+        Completed?.Invoke(picture, false);
     }
 
     async void Copy()
     {
         if (selection.IsEmpty) return;
-        await ImageActions.Copy(this, Compose().Flatten());
+        var picture = Compose();
+        await ImageActions.Copy(this, picture.Flatten());
         Close();
+        Completed?.Invoke(picture, true);
     }
 
     async void Save()
@@ -330,7 +361,7 @@ sealed class Overlay : Window
         string? path = null;
         try { path = await ImageActions.SaveAs(this, picture); }
         finally { if (path == null) Paused?.Invoke(false); }
-        if (path != null) Close();
+        if (path != null) { Close(); Completed?.Invoke(picture, false); }
     }
 
     protected override void OnKeyDown(KeyEventArgs e)

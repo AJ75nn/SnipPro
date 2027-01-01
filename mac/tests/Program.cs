@@ -29,6 +29,7 @@ static partial class Tests
         if (shots != null) { Shoot(shots); return 0; }
         foreach (var (name, test) in new (string, Action)[]
         {
+            ("settings", SettingsAndHistory),
             ("boxes", Boxes), ("fill", Fill), ("filling", Filling), ("eraser", Eraser), ("marks", Marks), ("shapes", AllShapes), ("undo", UndoRedo), ("picture", WholePicture), ("turning", Turning),
             ("layers", Layers), ("collage", Collage), ("projects", Projects), ("redacted areas", Redacted), ("covered projects", CoveredProjects), ("files", MacFiles), ("toolbars", Toolbars), ("text direction", TextDirection), ("snipping", Snipping), ("windows", PickingWindows), ("typing", Typing), ("displays", Displays), ("editor", Editing), ("texts", Texts),
         })
@@ -467,6 +468,71 @@ static partial class Tests
 
     // ---- Pictures to look at -----------------------------------------------------------------------------------
 
+    static void SettingsAndHistory()
+    {
+        var original = Preferences.Folder;
+        var old = Preferences.Current;
+        string dir = Path.Combine(Path.GetTempPath(), $"SnipPro-{Guid.NewGuid():N}");
+        Preferences.Folder = dir;
+        try
+        {
+            var p = new Preferences { Language = "fa", Key = "M", Cards = true, History = true, Copies = dir, Delay = 5, Aids = Aids.All };
+            p.Save();
+            Same(Preferences.Load(), p, "all preferences survive a relaunch");
+            Same(Mac.Keys.IndexOf('M'),46,"M hardware key");
+            Same(Mac.Keys.IndexOf('2'),19,"default hardware key");
+            var doc = new PaintDocument(Desktop(160,100));
+            var board = new Board(doc) { EditorMode = true };
+            board.Press(new(5,40)); board.MoveTo(new(70,40)); board.Release();
+            Same(doc.Guides.Single(),new Guide(true,70),"drag a guide from a ruler");
+            History.Keep(doc, true);
+            Same(ProjectFile.Load(History.Files.Single().FullName).Guides.Single(),doc.Guides.Single(),"editable history");
+            Same(Directory.GetFiles(dir,"*.png").Length,1,"save copied picture");
+            History.Clean(true);
+            Check(!History.Files.Any() && Directory.GetFiles(dir,"*.png").Length == 1,"clearing history preserves copies");
+            Preferences? saved = null;
+            var settings = new Settings(value => saved = value);
+            settings.Show(); Settle();
+            for (int i = 0; i < Settings.Sections.Length; i++)
+            {
+                settings.ShowPage(i); Settle();
+                Check(settings.Pages[i].IsEffectivelyVisible && settings.Pages[i].Bounds.Width > 0, Settings.Sections[i]);
+            }
+            settings.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content,"Save")).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Same(saved,p,"save without changes preserves preferences");
+            var cancel = new Settings(_ => Check(false,"cancel must not apply settings"));
+            cancel.Show(); Settle(); Press(cancel, PhysicalKey.Escape);
+            Check(!cancel.IsVisible,"escape cancels settings");
+            var launcher = new Launcher(() => {}, () => {}, _ => {});
+            launcher.Show(); Settle();
+            Push(launcher,"Collapse");
+            Check(!launcher.GetVisualDescendants().OfType<Button>().Any(b => b.IsEffectivelyVisible && Equals(ToolTip.GetTip(b),"Take a picture")), "fold launcher");
+            launcher.Close();
+            var o = Open(SnipMode.Screen, Desktop(160,100));
+            o.SelectAll();
+            o.PointerAt = new(40,40);
+            Check(o.Compose().Marks.Single().IsPicture,"editable pointer");
+            o.Close();
+            var editor = new Editor(doc);
+            editor.Show(); Settle();
+            Push(editor, "Layers");
+            Check(editor.GetVisualDescendants().OfType<LayerList>().Single().IsEffectivelyVisible, "open layer panel");
+            int count = doc.Layers.Count;
+            Push(editor,"New layer");
+            Same(doc.Layers.Count, count + 1, "add a layer from the panel");
+            Push(editor,"Delete layer");
+            Same(doc.Layers.Count, count, "remove a layer from the panel");
+            doc.MarkSaved();
+            editor.Close();
+        }
+        finally
+        {
+            Preferences.Current = old;
+            Preferences.Folder = original;
+            if (Directory.Exists(dir)) Directory.Delete(dir,true);
+        }
+    }
+
     static void Shoot(string folder)
     {
         Directory.CreateDirectory(folder);
@@ -475,6 +541,13 @@ static partial class Tests
         {
             Lang.Use(language);
             var overlay = Open(SnipMode.Window);
+            var settings = new Settings(_ => {});
+            settings.Show(); Settle();
+            settings.ShowPage(2); Settle();
+            Save(settings, $"{language} settings");
+            settings.Close();
+            var launcher = new Launcher(() => {}, () => {}, _ => {});
+            launcher.Show(); Settle(); Save(launcher, $"{language} launcher"); launcher.Close();
             overlay.MouseMove(new Avalonia.Point(300, 300));
             Save(overlay, $"{language} picking");
             overlay.SetMode(SnipMode.Rectangle);
@@ -500,6 +573,12 @@ static partial class Tests
                 editor.SetRenderScaling(2);
                 editor.Show();
                 Save(editor, $"{language} editor {theme}");
+                if (language == "en")
+                {
+                    Push(editor, "Layers");
+                    editor.SetRenderScaling(1); Settle();
+                    Save(editor, $"{language} layers {theme}");
+                }
                 _ = Message.Ask(null, T("macOS does not let SnipPro see the screen yet. Switch SnipPro on in System Settings under screen recording, then start it again."), T("Open System Settings"), T("Cancel"));
             }
         }

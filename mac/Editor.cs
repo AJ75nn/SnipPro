@@ -7,25 +7,32 @@ using Avalonia.Layout;
 namespace SnipPro;
 
 /// <summary>
-/// A picture that is open for more drawing. It shows no list of layers yet, but keeps groups, hidden layers and everything else of a project as it is.
+/// A picture that is open for more drawing. Groups, hidden layers and other project data survive edits.
 /// </summary>
 sealed class Editor : Window
 {
     readonly Board board;
     readonly ToolBar tools;
     readonly Viewbox view;
+    readonly Button mode, delay;
+    internal void RefreshChoices() => SnipPro.Launcher.RefreshChoices(mode,delay);
     readonly TextBlock status = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new(12, 0), Opacity = 0.7, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis };
     /// <summary>The project file it came from or was saved to. Flat pictures are never written over without asking.</summary>
     string? path;
     bool closing, dragging;
 
     public event Action? SnipRequested;
+    public event Action<int>? Configure;
+    public event Action? PastRequested;
+    public event Action? AddRequested;
+    public event Action? NewRequested;
+    public event Action? ChoicesChanged;
 
     public Editor(PaintDocument picture, string? path = null)
     {
         this.path = ProjectFile.Is(path) ? path : null;
         (Width, Height, MinWidth, MinHeight, WindowStartupLocation) = (1100, 760, 560, 480, WindowStartupLocation.CenterScreen);
-        board = new Board(picture) { ClipToBounds = false };
+        board = new Board(picture) { ClipToBounds = false, EditorMode = true };
         tools = new ToolBar(board) { VerticalAlignment = VerticalAlignment.Top, Margin = new(4) };
         // Shown in its real size, or smaller when it does not fit.
         view = new Viewbox { Child = board, Stretch = Avalonia.Media.Stretch.Uniform, Margin = new(24) };
@@ -34,14 +41,40 @@ sealed class Editor : Window
             Ui.Button("area", T("Hide this window and snip the screen"), () => SnipRequested?.Invoke()), Ui.Button("folder", Tip("Open", "Ctrl+O"), Open), Ui.Button("save", T("Save ({0}). Save as: {1}", Keys("Ctrl+S"), Keys("Ctrl+Shift+S")), () => Save(false)), Ui.Button("copy", Tip("Copy", "Ctrl+C"), Copy),
             Ui.Divider(), Ui.Button("undo", Tip("Undo", "Ctrl+Z"), board.Undo), Ui.Button("redo", Tip("Redo", "Ctrl+Shift+Z"), board.Redo), Ui.Button("bin", Tip("Delete", "Del"), board.Delete), status,
         } };
+        top.Children.Insert(1, Ui.Button("video", T("Recording settings"), () => Configure?.Invoke(4)));
+        top.Children.Insert(2, Ui.Button("add", T("Add a new snip to this picture as a new layer"), () => AddRequested?.Invoke()));
+        void Change(Preferences p) { p.Save(); ChoicesChanged?.Invoke(); }
+        mode = Ui.Button("area", T("What to snip"), () => {});
+        mode.Click += (_, _) => SnipPro.Launcher.ModeMenu(mode, Change);
+        delay = Ui.Button("delay", T("Delay before the snip"), () => {});
+        RefreshChoices();
+        delay.Click += (_, _) => SnipPro.Launcher.DelayMenu(delay, Change);
+        top.Children.Insert(3, mode);
+        top.Children.Insert(4, delay);
+        top.Children.Insert(5, Ui.Divider());
+        top.Children.Insert(6, Ui.Button("new", Tip("New picture", "Ctrl+N"), () => NewRequested?.Invoke()));
+        Border header = null!, side = null!;
+        bool layersOpen = false;
+        var layers = new LayerList(board) { IsVisible = false };
+        top.Children.Insert(top.Children.Count - 1, Ui.Button("layers", T("Layers"), () => layers.IsVisible = layersOpen = !layers.IsVisible));
+        top.Children.Insert(top.Children.Count - 1, Ui.Button("history", T("Past snips"), () => PastRequested?.Invoke()));
+        top.Children.Insert(top.Children.Count - 1, Ui.Button("settings", T("Settings"), () => Configure?.Invoke(0)));
+        var photo = (Button)top.Children[0];
+        photo.Content = Ui.Picture("camera");
+        photo.Background = Avalonia.Media.Brushes.White;
+        photo.Foreground = Avalonia.Media.Brushes.Black;
+        var video = (Button)top.Children[1];
+        video.Background = new Avalonia.Media.SolidColorBrush(0xffff3b30);
+        video.Foreground = Avalonia.Media.Brushes.White;
         Button fold = null!;
-        fold = Ui.Button(new Avalonia.Controls.Shapes.Ellipse
-        {
-            Width = 18, Height = 18, Fill = new Avalonia.Media.SolidColorBrush(0xFF8956F6)
-        }, T("Collapse"), ToggleTools);
+        fold = Ui.Button("mark", T("Collapse"), ToggleTools);
+        fold.Background = new Avalonia.Media.SolidColorBrush(0xff6462f0);
+        fold.Foreground = Avalonia.Media.Brushes.White;
         void ToggleTools()
         {
             top.IsVisible = tools.IsVisible = !tools.IsVisible;
+            header.IsVisible = side.IsVisible = top.IsVisible;
+            layers.IsVisible = top.IsVisible && layersOpen;
             string label = T(tools.IsVisible ? "Collapse" : "Show all the tools for drawing and editing");
             ToolTip.SetTip(fold, label);
             Avalonia.Automation.AutomationProperties.SetName(fold, label);
@@ -49,11 +82,16 @@ sealed class Editor : Window
         fold.HorizontalAlignment = HorizontalAlignment.Left;
         fold.VerticalAlignment = VerticalAlignment.Top;
         fold.Margin = new(4);
-        top.Margin = new(46, 4, 4, 4);
-        DockPanel.SetDock(top, Dock.Top);
-        DockPanel.SetDock(tools, Dock.Left);
+        top.Margin = default;
+        header = Settings.Panel(new ScrollViewer { Content = top, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
+        header.Margin = new(48,4,4,4); header.Padding = new(5,3);
+        side = Settings.Panel(tools);
+        side.Padding = new(2); side.Margin = new(4); side.VerticalAlignment = VerticalAlignment.Top;
+        DockPanel.SetDock(header, Dock.Top);
+        DockPanel.SetDock(side, Dock.Left);
+        DockPanel.SetDock(layers, Dock.Right);
         var desk = new Border { Background = new Avalonia.Media.SolidColorBrush(0x18808080), ClipToBounds = true, Child = view };
-        Content = new Grid { Children = { new DockPanel { Children = { top, tools, desk } }, fold } };
+        Content = new Grid { Children = { new DockPanel { Children = { header, side, layers, desk } }, fold } };
 
         desk.PointerPressed += (_, _) => { board.CommitText(); board.Unpick(); board.Focus(); };
         board.PointerPressed += (_, e) =>
@@ -199,6 +237,8 @@ sealed class Editor : Window
             case Key.Escape: board.Unpick(); break;
             case Key.Delete or Key.Back: board.Delete(); break;
             case Key.O when command: Open(); break;
+            case Key.N when command: NewRequested?.Invoke(); break;
+            case Key.OemComma when command: Configure?.Invoke(0); break;
             case Key.S when command: Save(shift); break;
             case Key.C when command: Copy(); break;
             case Key.V when command: Paste(); break;

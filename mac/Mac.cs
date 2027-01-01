@@ -149,13 +149,33 @@ static class Mac
 
     /// <summary>macOS keeps calling this, so .NET must not collect it.</summary>
     static EventHandler? hotkey;
+    static nint registration;
+    static string? active;
+    internal const string Keys = "ASDFHGZXCV BQWERYT123465=97-80]OU[IP LJ'K;\\,/NM.";
+    [DllImport(Carbon)] static extern int UnregisterEventHotKey(nint reference);
 
-    /// <summary>Calls back when Shift, Command and 2 are pressed in any program. This needs no permission. False when it can't be had.</summary>
+    /// <summary>Calls back on the configured shortcut, initially Shift, Command and 2, in any program. This needs no permission. False when it can't be had.</summary>
     public static bool Hotkey(Action pressed)
     {
-        const uint keyboard = 0x6B657962 /* 'keyb' */, hotkeyPressed = 5, command = 0x100, shift = 0x200, two = 0x13;
+        const uint keyboard = 0x6B657962 /* 'keyb' */, hotkeyPressed = 5;
         hotkey = (_, _, _) => { pressed(); return 0; };
-        return InstallEventHandler(GetApplicationEventTarget(), hotkey, 1, [new() { Class = keyboard, Kind = hotkeyPressed }], 0, out _) == 0
-            && RegisterEventHotKey(two, command | shift, new() { Signature = 0x536E6970 /* 'Snip' */, Id = 1 }, GetApplicationEventTarget(), 0, out _) == 0;
+        if (InstallEventHandler(GetApplicationEventTarget(), hotkey, 1, [new() { Class = keyboard, Kind = hotkeyPressed }], 0, out _) != 0)
+        {
+            hotkey = null;
+            return false;
+        }
+        return Bind(Preferences.Current);
+    }
+
+    public static bool Bind(Preferences p)
+    {
+        if (active == p.Shortcut) return true;
+        int key = Keys.IndexOf(p.Key, StringComparison.Ordinal);
+        uint flags = 0x100u | (p.Shift ? 0x200u : 0) | (p.Option ? 0x800u : 0) | (p.Control ? 0x1000u : 0);
+        if (hotkey == null || key < 0 || RegisterEventHotKey((uint)key, flags, new() { Signature = 0x536E6970, Id = (uint)key | (flags << 8) }, GetApplicationEventTarget(), 0, out var next) != 0) return false;
+        if (registration != 0) UnregisterEventHotKey(registration);
+        registration = next;
+        active = p.Shortcut;
+        return true;
     }
 }
