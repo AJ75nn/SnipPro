@@ -15,6 +15,16 @@ sealed partial class Board
     public bool Filled, Bold, Italic, Underline;
     public bool Outline = true;
     public string Family = "Segoe UI";
+    public Color Secondary { get; private set; } = Colors.White;
+    public event Action? ScreenColorRequested;
+    public void RequestScreenColor() => ScreenColorRequested?.Invoke();
+    public void SetSecondary(Color color)
+    {
+        Secondary = color;
+        if (Picked is { Tool: SnipPro.Tool.Shape, Fill: not null } mark)
+            doc.Change(picked,mark.With(m => m.Fill = color));
+        Changed?.Invoke();
+    }
     public double? FontSizeOverride;
 
     public void FormatText(string family, double size, bool bold, bool italic, bool underline)
@@ -30,7 +40,7 @@ sealed partial class Board
         Filled = fill;
         Outline = !fill || outline;
         if (Picked is { Tool: SnipPro.Tool.Shape } mark)
-            doc.Change(picked, mark.Edited(m => { m.Fill = Filled ? Color : null; m.Outline = Outline; }));
+            doc.Change(picked, mark.Edited(m => { m.Fill = Filled ? Secondary : null; m.Outline = Outline; }));
     }
 
     void ResetGesture()
@@ -84,7 +94,7 @@ sealed partial class Board
     public void ClearPixels()
     {
         if (!CanClear) return;
-        doc.Clear(doc.ActiveIndex,Selection!,Colors.White);
+        doc.Clear(doc.ActiveIndex,Selection!,Secondary);
         ClearSelection();
     }
 
@@ -106,10 +116,15 @@ sealed partial class Board
 
     void Sample(Point p)
     {
-        int value = Imaging.Pixels(doc.Flatten())[(int)p.Y * doc.Width + (int)p.X];
+        SetPen(SampleColor(doc.Flatten(),p),Thickness);
+    }
+
+    internal static Color SampleColor(BitmapSource source, Point p)
+    {
+        int value = Imaging.Pixels(Imaging.Crop(source,new Int32Rect((int)p.X,(int)p.Y,1,1)))[0];
         int a = (int)((uint)value >> 24);
         byte Component(int bits) => a == 0 ? (byte)0 : (byte)Math.Min(255, (((value >> bits) & 255)*255+a/2)/a);
-        SetPen(Color.FromArgb((byte)a,Component(16),Component(8),Component(0)),Thickness);
+        return Color.FromArgb((byte)a,Component(16),Component(8),Component(0));
     }
 
     bool StartRub(Point p)
@@ -132,7 +147,7 @@ sealed partial class Board
 
     void Rub(Point p)
     {
-        if (workingLayer >= 0) Imaging.Erase(working!,last,p,PenSize(false),Imaging.Premultiplied(doc.Behind(workingLayer,Colors.White)));
+        if (workingLayer >= 0) Imaging.Erase(working!,last,p,PenSize(false),Imaging.Premultiplied(doc.Behind(workingLayer,Secondary)));
         else Imaging.Spray(working!,p,PenSize(false),Color,1);
         last = p;
     }

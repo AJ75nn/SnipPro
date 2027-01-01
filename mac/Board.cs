@@ -265,7 +265,7 @@ sealed partial class Board : Decorator, ICustomHitTest
                 if (drawing.Tool == SnipPro.Tool.Shape)
                 {
                     drawing.Points.Add(p);
-                    drawing.Fill = Filled ? Color : null;
+                    drawing.Fill = Filled ? Secondary : null;
                     drawing.Outline = Outline || !Filled;
                 }
                 break;
@@ -389,6 +389,7 @@ sealed partial class Board : Decorator, ICustomHitTest
         if (EditorMode) doc.ActiveIndex = index;
         var mark = doc.Layers[index].Mark!;
         Color = mark.Color;
+        if (mark.Fill is { } color) Secondary = color;
         if (mark is { IsText: false, IsNumber: false, Image: null, Tool: not SnipPro.Tool.Highlighter }) Thickness = Math.Clamp(Math.Round(mark.Size / Density), 1, 40);
         InvalidateVisual();
         Changed?.Invoke();

@@ -219,7 +219,7 @@ sealed class App : Application
     // ---- Snips -------------------------------------------------------------------------------------------------
 
     /// <summary>Freezes every display and opens the overlays.</summary>
-    internal async void Capture(SnipMode mode, bool hideEditors = false, Editor? addTo = null, bool reuse = false, bool? extract = null)
+    internal async void Capture(SnipMode mode, bool hideEditors = false, Editor? addTo = null, bool reuse = false, bool? extract = null, Board? sample = null)
     {
         if (busy || overlays.Count > 0) return;
         busy = true;
@@ -253,6 +253,7 @@ sealed class App : Application
                 Show(display, picture, windows, mode, addTo, pointer);
                 var overlay = overlays[^1];
                 overlay.ExtractOnEnter = extract;
+                if (sample != null) overlay.PickColor(sample);
                 if (reuse && lastArea is { } last && last.Display == display && last.Scale == picture.PixelWidth / display.Width)
                     overlay.Select(last.Area);
             }
@@ -309,6 +310,7 @@ sealed class App : Application
         editors.Add(editor);
         editor.SnipRequested += () => Capture(Preferences.Current.Mode, hideEditors: true);
         editor.Configure += Configure;
+        editor.Board.ScreenColorRequested += () => Capture(SnipMode.Rectangle,true,sample:editor.Board);
         editor.ChoicesChanged += UpdateChoices;
         editor.AddRequested += () => Capture(Preferences.Current.Mode, true, editor);
         editor.NewRequested += () => Open(PaintDocument.Blank(1200,800));

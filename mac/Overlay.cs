@@ -43,6 +43,13 @@ sealed class Overlay : Window
     public Point? PointerAt;
     internal Rect SelectedArea => selection;
     internal bool? ExtractOnEnter;
+    Board? colorTarget;
+    internal void PickColor(Board target)
+    {
+        colorTarget = target;
+        modeBar.IsVisible = false;
+        board.Cursor = Cursors.Cross;
+    }
     Point? lens;
     /// <summary>An area is being picked here, so those on other displays are off.</summary>
     public event Action? Started;
@@ -87,7 +94,7 @@ sealed class Overlay : Window
             lens = p;
             if (drag != Drag.None) { MoveTo(p, e.KeyModifiers.HasFlag(KeyModifiers.Shift), e.KeyModifiers.HasFlag(KeyModifiers.Meta)); return; }
             if (selection.IsEmpty) UpdateHover(p);
-            board.Cursor = CursorAt(p);
+            board.Cursor = colorTarget == null ? CursorAt(p) : Cursors.Cross;
         };
         board.PointerExited += (_, _) => { lens = null; if (selection.IsEmpty) UpdateHover(null); };
         board.PointerReleased += (_, _) => Release();
@@ -107,7 +114,7 @@ sealed class Overlay : Window
     {
         var (box, shape) = selection.IsEmpty ? (hover, hover.IsEmpty ? null : new RectangleGeometry(hover)) : (selection, SelectionShape());
         dc.DrawGeometry(Dim, null, shape == null ? new RectangleGeometry(full) : new GeometryGroup { Children = { new RectangleGeometry(full), shape } });
-        if (Preferences.Current.Magnifier && mode == SnipMode.Rectangle && (selection.IsEmpty || drag is Drag.Select or Drag.Resize) && lens is { } p)
+        if ((Preferences.Current.Magnifier || colorTarget != null) && mode == SnipMode.Rectangle && (selection.IsEmpty || drag is Drag.Select or Drag.Resize) && lens is { } p)
         {
             double r = 44 * scale, gap = 22 * scale, zoom = 6 * scale;
             var c = new Point(p.X + (p.X + 2*r + gap < full.Width ? 1 : -1) * (gap + r),
@@ -209,6 +216,13 @@ sealed class Overlay : Window
     /// <summary>Mouse button pressed at a pixel.</summary>
     public void Press(Point p, int clicks = 1)
     {
+        if (colorTarget != null)
+        {
+            var color = Board.SampleColor(screen,p);
+            Close();
+            colorTarget.SetPen(color,Board.Thickness);
+            return;
+        }
         bool typing = board.IsTyping;
         board.CommitText();
         (from, dragBox) = (p, selection);
@@ -380,6 +394,7 @@ sealed class Overlay : Window
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
+        if (colorTarget != null && e.Key != Key.Escape) return;
         // While typing, only the text box sees the keys. Its own Esc drops the text.
         if (e.Handled || board.IsTyping) return;
         if (tools.IsTyping)

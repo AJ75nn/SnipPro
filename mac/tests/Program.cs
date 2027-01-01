@@ -511,6 +511,16 @@ static partial class Tests
         board.SetTool(Tool.Picker);
         board.Press(new(8,90));
         Same(Board.Color,Color.FromRgb(0x3A,0x6E,0xA5),"sample picture color");
+        var overlay = Open(SnipMode.Rectangle,Desktop(180,140));
+        overlay.PickColor(board);
+        overlay.Press(new(10,12));
+        Same(Board.Color,Color.FromRgb(0xE8,0xE8,0xEC),"sample frozen desktop color");
+        board.SetSecondary(Colors.Blue);
+        board.StyleShape(true,false);
+        Stroke(ShapeKind.Ellipse);
+        Check(doc.Marks.Single().Fill == Colors.Blue && !doc.Marks.Single().Outline,"secondary shape color");
+        board.Undo();
+        board.SetSecondary(Colors.White);
         board.SetPen(Colors.Red,10);
         board.SetTool(Tool.Fill);
         board.Press(new(8,90));

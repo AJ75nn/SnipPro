@@ -158,6 +158,7 @@ sealed partial class ToolBar : UserControl
         labels.Children.Add(new TextBlock { Text = T("Next label"), FontSize = 12, Margin = new(0, 0, 0, 4) });
         labels.Children.Add(next);
         palette.Children.AddRange([swatches, sizeText, slider, labels]);
+        if (board.EditorMode) AddColors();
 
         foreach (var (tool, icon, tip) in new (object?, string, string)[]
         {
