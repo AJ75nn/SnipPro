@@ -10,10 +10,43 @@ sealed class LayerList : Border
     readonly StackPanel rows = new() { Spacing = 4 };
     readonly Slider opacity = new() { Minimum = 0, Maximum = 100 };
     bool syncing;
+    readonly StackPanel arrange = new() { Orientation = Orientation.Horizontal };
+    readonly StackPanel values = new() { Orientation = Orientation.Horizontal };
     public LayerList(Board board)
     {
         this.board = board;
-        Width = 238; Margin = new(4); FlowDirection = Flow;
+        Width = 268; Margin = new(4); FlowDirection = Flow;
+        string[] icons = ["Left","Center","Right","Top","Middle","Bottom","SpreadX","SpreadY"];
+        string[] tips = ["Align left","Align centers","Align right","Align top","Align middles","Align bottom","Distribute horizontally","Distribute vertically"];
+        for (int i=0; i<icons.Length; i++)
+        {
+            int action = i;
+            var align = Ui.Button(icons[i]+"Lines",T(tips[i]),() =>
+            {
+                if (action < 6) board.Align((Side)action);
+                else board.Distribute(action == 7);
+            });
+            align.Width = align.Height = 26;
+            arrange.Children.Add(align);
+        }
+        foreach (string axis in new[] { "X","Y","W","H" })
+        {
+            var input = new TextBox { MinWidth = 0, Width = 54, FontSize = 12, Margin = new(1), Padding = new(4), PlaceholderText = axis };
+            ToolTip.SetTip(input,axis);
+            input.KeyDown += (_,e) =>
+            {
+                if (e.Key != Avalonia.Input.Key.Enter) return;
+                e.Handled = true;
+                if (double.TryParse(input.Text,out double n) && Math.Abs(n) <= PaintDocument.MaxSide)
+                    board.Place(axis == "X" ? n : null, axis == "Y" ? n : null,axis == "W" ? n : null,axis == "H" ? n : null);
+                board.Focus();
+                Refresh();
+            };
+            values.Children.Add(new StackPanel { Children =
+            {
+                new TextBlock { Text = axis, FontSize = 11, Opacity = .75, HorizontalAlignment = HorizontalAlignment.Center }, input
+            } });
+        }
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
         void Add(string icon, string label, Action<PaintDocument> run) =>
             buttons.Children.Add(Ui.Button(icon,T(label), () =>
@@ -38,11 +71,14 @@ sealed class LayerList : Border
         opacity.ValueChanged += (_,e) => { if (!syncing) board.Doc.SetOpacity(e.NewValue / 100); };
         var top = new StackPanel { Children =
         {
-            new TextBlock { Text = T("Layers"), FontWeight = FontWeight.SemiBold, FontSize = 16 },
-            first, more, new TextBlock { Text = T("Opacity") }, opacity
+            new TextBlock { Text = T("Arrange"), FontWeight = FontWeight.SemiBold, FontSize = 16 },
+            arrange,values,
+            new TextBlock { Text = T("Layers"), FontWeight = FontWeight.SemiBold, FontSize = 16, Margin = new(0,12,0,2) }
         } };
         DockPanel.SetDock(top,Dock.Top);
-        Child = Settings.Panel(new DockPanel { Children = { top, new ScrollViewer { Content = rows } } });
+        var bottom = new StackPanel { Children = { new TextBlock { Text = T("Layer opacity") }, opacity,first,more } };
+        DockPanel.SetDock(bottom,Dock.Bottom);
+        Child = Settings.Panel(new DockPanel { Children = { top,bottom, new ScrollViewer { Content = rows } } });
         board.Changed += Refresh;
         PropertyChanged += (_,e) => { if (e.Property == IsVisibleProperty) Refresh(); };
     }
@@ -67,6 +103,11 @@ sealed class LayerList : Border
         try
         {
             var doc = board.Doc;
+            var bounds = board.SelectionBox;
+            arrange.IsEnabled = values.IsEnabled = !bounds.IsEmpty;
+            arrange.Children[6].IsEnabled = arrange.Children[7].IsEnabled = board.CanDistribute;
+            double[] numbers = [bounds.X,bounds.Y,bounds.Width,bounds.Height];
+            for (int i=0; i<4; i++) ((TextBox)((StackPanel)values.Children[i]).Children[1]).Text = bounds.IsEmpty ? "" : numbers[i].ToString("0.#");
             opacity.Value = doc.Active.Opacity * 100;
             rows.Children.Clear();
             for (int i = doc.Layers.Count-1; i >= 0; i--)
@@ -84,7 +125,14 @@ sealed class LayerList : Border
                 {
                     board.SelectLayer(at);
                 }, doc.Selection.Contains(at));
-                choose.Content = new TextBlock { Text = layer.Group == null ? layer.Name : $"{layer.Group} / {layer.Name}", TextTrimming = TextTrimming.CharacterEllipsis };
+                var name = new TextBlock { Text = layer.Group == null ? layer.Name : $"{layer.Group} / {layer.Name}", TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+                if (layer.Image != null && doc.CoverCount == 0)
+                {
+                    var thumb = new Image { Source = layer.Image.Native, Width = 28, Height = 22, Margin = new(0,0,6,0) };
+                    DockPanel.SetDock(thumb,Dock.Left);
+                    choose.Content = new DockPanel { Children = { thumb,name } };
+                }
+                else choose.Content = name;
                 choose.AddHandler(Avalonia.Input.InputElement.PointerPressedEvent, (_,e) =>
                 {
                     if (!e.KeyModifiers.HasFlag(Avalonia.Input.KeyModifiers.Meta) && !e.KeyModifiers.HasFlag(Avalonia.Input.KeyModifiers.Shift)) return;

@@ -539,6 +539,19 @@ static partial class Tests
         board.TransformPicture(d => d.Turn(Turn.Right));
         Same((doc.Width,doc.Height),(120,160),"turn image");
         board.Undo();
+        Stroke(ShapeKind.Rectangle);
+        board.Align(Side.Left);
+        Same(doc.Active.Mark!.Bounds.Left,0d,"align an element to the image edge");
+        board.Place(20,30);
+        Same(doc.Active.Mark!.Bounds.TopLeft,new Point(20,30),"place a layer numerically");
+        doc.DuplicateLayer(); doc.DuplicateLayer();
+        doc.Select([1,2,3]);
+        board.Align(Side.Top);
+        Same(doc.Marks.Select(m => m.Bounds.Top).Distinct().Count(),1,"align selected layers");
+        board.Distribute(false);
+        var positions = doc.Marks.Select(m => m.Bounds.Left).Order().ToArray();
+        Same(positions[2]-positions[1],positions[1]-positions[0],"distribute three layers");
+        board.SetTool(null);
         board.SetPen(start,thickness);
     }
 

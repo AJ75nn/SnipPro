@@ -60,6 +60,11 @@ sealed partial class Editor : Window
         top.Children.Insert(top.Children.Count - 1, Ui.Button("history", T("Past snips"), () => PastRequested?.Invoke()));
         top.Children.Insert(top.Children.Count - 1, Ui.Button("settings", T("Settings"), () => Configure?.Invoke(0)));
         AddPictureTools(top);
+        top.Children.Remove(status);
+        top.Children.Insert(9,Ui.Button("cut",Tip("Cut","Ctrl+X"),Cut));
+        top.Children.Insert(11,Ui.Button("paste",Tip("Paste","Ctrl+V"),Paste));
+        var footer = StatusBar();
+        DockPanel.SetDock(footer,Dock.Bottom);
         var photo = (Button)top.Children[0];
         photo.Content = Ui.Picture("camera");
         photo.Background = Avalonia.Media.Brushes.White;
@@ -75,6 +80,7 @@ sealed partial class Editor : Window
         {
             top.IsVisible = tools.IsVisible = !tools.IsVisible;
             header.IsVisible = side.IsVisible = top.IsVisible;
+            footer.IsVisible = top.IsVisible;
             layers.IsVisible = top.IsVisible && layersOpen;
             string label = T(tools.IsVisible ? "Collapse" : "Show all the tools for drawing and editing");
             ToolTip.SetTip(fold, label);
@@ -94,7 +100,7 @@ sealed partial class Editor : Window
         viewport.Content = view;
         SetZoom(0);
         var desk = new Border { Background = new Avalonia.Media.SolidColorBrush(0x18808080), ClipToBounds = true, Child = viewport };
-        Content = new Grid { Children = { new DockPanel { Children = { header, side, layers, desk } }, fold } };
+        Content = new Grid { Children = { new DockPanel { Children = { header, footer, side, layers, desk } }, fold } };
 
         desk.PointerPressed += (_, _) => { board.CommitText(); board.Unpick(); board.Focus(); };
         board.PointerPressed += (_, e) =>
@@ -139,12 +145,21 @@ sealed partial class Editor : Window
         if (zoom > 0) (view.Width,view.Height) = (view.MaxWidth,view.MaxHeight);
         if (view.Bounds.Width <= 0) return;
         double px = board.Doc.Width / view.Bounds.Width;
+        double factor = RenderScaling / px;
+        percent.Text = $"{factor*100:0}%";
+        updatingScale = true;
+        scale.Value = Math.Clamp(Math.Log2(factor),scale.Minimum,scale.Maximum);
+        updatingScale = false;
         if (Math.Abs(px - board.Px) < 1e-6) return;
         board.Px = px;
         board.InvalidateVisual();
     }
 
-    void Refresh() => Title = $"{(Dirty ? "• " : "")}{(path == null ? T("Untitled") : Path.GetFileNameWithoutExtension(path))} – SnipPro";
+    void Refresh()
+    {
+        Title = $"{(Dirty ? "• " : "")}{(path == null ? T("Untitled") : Path.GetFileNameWithoutExtension(path))} – SnipPro";
+        dimensions.Text = $"{board.Doc.Width} × {board.Doc.Height} px";
+    }
 
     async void Open()
     {
@@ -244,6 +259,7 @@ sealed partial class Editor : Window
             case Key.X when command: Cut(); break;
             case Key.D when command: board.TransformPicture(doc => doc.DuplicateLayer()); break;
             case Key.D0 when command: SetZoom(0); break;
+            case Key.D1 when command: SetZoom(1); break;
             case Key.OemPlus or Key.Add when command: ZoomBy(1.25); break;
             case Key.OemMinus or Key.Subtract when command: ZoomBy(.8); break;
             case Key.B when !command: board.SetTool(Tool.Brush); break;

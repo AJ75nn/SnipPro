@@ -8,10 +8,31 @@ sealed partial class Editor
 {
     readonly ScrollViewer viewport = new();
     double zoom;
+    readonly Slider scale = new() { Minimum = -3.3, Maximum = 5, Width = 130, Focusable = false };
+    readonly TextBlock percent = new() { FontSize = 12 };
+    readonly TextBlock dimensions = new() { Margin = new(12,0), VerticalAlignment = VerticalAlignment.Center };
+    bool updatingScale;
+
+    DockPanel StatusBar()
+    {
+        var actual = Ui.Button(percent,Tip("Actual size","Ctrl+1"),() => SetZoom(1));
+        actual.Width = 60;
+        scale.ValueChanged += (_,e) => { if (!updatingScale) SetZoom(Math.Pow(2,e.NewValue)); };
+        var controls = Settings.Panel(new StackPanel { Orientation = Orientation.Horizontal, Children =
+        {
+            Ui.Button("screen",Tip("Fit to window","Ctrl+0"),() => SetZoom(0)),
+            Ui.Button("minus",T("Zoom out"),() => ZoomBy(.8)), scale,
+            Ui.Button("add",T("Zoom in"),() => ZoomBy(1.25)), actual
+        } });
+        controls.Padding = new(4,0);
+        DockPanel.SetDock(controls,Dock.Right);
+        DockPanel.SetDock(dimensions,Dock.Left);
+        return new DockPanel { Height = 42, Margin = new(4), Children = { controls,dimensions,status } };
+    }
 
     void SetZoom(double value)
     {
-        zoom = value == 0 ? 0 : Math.Clamp(value,.05,16);
+        zoom = value == 0 ? 0 : Math.Clamp(value,Math.Pow(2,scale.Minimum),Math.Pow(2,scale.Maximum));
         viewport.HorizontalScrollBarVisibility = viewport.VerticalScrollBarVisibility =
             zoom == 0 ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
         if (zoom == 0) view.Width = view.Height = double.NaN;
@@ -46,6 +67,7 @@ sealed partial class Editor
             Item(name, () => board.TransformPicture(doc => doc.Turn(turn)));
         Item("Crop only this layer to the selected area",() => board.Crop(true));
         Item("Remove all guides",() => board.TransformPicture(doc => doc.SetGuides([])));
+        Item("Arrange two or more placed pictures as a collage",() => board.TransformPicture(doc => doc.Arrange(board.Secondary)));
         Item("Make permanent",() => board.TransformPicture(doc => { if (doc.HidesContent) doc.MakePermanent(); }));
         Add("crop","Crop the picture to the selection", () =>
         {
@@ -56,9 +78,6 @@ sealed partial class Editor
         var rotate = Ui.Button("rotate", T("Rotate or flip"), () => {});
         rotate.Flyout = menu;
         bar.Children.Insert(at++,rotate);
-        Add("minus","Zoom out",() => ZoomBy(.8));
-        Add("zoom","Zoom in",() => ZoomBy(1.25));
-        Add("screen","Fit to window",() => SetZoom(0));
         Add("pin","Pin to the screen",() => { board.CommitText(); PictureActions.Pin(board.CopyPixels()); });
         Add("text","Get text from picture",() => { board.CommitText(); PictureActions.Read(board.CopyPixels()); });
     }

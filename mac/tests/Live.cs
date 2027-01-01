@@ -35,6 +35,9 @@ static partial class Tests
         Check(prefs.IsVisible && prefs.Pages[2].Bounds.Width > 0, "the snip settings are visible");
         Check(!bar.IsVisible, "the launcher cannot cover settings");
         await Run("/usr/sbin/screencapture", "-x", Path.Combine(folder, "settings.png"));
+        prefs.ShowPage(4);
+        await Task.Delay(300);
+        await Run("/usr/sbin/screencapture", "-x", Path.Combine(folder, "video-settings.png"));
         prefs.Close();
         Check(bar.IsVisible, "the launcher returns after settings");
         Check(Mac.Bind(Preferences.Current with { Control = true, Key = "9", OtherKeys = "8----" }), "register a different shortcut");
@@ -86,6 +89,12 @@ static partial class Tests
         var pin = PictureActions.Pin(sample.Flatten());
         Check(pin.IsVisible && pin.Topmost,"pin a picture");
         pin.Close();
+        var editor = new Editor(sample) { Width = 970, Height = 620 };
+        sample.MarkSaved();
+        editor.Show();
+        await Task.Delay(500);
+        await Run("/usr/sbin/screencapture", "-x", Path.Combine(folder,"editor.png"));
+        editor.Close();
         var recognized = await PictureActions.Recognize(Imaging.OnWhite(sample.Flatten()));
         Check(recognized.Contains("TEST",StringComparison.OrdinalIgnoreCase),$"Vision reads test text: {recognized}");
     }

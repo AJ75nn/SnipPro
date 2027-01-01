@@ -7,8 +7,16 @@ permissions:
   contents: read
 jobs:
   check:
-    name: Self-check on a Mac
-    runs-on: macos-latest
+    name: Self-check on a Mac (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-latest
+          - arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     env:
       # A folder with nothing but .NET 10, as for Windows. The Macs of GitHub have newer ones.
@@ -28,7 +36,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: pictures
+          name: pictures-${{ matrix.arch }}
           path: pictures
   # On its own, so that there is an app to try even when a check fails.
   package:
